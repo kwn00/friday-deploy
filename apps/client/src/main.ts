@@ -41,6 +41,7 @@ import { Input } from './input';
 import { sendInvite, takeInvite } from './invite';
 import { Leaderboard } from './leaderboard';
 import { loadoutOf, type LoadoutItem } from './loadout';
+import { GUIDE_DONE_KEY, Guide } from './guide';
 import { ReleaseNotes } from './notes';
 import { Minimap } from './minimap';
 import { CLOSE_TIMEOUT, ConnectError, Net } from './net';
@@ -91,6 +92,7 @@ const el = {
   levelupScreen: $('screen-levelup'),
   spectate: $('spectate-text'),
   toast: $('toast-text'),
+  guide: $('guide-text'),
   version: $('btn-version'),
   offers: $('offers'),
   offerTimer: $('offer-timer'),
@@ -276,8 +278,41 @@ function setPhase(next: Phase): void {
 
 /* ───────────── HUD ───────────── */
 
+/**
+ * 첫 판 안내 (guide.ts). 다 본 적이 없으면 새 판마다 처음부터 보여 주고, 다 보면 브라우저에 기억한다.
+ * 선택창·메뉴로 멈춰 있거나 쓰러져 있는 동안은 흐르지 않는다. 문구는 textContent 로만 넣는다
+ */
+let guide = new Guide(true);
+let myLevel = 1;
+let myXp = 0;
+let myAlive = true;
+function startGuide(): void {
+  guide = new Guide(store.get(GUIDE_DONE_KEY) === '1');
+  myLevel = 1;
+  myXp = 0;
+  myAlive = true;
+  el.guide.classList.add('hidden');
+}
+function stepGuide(real: number): void {
+  const running = phase === 'playing' && myAlive && !menuOpen && pausedSince === 0 && el.levelup.classList.contains('hidden');
+  if (!guide.done && phase === 'playing') {
+    const moving = !menuOpen && (input.dx !== 0 || input.dy !== 0);
+    if (guide.update({ dt: running ? real : 0, moving, level: myLevel, xp: myXp })) store.set(GUIDE_DONE_KEY, '1');
+  }
+  const text = phase === 'playing' && myAlive ? guide.text : null;
+  if (text === null) {
+    if (!el.guide.classList.contains('hidden')) el.guide.classList.add('hidden');
+    return;
+  }
+  if (el.guide.textContent !== text) el.guide.textContent = text;
+  el.guide.classList.toggle('hidden', !running);
+}
+
 function updateHud(s: Snapshot): void {
   const me = s.me;
+  myLevel = me.level;
+  myXp = me.xp;
+  myAlive = me.alive;
   el.hpFill.style.width = `${Math.max(0, (me.hp / me.maxHp) * 100)}%`;
   el.hpText.textContent = `HP ${me.hp}/${me.maxHp}`;
   el.xpFill.style.width = `${Math.min(100, (me.xp / me.xpNext) * 100)}%`;
@@ -862,6 +897,7 @@ function onMessage(msg: ServerMsg): void {
       // 새 판이면 지난 판의 강화도 잊는다 (첫 스냅샷이 오기 전에 메뉴를 열어도 지난 판의 목록이 보이지 않게)
       if (!sameRun) {
         resetItemNotices();
+        startGuide();
         myUp = {};
         myRevives = 0;
         myOvertimePay = 0;
@@ -1468,6 +1504,7 @@ function frame(now: number): void {
   if (renderer.predictor.advance(real, canMove(now))) lastSent.at = 0;
   pumpInput(now);
   if (phase === 'playing' || phase === 'over') measureHud(now);
+  stepGuide(real);
   renderer.draw(now, dt, real);
   // 메뉴나 선택창이 열려 있으면 음악을 줄인다
   sound.duck(menuOpen || !el.levelup.classList.contains('hidden'));

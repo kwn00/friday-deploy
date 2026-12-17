@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { GUIDE_STEPS, GUIDE_TEXT, Guide, type GuideView } from './guide';
+
+const frame = (g: Guide, seconds: number, v: Partial<GuideView> = {}): boolean => {
+  let ended = false;
+  for (let t = 0; t < seconds; t += 0.1) ended = g.update({ dt: 0.1, moving: false, level: 1, xp: 0, ...v }) || ended;
+  return ended;
+};
+
+test('첫 판 안내: 움직이기 → 경험치 → 레벨업 → 자석 차례로, 해 본 만큼 넘어가고 끝나면 한 번만 알린다', () => {
+  const g = new Guide();
+  assert.equal(g.step, 'move');
+  assert.equal(g.text, GUIDE_TEXT.move);
+  // 움직여도 3초는 읽을 틈을 준다
+  frame(g, 2, { moving: true });
+  assert.equal(g.step, 'move');
+  frame(g, 1.2, { moving: true });
+  assert.equal(g.step, 'gems');
+  // 경험치를 주우면 다음 줄
+  frame(g, 3.2, { xp: 1 });
+  assert.equal(g.step, 'levelup');
+  frame(g, 3.2, { level: 2 });
+  assert.equal(g.step, 'magnet');
+  assert.equal(frame(g, 7), true, '끝나는 순간을 알린다 (다 봤다고 기억할 때)');
+  assert.equal(g.done, true);
+  assert.equal(g.text, null);
+  assert.equal(frame(g, 5), false, '끝난 뒤에는 다시 알리지 않는다');
+});
+
+test('첫 판 안내: 아무것도 하지 않아도 한 줄은 10초까지만 보여 주고, 멈춰 있는 동안(dt 0)은 흐르지 않는다', () => {
+  const g = new Guide();
+  frame(g, 30, { dt: 0 });
+  assert.equal(g.step, 'move', '선택창·메뉴로 멈춰 있으면 그대로');
+  for (const step of GUIDE_STEPS) {
+    assert.equal(g.step, step);
+    frame(g, 10.2);
+  }
+  assert.equal(g.done, true);
+});
+
+test('첫 판 안내: 이미 다 봤으면 처음부터 끝나 있고, 이상한 dt 는 무시한다', () => {
+  assert.equal(new Guide(true).text, null);
+  const g = new Guide();
+  for (const dt of [Number.NaN, -1, Number.POSITIVE_INFINITY]) g.update({ dt, moving: true, level: 9, xp: 9 });
+  assert.equal(g.step, 'move');
+  // 한 프레임이 아주 길어도(탭을 다녀왔다) 0.5초로 친다
+  g.update({ dt: 100, moving: true, level: 1, xp: 0 });
+  assert.equal(g.step, 'move');
+});

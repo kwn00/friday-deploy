@@ -216,6 +216,25 @@ body {
   border: var(--px) solid var(--line);
 }
 
+/* 첫 판 안내: 캐릭터 위쪽 가운데에 한 줄씩. 아래쪽 알림·조이스틱과 겹치지 않게 위에 둔다 */
+.hud__guide {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 26%;
+  width: fit-content;
+  max-width: min(calc(100% - 24px), 420px);
+  margin: 0 auto;
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  word-break: keep-all;
+  color: var(--text);
+  background: rgba(var(--shade-rgb), 0.85);
+  border: var(--px) solid var(--yellow);
+}
+
 /* 아이템 알림: 같은 자리에 잠깐 떴다 사라진다. 긴 문구는 줄을 바꾼다 */
 .hud__note--toast {
   /* 가운데 맞춤을 left: 50% + translate 로 하면 줄바꿈 폭이 화면의 절반에 묶여 긴 알림이 좁은 화면에서 4줄이 된다.
