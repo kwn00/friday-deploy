@@ -445,19 +445,23 @@ test('sim: 맞고 살아남은 적은 그 틱의 스냅샷에만 피격 표시�
   const row = (id: number): number[] | undefined => buildSnapshot(w, p.id)!.e.find((e) => e[0] === id);
   step(w, DT);
   assert.equal(row(5001)![4], 0);
-  assert.equal(row(5001)!.length, 6, '[id, 종류, x, y, 피격, 얼음] 뿐: 체력은 없다');
+  assert.equal(row(5001)!.length, 8, '[id, 종류, x, y, 피격, 얼음, 이번 틱 피해, 치명타] 뿐: 체력은 없다');
+  assert.deepEqual(row(5001)!.slice(6), [0, 0], '맞지 않은 틱에는 피해 0');
 
   const tank = w.enemies.find((e) => e.id === 5001)!;
   w.shots.push({ id: 5003, kind: 'log', owner: p.id, x: tank.x, y: tank.y, vx: 0, vy: 0, ttl: 1, dmg: 12, pierce: 0, r: 4, hit: new Set(), life: 1, age: 0, rehit: 0, turn: 0, w: 'console_log' });
   step(w, DT);
   assert.equal(row(5001)![4], 1, '맞은 틱');
   assert.equal(row(5002)![4], 0, '안 맞은 적');
+  assert.deepEqual(row(5001)!.slice(6), [12, 0], '화면의 피해 숫자: 이번 틱에 입은 피해 (치명타 없음)');
   // 이진 인코딩을 거쳐도 표시와 종류가 그대로다
   const back = decodeSnapshot(encodeSnapshot(buildSnapshot(w, p.id)!));
   assert.deepEqual(back.e.find((e) => e[0] === 5001)!.slice(0, 2).concat(back.e.find((e) => e[0] === 5001)![4]), [5001, 2, 1]);
   assert.deepEqual(back.e.find((e) => e[0] === 5002)!.slice(0, 2).concat(back.e.find((e) => e[0] === 5002)![4]), [5002, 0, 0]);
+  assert.deepEqual(back.e.find((e) => e[0] === 5001)!.slice(6), [12, 0], '피해 숫자도 그대로');
   step(w, DT);
   assert.equal(row(5001)![4], 0, '다음 틱에는 사라진다');
+  assert.equal(row(5001)![6], 0, '피해 숫자도');
 });
 
 /** 적이 끼어들지 않게 치우면서 한 틱 진행한다 (경험치 움직임만 보려는 테스트용) */
@@ -1002,7 +1006,7 @@ test('필드 아이템: 멀리 있어도 스냅샷에 실린다 (미니맵용). 
   // 알 수 없는 종류 번호가 들어 있으면 그 스냅샷은 버린다
   const bytes = encodeSnapshot(buildSnapshot(w, a.id)!);
   const broken = Uint8Array.from(bytes);
-  broken[broken.length - 9] = 0x7f; // 마지막 아이템의 종류 바이트
+  broken[broken.length - 10] = 0x7f; // 마지막 아이템의 종류 바이트 (그 뒤는 좌표 8바이트와 빈 쓰러진 적 목록 1바이트)
   assert.throws(() => decodeSnapshot(broken), RangeError);
 });
 

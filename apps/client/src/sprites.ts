@@ -1,26 +1,119 @@
 /** 픽셀아트 스프라이트: 외부 이미지 없이 문자 그리드(art.ts) → 오프스크린 캔버스로 구워서 사용 */
 import { ENEMY_IDS, FIELD_ITEM_KINDS, SHOT_KINDS, type EnemyId, type FieldItemKind, type ShotKind } from '@friday-deploy/shared';
 import { DEV_A, DEV_B, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
+import { rowsToPixels, shadePixels, shadowPixels, type Pixels } from './shade';
 
 export type Sprite = HTMLCanvasElement;
 
-function bake(rows: readonly string[]): Sprite {
-  const h = rows.length;
-  const w = Math.max(...rows.map((r) => r.length));
+function fromPixels(p: Pixels): Sprite {
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d')!;
-  rows.forEach((row, y) => {
-    for (let x = 0; x < row.length; x++) {
-      const col = PAL[row[x]!];
-      if (!col) continue;
-      ctx.fillStyle = col;
-      ctx.fillRect(x, y, 1, 1);
-    }
-  });
+  c.width = Math.max(1, p.w);
+  c.height = Math.max(1, p.h);
+  if (p.w > 0 && p.h > 0) {
+    const ctx = c.getContext('2d')!;
+    const img = ctx.createImageData(p.w, p.h);
+    img.data.set(p.data);
+    ctx.putImageData(img, 0, 0);
+  }
   return c;
 }
+
+/** 글자 격자 그림을 굽는다. 0.7.0 부터는 굽는 순간 음영을 더한다 (shade.ts: 그래픽 기준 B) */
+function bake(rows: readonly string[], shade = true): Sprite {
+  const raw = rowsToPixels(rows, PAL);
+  return fromPixels(shade ? shadePixels(raw) : raw);
+}
+
+/** 발밑 그림자 (폭에 맞춘 납작한 타원). 같은 폭은 하나만 굽는다 */
+const shadows = new Map<number, Sprite>();
+function shadowFor(w: number): Sprite {
+  const sw = Math.max(4, Math.round(w * 0.8));
+  let s = shadows.get(sw);
+  if (!s) shadows.set(sw, (s = fromPixels(shadowPixels(sw, sw >= 16 ? 4 : 3))));
+  return s;
+}
+
+/**
+ * 진화한 투사체 뒤에 까는 빛: 둥글게 번지는 옅은 빛 (세 단계로 끊어서 픽셀 느낌을 살린다). 그림 바로 옆은 조금 더 밝다
+ */
+function glow(src: Sprite, color: string, pad = 3): Sprite {
+  const w = src.width;
+  const h = src.height;
+  const size = Math.max(w, h) + pad * 2;
+  const ox = (size - w) >> 1;
+  const oy = (size - h) >> 1;
+  const mask = src.getContext('2d')!.getImageData(0, 0, w, h).data;
+  const solid = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < w && y < h && mask[(y * w + x) * 4 + 3]! > 0;
+  const r = parseInt(color.slice(1, 3), 16);
+  const g = parseInt(color.slice(3, 5), 16);
+  const b = parseInt(color.slice(5, 7), 16);
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const out = ctx.createImageData(size, size);
+  const R = size / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const sx = x - ox;
+      const sy = y - oy;
+      // 그림 바로 옆은 조금 더 밝게 (모양을 따라 빛이 붙는다)
+      let near = false;
+      for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) if (solid(sx + dx, sy + dy)) near = true;
+      const d = Math.hypot(x + 0.5 - R, y + 0.5 - R) / R;
+      const a = d < 0.55 ? (near ? 0.6 : 0.42) : d < 0.8 ? 0.24 : d < 1 ? 0.1 : 0;
+      const i = (y * size + x) * 4;
+      out.data[i] = r;
+      out.data[i + 1] = g;
+      out.data[i + 2] = b;
+      out.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+  return c;
+}
+
+/** 피해 숫자용 숫자 0~9 (3×5 픽셀 글꼴) */
+const DIGIT_FONT = [
+  ['111', '101', '101', '101', '111'],
+  ['010', '110', '010', '010', '111'],
+  ['111', '001', '111', '100', '111'],
+  ['111', '001', '111', '001', '111'],
+  ['101', '101', '111', '001', '001'],
+  ['111', '100', '111', '001', '111'],
+  ['111', '100', '111', '101', '111'],
+  ['111', '001', '010', '010', '010'],
+  ['111', '101', '111', '101', '111'],
+  ['111', '101', '111', '001', '111'],
+] as const;
+
+/** 숫자 하나: 글자 색 ch, 둘레 한 칸은 외곽선 (5×7). 이웃한 숫자는 외곽선 한 칸이 겹치게 4칸씩 띄워 놓는다 */
+export function digitRows(d: number, ch: string): string[] {
+  const g = DIGIT_FONT[d]!;
+  const rows: string[] = [];
+  for (let y = -1; y <= 5; y++) {
+    let row = '';
+    for (let x = -1; x <= 3; x++) {
+      const on = (yy: number, xx: number): boolean => g[yy]?.[xx] === '1';
+      if (on(y, x)) row += ch;
+      else {
+        let near = false;
+        for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) if (on(y + oy, x + ox)) near = true;
+        row += near ? 'k' : '.';
+      }
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+/** 숫자 사이 간격 (논리 픽셀) */
+export const DIGIT_ADVANCE = 4;
+
+/** 맞힌 자리에 잠깐 번쩍이는 작은 별 두 장면 (흰 → 노랑) */
+const SPARK = [
+  ['..w..', '..w..', 'wwwww', '..w..', '..w..'],
+  ['y...y', '.y.y.', '..w..', '.y.y.', 'y...y'],
+];
 
 function flip(src: Sprite): Sprite {
   const c = document.createElement('canvas');
@@ -77,7 +170,37 @@ export interface SpriteSet {
   heal: Sprite;
   /** 필드 아이템 (피자는 적이 떨어뜨리는 회복 아이템과 같은 그림) */
   items: Record<FieldItemKind, Sprite>;
+  /** 발밑 그림자: 적 종류별, 캐릭터, 경험치 */
+  enemyShadow: Record<EnemyId, Sprite>;
+  devShadow: Sprite;
+  gemShadow: Sprite;
+  /** 진화한 무기의 투사체 뒤에 까는 빛 (종류별 색) */
+  shotGlow: Record<ShotKind, Sprite>;
+  /** 피해 숫자 0~9: 보통(흰색)과 치명타(노랑, 조금 크게 키운다) */
+  digits: Sprite[];
+  critDigits: Sprite[];
+  /** 맞힌 자리의 작은 별 (두 장면) */
+  spark: [Sprite, Sprite];
 }
+
+/** 진화한 무기의 빛 색 (투사체 종류별. 재료 무기와 같은 그림이라도 진화한 것은 이 빛을 두른다) */
+export const EVO_GLOW: Record<ShotKind, string> = {
+  log: '#f9e2af',
+  regex: '#f9e2af',
+  ai: '#f5c2e7',
+  book: '#f9e2af',
+  rollback: '#f38ba8',
+  ping: '#89dceb',
+  packet: '#89b4fa',
+  bomb: '#cba6f7',
+  canary: '#f9e2af',
+  owl: '#b4befe',
+  cat: '#f5c2e7',
+  drill: '#a6e3a1',
+  breakpoint: '#e64553',
+  socket: '#94e2d5',
+  watch: '#94e2d5',
+};
 
 /** @param dev 캐릭터 그림 2프레임 (테마마다 다를 수 있다. 없으면 기본 그림) */
 export function loadSprites(dev: readonly [readonly string[], readonly string[]] = [DEV_A, DEV_B]): SpriteSet {
@@ -97,6 +220,13 @@ export function loadSprites(dev: readonly [readonly string[], readonly string[]]
     grave: bake(MISC_ART.grave),
     heal: bake(PIZZA),
     items: mapSprites(FIELD_ITEM_KINDS, (k) => bake(ITEM_ART[k])),
+    enemyShadow: mapSprites(ENEMY_IDS, (id) => shadowFor(enemy[id].width)),
+    devShadow: shadowFor(12),
+    gemShadow: shadowFor(6),
+    shotGlow: mapSprites(SHOT_KINDS, (k) => glow(shots[k], EVO_GLOW[k])),
+    digits: DIGIT_FONT.map((_, d) => bake(digitRows(d, 'w'), false)),
+    critDigits: DIGIT_FONT.map((_, d) => bake(digitRows(d, 'y'), false)),
+    spark: [bake(SPARK[0]!, false), bake(SPARK[1]!, false)],
   };
 }
 
@@ -126,6 +256,14 @@ export function scaleSprites(set: SpriteSet, k: number): SpriteSet {
     grave: up(set.grave),
     heal: up(set.heal),
     items: mapSprites(FIELD_ITEM_KINDS, (k) => up(set.items[k])),
+    enemyShadow: mapSprites(ENEMY_IDS, (id) => up(set.enemyShadow[id])),
+    devShadow: up(set.devShadow),
+    gemShadow: up(set.gemShadow),
+    shotGlow: mapSprites(SHOT_KINDS, (kind) => up(set.shotGlow[kind])),
+    digits: set.digits.map(up),
+    // 치명타 숫자는 한 단계 크게 (보통 숫자의 1.5배쯤. 픽셀이 또렷하게 정수 배율로)
+    critDigits: set.critDigits.map((s) => upscale(s, k + Math.max(1, k >> 1))),
+    spark: [up(set.spark[0]), up(set.spark[1])],
   };
 }
 

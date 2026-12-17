@@ -15,7 +15,7 @@ import {
   type ZoneKind,
 } from '@friday-deploy/shared';
 import type { Input } from './input';
-import { labelSprite, loadSprites, scaleSprites, textSprite, upscale, type Sprite, type SpriteSet } from './sprites';
+import { DIGIT_ADVANCE, EVO_GLOW, labelSprite, loadSprites, scaleSprites, textSprite, upscale, type Sprite, type SpriteSet } from './sprites';
 import { Timeline, type Sample } from './timeline';
 import { Predictor } from './predict';
 import { SoundCues, insideAny, wipesBetween, type Cue } from './sound-cues';
@@ -40,6 +40,60 @@ const HIT_FLASH_MS = 70;
 /** 밀려나는 거리 (논리 픽셀). 화면 표현일 뿐이고 서버의 적 위치는 바뀌지 않는다 */
 const HIT_RECOIL = 4;
 const MAX_PARTICLES = 500;
+/** 맞을 때 눌렸다 펴지는 정도 (가로로 늘고 세로로 준다. 발밑은 그대로) */
+const SQUASH_X = 0.2;
+const SQUASH_Y = 0.16;
+/** 맞힌 자리의 작은 별 (ms), 한꺼번에 보이는 최대 개수 */
+const SPARK_MS = 120;
+const MAX_SPARKS = 60;
+/** 쓰러질 때 퍼지는 고리와 흰 잔상 (ms) */
+const POP_MS = 260;
+const BOSS_POP_MS = 600;
+/**
+ * 데미지 숫자: 떠오르며 흐려지는 시간(ms), 같은 적에게 잇따라 들어간 피해를 하나로 합치는 시간, 한꺼번에 보이는 최대 개수.
+ * 많아지면 치명타가 아닌 오래된 것부터 지운다
+ */
+const NUM_MS = 650;
+const CRIT_NUM_MS = 850;
+const NUM_MERGE_MS = 180;
+const MAX_NUMS = 80;
+/** 이 거리(월드 단위) 안에 이 시간(ms) 안에 뜬 숫자가 있으면 새 숫자를 띄우지 않는다 (치명타는 예외) */
+const NUM_CROWD = 12;
+const NUM_CROWD_MS = 260;
+/** 숫자가 떠오르는 높이 (논리 픽셀) */
+const NUM_RISE = 14;
+/** 화면 흔들림: 내가 맞았을 때, 보스를 쓰러뜨렸을 때 (논리 픽셀, ms) */
+const SHAKE_HURT: [number, number] = [2, 180];
+const SHAKE_BOSS: [number, number] = [4, 420];
+/** 진화한 투사체가 가끔 흘리는 반짝이 (초당 개수) */
+const EVO_SPARKLE_RATE = 5;
+/** 빠르게 날아가는 투사체에 잔상을 붙이는 속도 (월드 단위/틱). 도는 것·느린 것은 잔상 없이 */
+const TRAIL_SPEED = 3;
+/** 잔상을 그리지 않는 것: 꼬리를 따로 그리는 것, 주인 옆을 맴도는 것 */
+const NO_TRAIL: ReadonlySet<string> = new Set(['drill', 'bomb', 'watch', 'book', 'canary', 'owl', 'cat']);
+
+/** 데미지 숫자 하나 (월드 좌표에 머물며 떠오른다) */
+interface DmgNum {
+  id: number;
+  x: number;
+  y: number;
+  val: number;
+  crit: boolean;
+  at: number;
+}
+/** 맞힌 자리의 별 / 쓰러진 자리의 고리와 잔상 (월드 좌표) */
+interface Spark {
+  x: number;
+  y: number;
+  at: number;
+}
+interface Pop {
+  x: number;
+  y: number;
+  at: number;
+  boss: boolean;
+  ghost: Sprite;
+}
 /** 화면 위로 내리는 것(눈 등)의 최대 개수 (큰 화면에서도 이 이상 늘리지 않는다) */
 const MAX_FLAKES = 160;
 
@@ -121,6 +175,10 @@ interface LiveZone {
   to: number;
   /** 수명보다 일찍 없어질 때(날아간 커밋 발자국) 사라지는 재생 틱. 흐려지지 않고 그 순간 없어진다 */
   gone?: number;
+  /** 진화한 무기가 만든 것 (색과 모양이 더 화려하다) */
+  evo: boolean;
+  /** 처음 보일 때 튀는 파편을 이미 냈는지 */
+  burst?: boolean;
 }
 
 /** 기억해 두는 영역 수의 상한 (서버는 한 방에 최대 200개를 둔다. 화면이 멈춰 있는 동안 쌓이지 않게) */
@@ -219,6 +277,14 @@ export class Renderer {
   private hudBounds: Box | null = null;
   /** 필드 아이템 id → 처음 본 시각(ms). 새로 놓인 것의 가장자리 표시를 잠깐 강조한다 */
   private edgeSeen = new Map<number, number>();
+  /** 떠오르는 데미지 숫자, 맞힌 자리의 별, 쓰러진 자리의 고리 */
+  private nums: DmgNum[] = [];
+  private sparks: Spark[] = [];
+  private pops: Pop[] = [];
+  /** 화면 흔들림: 시작 시각(ms), 세기(논리 픽셀), 길이(ms) */
+  private shakeAt = -Infinity;
+  private shakeMag = 0;
+  private shakeMs = 1;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -286,6 +352,10 @@ export class Renderer {
     this.zones.clear();
     this.facingLeft.clear();
     this.edgeSeen.clear();
+    this.nums = [];
+    this.sparks = [];
+    this.pops = [];
+    this.shakeAt = -Infinity;
     this.cues.reset();
   }
 
@@ -306,7 +376,7 @@ export class Renderer {
     for (const z of snap.z) {
       const kind = ZONE_KINDS[z[1]];
       if (!kind || this.zones.has(z[0])) continue;
-      this.zones.set(z[0], { id: z[0], kind, x: z[2], y: z[3], size: z[4], aux: z[5], from: snap.tick - 1, to: snap.tick + z[6] + 1 });
+      this.zones.set(z[0], { id: z[0], kind, x: z[2], y: z[3], size: z[4], aux: z[5], from: snap.tick - 1, to: snap.tick + z[6] + 1, evo: z[7] === 1 });
     }
     // 일찍 없어진 영역 (멈췄을 때 날아간 커밋 발자국): 이 스냅샷이 화면에 나오기 시작할 때 지운다 (날아가는 커밋이 그때 나타난다)
     for (const id of snap.zr) {
@@ -360,6 +430,52 @@ export class Renderer {
     }
   }
 
+  /** 데미지 숫자를 띄운다. 같은 적에게 방금 띄운 것이 있으면 거기에 더한다 (여러 무기가 한꺼번에 맞혀도 숫자가 쌓이지 않게) */
+  private addNum(id: number, x: number, y: number, val: number, crit: boolean, now: number): void {
+    for (let i = this.nums.length - 1; i >= 0; i--) {
+      const n = this.nums[i]!;
+      if (now - n.at > NUM_MERGE_MS) break;
+      if (n.id !== id) continue;
+      n.val = Math.min(99999, n.val + val);
+      n.crit ||= crit;
+      n.x = x;
+      n.y = y;
+      return;
+    }
+    // 적이 몰려 있을 때 숫자가 벽처럼 쌓이지 않게: 바로 옆에 방금 뜬 숫자가 있으면 치명타가 아닌 것은 띄우지 않는다
+    if (!crit) {
+      for (let i = this.nums.length - 1; i >= 0; i--) {
+        const n = this.nums[i]!;
+        if (now - n.at > NUM_CROWD_MS) break;
+        if (Math.abs(n.x - x) < NUM_CROWD && Math.abs(n.y - y) < NUM_CROWD) return;
+      }
+    }
+    this.nums.push({ id, x, y, val, crit, at: now });
+    if (this.nums.length > MAX_NUMS) {
+      const plain = this.nums.findIndex((n) => !n.crit);
+      this.nums.splice(plain >= 0 ? plain : 0, 1);
+    }
+  }
+
+  /** 화면을 흔든다 (이미 더 세게 흔들리는 중이면 그대로). 동작 줄이기 설정에서는 흔들지 않는다 */
+  private shake([mag, ms]: [number, number], now: number): void {
+    if (this.calm) return;
+    const left = this.shakeMag * Math.max(0, 1 - (now - this.shakeAt) / this.shakeMs);
+    if (left > mag) return;
+    this.shakeAt = now;
+    this.shakeMag = mag;
+    this.shakeMs = ms;
+  }
+
+  /** 지금 흔들리는 만큼 (기기 픽셀, 논리 픽셀 단위로 끊어서 또렷하게) */
+  private shakeOffset(now: number): [number, number] {
+    const k = 1 - (now - this.shakeAt) / this.shakeMs;
+    if (k <= 0 || this.calm) return [0, 0];
+    const m = this.shakeMag * k * k;
+    const S = this.scale;
+    return [Math.round((Math.random() * 2 - 1) * m) * S, Math.round((Math.random() * 2 - 1) * m) * S];
+  }
+
   /** 화면에 보이는 스냅샷이 바뀌는 순간, 사라진 것들에 이펙트를 붙인다 (보이는 시점과 이펙트 시점을 맞춘다) */
   private onShown(prev: Snapshot, next: Snapshot, now: number): void {
     // git clean 이 지운 자리: 거기서 사라진 경험치·아이템은 주운 것이 아니다 (반짝이거나 소리 내지 않는다. 지우기 고리가 대신 보인다).
@@ -368,21 +484,35 @@ export class Renderer {
     if (this.onCue) for (const cue of this.cues.diff(prev, next, erased)) this.onCue(cue);
     // 화면의 중심 (내 캐릭터 또는 관전 시점)
     const [vx, vy] = next.view;
-    // 방금 맞은 적: 번쩍임 + 밀려남 + 작은 불꽃. 월드가 멈춰 같은 틱이 다시 올 때는 되풀이하지 않는다.
+    // 방금 맞은 적: 번쩍임 + 눌림 + 밀려남 + 작은 별 + 데미지 숫자. 월드가 멈춰 같은 틱이 다시 올 때는 되풀이하지 않는다.
     if (next.tick !== prev.tick) {
       for (const e of next.e) {
         if (!e[4]) continue;
         this.hits.set(e[0], now);
-        if (!this.calm) this.burst(e[2], e[3], 3, 45, ['#ffffff', '#f9e2af'], 1, 0.1);
+        if (e[6] > 0) this.addNum(e[0], e[2], e[3], e[6], e[7] === 1, now);
+        if (!this.calm) {
+          if (this.sparks.length < MAX_SPARKS) this.sparks.push({ x: e[2] + (Math.random() - 0.5) * 6, y: e[3] - 2 + (Math.random() - 0.5) * 6, at: now });
+          this.burst(e[2], e[3], e[7] === 1 ? 5 : 2, 45, e[7] === 1 ? ['#f9e2af', '#fab387'] : ['#ffffff', '#f9e2af'], 1, 0.1);
+        }
       }
       if (this.hits.size > 256) for (const [id, at] of this.hits) if (now - at > HIT_MS) this.hits.delete(id);
     }
-    const alive = this.indexOf(next).e;
-    for (const e of prev.e) {
-      if (alive.has(e[0]) || Math.hypot(e[2]! - vx, e[3]! - vy) > 280) continue;
+    // 쓰러진 적: 서버가 보낸 쓰러진 목록(k)에 있는 것만 (화면 밖으로 나가서 빠진 것과 구분한다). 자리는 직전 장면에서
+    const was = this.indexOf(prev).e;
+    for (const [id, dmg, crit] of next.k) {
+      const e = was.get(id);
+      if (!e || Math.hypot(e[2]! - vx, e[3]! - vy) > 280) continue;
       const boss = IS_BOSS[e[1]!] === true;
-      this.burst(e[2]!, e[3]!, boss ? 40 : 6, boss ? 90 : 50, ['#f38ba8', '#f9e2af']);
+      const kind = ENEMY_IDS[e[1]!];
+      if (dmg > 0) this.addNum(id, e[2]!, e[3]!, dmg, crit === 1, now);
+      this.burst(e[2]!, e[3]!, boss ? 40 : 7, boss ? 90 : 55, ['#f38ba8', '#f9e2af']);
+      if (kind && this.pops.length < 40) this.pops.push({ x: e[2]!, y: e[3]!, at: now, boss, ghost: this.spr.enemyHit[kind] });
+      if (boss) this.shake(SHAKE_BOSS, now);
     }
+    // 내가 방금 맞았다: 화면이 짧게 흔들린다 (맞은 직후 무적 표시가 켜지는 순간)
+    const mePrev = this.indexOf(prev).p.get(next.me.id);
+    const meNext = this.indexOf(next).p.get(next.me.id);
+    if (meNext?.[12] && mePrev && !mePrev[12]) this.shake(SHAKE_HURT, now);
     // 경험치가 플레이어에게 빨려 들어가 사라진 자리에 작은 반짝임 (시야 밖으로 나간 것은 제외: 닿을 만큼 가까웠던 것만)
     if (!this.calm) {
       const gems = this.indexOf(next).g;
@@ -443,13 +573,17 @@ export class Renderer {
     const [cx, cy] = this.predictor.place(base, mix(prev.view[0], curr.view[0]), mix(prev.view[1], curr.view[1]), real, newest.paused);
     /** 플레이어의 그릴 위치: 나는 예측한 자리, 다른 사람은 두 스냅샷 사이 */
     const spot = (p: Row, q: Row | undefined): [number, number] => (mine && p[0] === curr.me.id ? [cx, cy] : [mix(q?.[1], p[1]!), mix(q?.[2], p[2]!)]);
-    const camX = cameraPx(cx, S);
-    const camY = cameraPx(cy, S);
+    // 흔들림은 카메라만 옮긴다 (바닥과 모든 것이 함께 움직인다)
+    const [shx, shy] = this.shakeOffset(now);
+    const camCx = cx + shx / S;
+    const camCy = cy + shy / S;
+    const camX = cameraPx(camCx, S);
+    const camY = cameraPx(camCy, S);
     const sx = (x: number): number => toScreen(x, camX, hx, S);
     const sy = (y: number): number => toScreen(y, camY, hy, S);
     const blit = (s: Sprite, x: number, y: number): void => ctx.drawImage(s, sx(x) - (s.width >> 1), sy(y) - (s.height >> 1));
 
-    this.drawBackground(cx, cy);
+    this.drawBackground(camCx, camCy);
 
     // 화면에 보이는 월드 범위 (영역이 화면 밖이면 그리지 않는다)
     const viewW = pxW / S / 2;
@@ -466,9 +600,13 @@ export class Renderer {
     }
 
     // 경험치: 끌려오는 동안 서버가 위치를 옮기므로 다른 것들처럼 두 스냅샷 사이를 보간한다. 색은 담긴 양의 단계 (파랑 < 초록 < 빨강)
+    // 그림자는 바닥에 머물고 보석만 위아래로 떠다닌다
     for (const g of curr.g) {
       const q = was.g.get(g[0]);
-      blit(this.spr.gems[Math.min(2, Math.max(0, g[3]))]!, mix(q?.[1], g[1]), mix(q?.[2], g[2]) + Math.sin(now / 200 + g[0]) * 1.5);
+      const gx = mix(q?.[1], g[1]);
+      const gy = mix(q?.[2], g[2]);
+      blit(this.spr.gemShadow, gx, gy + 4);
+      blit(this.spr.gems[Math.min(2, Math.max(0, g[3]))]!, gx, gy + (this.calm ? 0 : Math.sin(now / 200 + g[0]) * 1.5));
     }
 
     // 필드 아이템 (화면 안에 들어온 것만 보인다. 멀리 있는 것은 화면 가장자리의 표시와 미니맵이 알려준다)
@@ -497,7 +635,7 @@ export class Renderer {
     }
 
     /** 적 한 마리를 그릴 자리와 그림 (보간, 흔들림, 피격 번쩍임과 밀려남) */
-    const enemySpot = (e: Snapshot['e'][number], id: EnemyId): [number, number, Sprite] => {
+    const enemySpot = (e: Snapshot['e'][number], id: EnemyId): [number, number, Sprite, number] => {
       const p = was.e.get(e[0]);
       // 얼어 있으면 흔들리지도 않는다
       const frozen = e[5] === 1;
@@ -506,8 +644,9 @@ export class Renderer {
       let ey = mix(p?.[3], e[3]) + wob;
       let sprite = frozen ? this.spr.enemyFrozen[id] : this.spr.enemy[id];
       const hitAt = this.hits.get(e[0]);
+      let age = HIT_MS;
       if (hitAt !== undefined) {
-        const age = now - hitAt;
+        age = now - hitAt;
         if (age >= HIT_MS) {
           this.hits.delete(e[0]);
         } else {
@@ -532,34 +671,58 @@ export class Renderer {
           }
         }
       }
-      return [ex, ey, sprite];
+      return [ex, ey, sprite, age];
+    };
+    /**
+     * 적의 몸: 맞은 직후에는 발밑을 그대로 둔 채 납작하게 눌렸다가 펴진다 (동작 줄이기 설정에서는 번쩍임만).
+     * amp 는 눌리는 정도 (보스는 덜 눌린다)
+     */
+    const drawBody = (sprite: Sprite, ex: number, ey: number, age: number, amp = 1): void => {
+      if (age >= HIT_MS || this.calm) {
+        blit(sprite, ex, ey);
+        return;
+      }
+      const f = (1 - age / HIT_MS) * amp;
+      const w = Math.round(sprite.width * (1 + SQUASH_X * f));
+      const h = Math.round(sprite.height * (1 - SQUASH_Y * f));
+      const bottom = sy(ey) - (sprite.height >> 1) + sprite.height;
+      ctx.drawImage(sprite, sx(ex) - (w >> 1), bottom - h, w, h);
     };
     // 보스는 졸개 위에 그린다 (가려지지 않게). 그 밑에는 그림자와 보라 고리, 월요일 아침은 붉게 일렁이는 빛을 먼저 깐다
-    const bosses: [EnemyId, number, number, Sprite, number][] = [];
+    const bosses: [EnemyId, number, number, Sprite, number, number][] = [];
     for (const e of curr.e) {
       const id = ENEMY_IDS[e[1]];
       if (!id || !IS_BOSS[e[1]]) continue;
-      const [ex, ey, sprite] = enemySpot(e, id);
-      bosses.push([id, ex, ey, sprite, e[0]]);
+      const [ex, ey, sprite, age] = enemySpot(e, id);
+      bosses.push([id, ex, ey, sprite, e[0], age]);
       this.drawBossGround(id, sx(ex), sy(ey), sprite.height, ex, ey, now);
     }
+    // 졸개: 그림자를 모두 먼저 깔고 몸을 그린다 (몰려 있을 때 옆 적의 그림자가 몸을 덮지 않게)
+    const minions: [EnemyId, number, number, Sprite, number, number][] = [];
     for (const e of curr.e) {
       const id = ENEMY_IDS[e[1]];
       if (!id || IS_BOSS[e[1]]) continue;
-      const [ex, ey, sprite] = enemySpot(e, id);
+      const [ex, ey, sprite, age] = enemySpot(e, id);
+      minions.push([id, ex, ey, sprite, e[0], age]);
+      const sh = this.spr.enemyShadow[id];
+      ctx.drawImage(sh, sx(ex) - (sh.width >> 1), sy(ey) - (sprite.height >> 1) + sprite.height - Math.round(sh.height * 0.6));
+    }
+    for (const [id, ex, ey, sprite, eid, age] of minions) {
       // 깨지는 테스트: 가끔 흐려졌다 돌아온다 (됐다 안 됐다 하는 테스트)
-      if (id === 'flaky_test' && !this.calm && hash(e[0], Math.floor(now / 300)) % 6 === 0) ctx.globalAlpha = 0.35;
-      blit(sprite, ex, ey);
+      if (id === 'flaky_test' && !this.calm && hash(eid, Math.floor(now / 300)) % 6 === 0) ctx.globalAlpha = 0.35;
+      drawBody(sprite, ex, ey, age);
       ctx.globalAlpha = 1;
     }
     // 보스 머리 위 체력바: 서버가 보낸 남은 비율 (두 스냅샷 사이를 이어서 부드럽게 줄어든다)
     const hpNow = new Map(curr.b);
     const hpWas = new Map(prev.b);
-    for (const [, ex, ey, sprite, bid] of bosses) {
-      blit(sprite, ex, ey);
+    for (const [, ex, ey, sprite, bid, age] of bosses) {
+      drawBody(sprite, ex, ey, age, 0.4);
       const pct = hpNow.get(bid);
       if (pct !== undefined) this.drawBossHp(sx(ex), sy(ey) - (sprite.height >> 1), sprite.width, mix(hpWas.get(bid), pct) / 100);
     }
+
+    this.drawHitFx(sx, sy, now);
 
     // 러버덕은 서버가 위치를 보내지 않는다. 보간된 주인 위치와 보간된 서버 시간으로 직접 계산하므로
     // 다른 것들과 같은 프레임률로 매끄럽게 돈다. (판정은 서버가 같은 식으로 한다)
@@ -582,8 +745,8 @@ export class Renderer {
       const moving = ahead ? this.predictor.moving : q ? Math.abs(q[1]! - p[1]) + Math.abs(q[2]! - p[2]) > 0.2 : false;
       const face = (ahead && this.predictor.facing) || p[3];
       const frame = moving && Math.floor(now / 140) % 2 ? 1 : 0;
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.fillRect(px - 5 * S, py + 6 * S, 10 * S, 2 * S);
+      const shadow = this.spr.devShadow;
+      ctx.drawImage(shadow, px - (shadow.width >> 1), py + 7 * S - (shadow.height >> 1));
       // 피해를 받지 않는 동안에는 깜빡인다: 되살아난 직후(p[7])는 느리게, 맞은 직후(p[12])는 빠르게.
       // 동작 줄이기 설정에서는 반투명으로만
       if (p[7]) ctx.globalAlpha = this.calm ? 0.6 : Math.floor(now / 90) % 2 ? 0.35 : 0.9;
@@ -624,6 +787,31 @@ export class Renderer {
         if (Math.abs(dx) > 0.05) this.facingLeft.set(s[0], dx < 0);
         if (this.facingLeft.get(s[0])) spr = this.spr.canaryL;
       }
+      const evo = s[4] === 1;
+      // 빠르게 날아가는 것: 지나온 자리에 옅은 잔상 두 개 (한 틱 동안 움직인 거리만큼 뒤에)
+      if (p && !this.calm && !NO_TRAIL.has(kind)) {
+        const dx = s[2] - p[2]!;
+        const dy = s[3] - p[3]!;
+        if (dx * dx + dy * dy > TRAIL_SPEED * TRAIL_SPEED) {
+          ctx.globalAlpha = 0.26;
+          blit(spr, x - dx * 0.45, y - dy * 0.45);
+          ctx.globalAlpha = 0.1;
+          blit(spr, x - dx * 0.9, y - dy * 0.9);
+          ctx.globalAlpha = 1;
+        }
+      }
+      // 진화한 무기의 것: 뒤에서 무기 색 빛이 숨 쉬듯 일렁이고, 가끔 반짝이를 흘린다
+      if (evo) {
+        // 더해서 그린다: 어두운 바닥 위에서 빛처럼 밝아진다
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = this.calm ? 0.5 : 0.4 + 0.25 * Math.sin(now / 110 + s[0]);
+        blit(this.spr.shotGlow[kind], x, y);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        if (!this.calm && this.particles.length < MAX_PARTICLES && Math.random() < dt * EVO_SPARKLE_RATE) {
+          this.particles.push({ x: x + (Math.random() - 0.5) * 6, y: y + (Math.random() - 0.5) * 6, vx: (Math.random() - 0.5) * 16, vy: -10 - Math.random() * 14, life: 0.3, color: Math.random() < 0.5 ? EVO_GLOW[kind] : '#ffffff', size: 1 });
+        }
+      }
       blit(spr, x, y);
     }
     if (this.facingLeft.size > 32) this.facingLeft.clear();
@@ -655,9 +843,87 @@ export class Renderer {
       }
     }
 
+    this.drawNums(sx, sy, now);
+
     this.drawWeather(cx, cy, dt);
     this.drawEdgeItems(curr.i, sx, sy, now);
     this.drawStick();
+  }
+
+  /**
+   * 맞힌 자리의 작은 별, 쓰러진 자리에서 퍼지는 고리와 흰 잔상.
+   * 동작 줄이기 설정에서는 별이 없고, 고리는 커지지 않은 채 흐려지기만 하고, 잔상은 커지지 않는다
+   */
+  private drawHitFx(sx: (x: number) => number, sy: (y: number) => number, now: number): void {
+    const { ctx } = this;
+    const S = this.scale;
+    if (this.sparks.length > 0) {
+      this.sparks = this.sparks.filter((p) => now - p.at < SPARK_MS);
+      for (const p of this.sparks) {
+        const sp = this.spr.spark[now - p.at < SPARK_MS / 2 ? 0 : 1];
+        ctx.drawImage(sp, sx(p.x) - (sp.width >> 1), sy(p.y) - (sp.height >> 1));
+      }
+    }
+    if (this.pops.length === 0) return;
+    this.pops = this.pops.filter((p) => now - p.at < (p.boss ? BOSS_POP_MS : POP_MS));
+    for (const p of this.pops) {
+      const k = (now - p.at) / (p.boss ? BOSS_POP_MS : POP_MS);
+      const ease = 1 - (1 - k) * (1 - k);
+      const X = sx(p.x);
+      const Y = sy(p.y);
+      // 흰 실루엣: 처음 잠깐 부풀며 번쩍이고 사라진다 (오래 남기면 회색 얼룩처럼 보인다)
+      if (k < 0.3) {
+        const grow = this.calm ? 1 : 1 + 0.4 * (k / 0.3);
+        const w = Math.round(p.ghost.width * grow);
+        const h = Math.round(p.ghost.height * grow);
+        ctx.globalAlpha = 1 - k / 0.3;
+        ctx.drawImage(p.ghost, X - (w >> 1), Y - (h >> 1), w, h);
+      }
+      // 고리
+      const r = (p.boss ? 14 + (this.calm ? 20 : 46 * ease) : 5 + (this.calm ? 6 : 12 * ease)) * S;
+      ctx.globalAlpha = (p.boss ? 0.9 : 0.75) * (1 - k);
+      ctx.strokeStyle = p.boss ? '#f38ba8' : '#f9e2af';
+      ctx.lineWidth = (p.boss ? 3 : 1) * S;
+      this.circle(X, Y, r);
+      ctx.stroke();
+      if (p.boss) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = S;
+        this.circle(X, Y, r * 0.7);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /**
+   * 데미지 숫자: 맞은 자리 위에서 떠오르며 흐려진다. 치명타는 노랗고 크며, 처음에 살짝 튀어 오른다.
+   * 동작 줄이기 설정에서는 떠오르지 않고 제자리에서 흐려진다
+   */
+  private drawNums(sx: (x: number) => number, sy: (y: number) => number, now: number): void {
+    if (this.nums.length === 0) return;
+    const { ctx } = this;
+    this.nums = this.nums.filter((n) => now - n.at < (n.crit ? CRIT_NUM_MS : NUM_MS));
+    for (const n of this.nums) {
+      const life = n.crit ? CRIT_NUM_MS : NUM_MS;
+      const k = (now - n.at) / life;
+      const glyphs = n.crit ? this.spr.critDigits : this.spr.digits;
+      const unit = glyphs[0]!.width / 5;
+      const adv = Math.round(DIGIT_ADVANCE * unit);
+      const text = String(n.val);
+      const width = adv * (text.length - 1) + glyphs[0]!.width;
+      const rise = this.calm ? 0 : NUM_RISE * (1 - (1 - k) * (1 - k)) + (n.crit && k < 0.15 ? 3 * Math.sin((k / 0.15) * Math.PI) : 0);
+      // 같은 자리에 겹치지 않게 적마다 조금씩 비켜 놓는다
+      const jitter = ((n.id * 7) % 9) - 4;
+      const left = sx(n.x + jitter) - (width >> 1);
+      const top = sy(n.y - 10 - rise) - glyphs[0]!.height;
+      ctx.globalAlpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+      for (let i = 0; i < text.length; i++) {
+        const g = glyphs[text.charCodeAt(i) - 48];
+        if (g) ctx.drawImage(g, left + i * adv, top);
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   /**
@@ -811,6 +1077,7 @@ export class Renderer {
       if (GROUND.has(z.kind) !== ground || z.from > c.t) continue;
       const reach = zoneReach(z);
       if (Math.abs(z.x - c.cx) > c.viewW + reach || Math.abs(z.y - c.cy) > c.viewH + reach) continue;
+      if (!z.burst) this.zoneBurst(z);
       if (z.kind === 'trail') {
         // 커밋 발자국은 가까운 앞 발자국과 선으로 잇는다 (git 그래프처럼). 멀면(다른 사람의 것, 멈췄다 다시 걸음) 잇지 않는다
         if (prevTrail && Math.abs(prevTrail.x - z.x) + Math.abs(prevTrail.y - z.y) < 56) {
@@ -847,6 +1114,37 @@ export class Renderer {
       for (const z of steady) this.drawBubbles(z, c, c.sx(z.x), c.sy(z.y), z.size * c.S, 1);
     }
     ctx.globalAlpha = 1;
+  }
+
+  /**
+   * 공격 영역이 처음 보일 때 튀는 파편 (번개가 꽂힌 자리의 불똥, 폭발의 불티, 베기의 섬광 등).
+   * 진화한 무기의 것은 더 많고 색이 다르다. 동작 줄이기 설정에서는 내지 않는다
+   */
+  private zoneBurst(z: LiveZone): void {
+    z.burst = true;
+    if (this.calm) return;
+    const e = z.evo;
+    switch (z.kind) {
+      case 'bolt':
+        this.burst(z.x, z.y, e ? 9 : 5, 80, e ? ['#89dceb', '#ffffff'] : ['#f9e2af', '#ffffff'], 1, 0.16);
+        break;
+      case 'blast':
+        if (z.aux === 1) this.burst(z.x, z.y, 6, 70, ['#94e2d5', '#eff1f5'], 1, 0.16);
+        else this.burst(z.x, z.y, e ? 16 : 10, 110, e ? ['#cba6f7', '#f38ba8'] : ['#fab387', '#f9e2af'], e ? 2 : 1, 0.22);
+        break;
+      case 'slash':
+        this.burst(z.x, z.y, e ? 5 : 3, 60, e ? ['#f9e2af', '#fab387'] : ['#ffffff', '#f9e2af'], 1, 0.12);
+        break;
+      case 'beam':
+        this.burst(z.x, z.y, e ? 6 : 3, 50, e ? ['#b4befe', '#ffffff'] : ['#89dceb', '#ffffff'], 1, 0.18);
+        break;
+      case 'pool':
+      case 'fire':
+        this.burst(z.x, z.y, 4, 40, z.kind === 'fire' ? ['#fab387', '#f9e2af'] : ['#89dceb', '#eff1f5'], 1, 0.2);
+        break;
+      default:
+        break;
+    }
   }
 
   /** 웅덩이가 다 퍼졌고 아직 흐려지기 전인지 (그동안은 모양과 색이 변하지 않는다) */
@@ -948,24 +1246,37 @@ export class Renderer {
         ctx.quadraticCurveTo(0, -T * 0.15, -L, T * 0.25);
         ctx.closePath();
         ctx.globalAlpha = (calm ? 0.4 : 0.7) * (1 - p * p);
-        ctx.fillStyle = '#eff1f5';
+        ctx.fillStyle = z.evo ? '#f9e2af' : '#eff1f5';
         ctx.fill();
         ctx.globalAlpha *= 0.8;
-        ctx.strokeStyle = '#f9e2af';
+        ctx.strokeStyle = z.evo ? '#fab387' : '#f9e2af';
         ctx.lineWidth = S;
         ctx.stroke();
+        if (z.evo) {
+          // Ctrl+C Ctrl+V: 같은 초승달이 하나 더 겹쳐 붙는다 (복사한 것처럼 조금 안쪽에 흰 것)
+          ctx.beginPath();
+          ctx.moveTo(-L * 0.8, T * 0.55);
+          ctx.quadraticCurveTo(0, -T * 0.45, L * 0.8, T * 0.55);
+          ctx.quadraticCurveTo(0, T * 0.1, -L * 0.8, T * 0.55);
+          ctx.closePath();
+          ctx.globalAlpha = (calm ? 0.35 : 0.65) * (1 - p);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+        }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         break;
       }
       case 'bolt': {
         // 번개: 위에서 내리꽂는 노란 지그재그 + 맞은 자리의 둥근 빛. 모양은 id 로 정해서 프레임마다 바뀌지 않는다
         // (여러 개가 겹치면 진해지므로 속은 옅게, 테두리로 맞은 범위를 보여준다)
+        // 진화(HMR)는 하늘색 번개에 갈래가 하나 더 친다
+        const boltColor = z.evo ? '#89dceb' : '#f9e2af';
         ctx.globalAlpha = (calm ? 0.1 : 0.18) * fade;
-        ctx.fillStyle = '#f9e2af';
+        ctx.fillStyle = boltColor;
         this.circle(X, Y, R);
         ctx.fill();
         ctx.globalAlpha = (calm ? 0.3 : 0.5) * fade;
-        ctx.strokeStyle = '#f9e2af';
+        ctx.strokeStyle = boltColor;
         ctx.lineWidth = S;
         ctx.stroke();
         const h = hash(z.id, 7);
@@ -976,14 +1287,29 @@ export class Renderer {
           const off = i === 4 ? 0 : (((h >>> (i * 5)) % 13) - 6) * S;
           ctx.lineTo(X + off, Y - top + (top * i) / 4);
         }
+        if (z.evo) {
+          // 두 번째 마디에서 옆으로 갈라지는 짧은 갈래
+          const mid = (((h >>> 10) % 13) - 6) * S;
+          const side = h & 16 ? 1 : -1;
+          ctx.moveTo(X + mid, Y - top / 2);
+          ctx.lineTo(X + mid + side * 10 * S, Y - top / 2 + 12 * S);
+          ctx.lineTo(X + mid + side * 16 * S, Y - top / 2 + 30 * S);
+        }
         ctx.globalAlpha = (calm ? 0.5 : 1) * fade;
-        ctx.strokeStyle = '#f9e2af';
-        ctx.lineWidth = 3 * S;
+        ctx.strokeStyle = boltColor;
+        ctx.lineWidth = (z.evo ? 4 : 3) * S;
         ctx.lineJoin = 'miter';
         ctx.stroke();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = S;
         ctx.stroke();
+        // 꽂힌 자리의 밝은 점 (처음 잠깐)
+        if (p < 0.35) {
+          ctx.globalAlpha = (calm ? 0.4 : 0.9) * (1 - p / 0.35);
+          ctx.fillStyle = '#ffffff';
+          this.circle(X, Y, (z.evo ? 4 : 3) * S);
+          ctx.fill();
+        }
         break;
       }
       case 'wipe': {
@@ -1006,7 +1332,8 @@ export class Renderer {
         // 24시간 모니터링(aux 1)은 청록 고리와 옅은 속: 큰 폭발(반경 72)이 1초에 4번 터져도 눈이 덜 어지럽게, 다른 폭발과도 구분되게
         const r = calm ? R : R * (0.55 + 0.45 * Math.min(1, p * 2.5));
         const watch = z.aux === 1;
-        const rim = watch ? '#94e2d5' : '#fab387';
+        // 진화(포크 폭탄)는 보랏빛 폭발에 바깥 고리가 하나 더
+        const rim = watch ? '#94e2d5' : z.evo ? '#cba6f7' : '#fab387';
         ctx.globalAlpha = (calm ? 0.2 : watch ? 0.16 : 0.32) * fade;
         ctx.fillStyle = rim;
         this.circle(X, Y, r);
@@ -1016,9 +1343,16 @@ export class Renderer {
         ctx.lineWidth = (watch ? 2 : 1) * S;
         ctx.stroke();
         ctx.globalAlpha = (calm ? 0.25 : watch ? 0.18 : 0.5) * fade;
-        ctx.fillStyle = watch ? '#eff1f5' : '#f9e2af';
+        ctx.fillStyle = watch ? '#eff1f5' : z.evo ? '#f5c2e7' : '#f9e2af';
         this.circle(X, Y, r * (watch ? 0.3 : 0.5));
         ctx.fill();
+        if (z.evo && !watch) {
+          ctx.globalAlpha = (calm ? 0.3 : 0.6) * fade;
+          ctx.strokeStyle = '#f38ba8';
+          ctx.lineWidth = S;
+          this.circle(X, Y, calm ? r * 1.15 : r * (1 + 0.3 * p));
+          ctx.stroke();
+        }
         break;
       }
       case 'wave': {
@@ -1062,8 +1396,9 @@ export class Renderer {
         const H = z.aux * 4 * S;
         const left = X - W / 2;
         const top = Y - H / 2;
+        // 진화(둠스크롤링)는 붉은 띠
         ctx.globalAlpha = (calm ? 0.14 : 0.2) * fade;
-        ctx.fillStyle = '#cba6f7';
+        ctx.fillStyle = z.evo ? '#f38ba8' : '#cba6f7';
         ctx.fillRect(left, top, W, H);
         ctx.globalAlpha = (calm ? 0.4 : 0.7) * fade;
         ctx.fillRect(left, top, S, H);
@@ -1080,11 +1415,29 @@ export class Renderer {
         const a = (z.aux / 256) * Math.PI * 2;
         ctx.setTransform(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), X, Y);
         ctx.globalAlpha = (calm ? 0.2 : 0.35) * fade;
-        ctx.fillStyle = '#89dceb';
+        ctx.fillStyle = z.evo ? '#b4befe' : '#89dceb';
         ctx.fillRect(0, (-FREEZE_BEAM_WIDTH / 2) * S, R, FREEZE_BEAM_WIDTH * S);
+        // 가장자리 한 줄을 조금 더 진하게 (광선의 폭이 보이게)
+        ctx.globalAlpha = (calm ? 0.3 : 0.5) * fade;
+        ctx.fillRect(0, (-FREEZE_BEAM_WIDTH / 2) * S, R, S);
+        ctx.fillRect(0, (FREEZE_BEAM_WIDTH / 2 - 1) * S, R, S);
         ctx.globalAlpha = (calm ? 0.55 : 0.9) * fade;
         ctx.fillStyle = '#eff1f5';
-        ctx.fillRect(0, -S, R, 2 * S);
+        ctx.fillRect(0, (z.evo ? -2 : -1) * S, R, (z.evo ? 4 : 2) * S);
+        if (z.evo) {
+          // 절대영도: 광선 안에 얼음 결정이 반짝인다
+          const n = Math.max(3, Math.round(R / (18 * S)));
+          const h = hash(z.id, 11);
+          ctx.fillStyle = '#ffffff';
+          for (let i = 0; i < n; i++) {
+            const at = ((i + 0.5) / n) * R;
+            const off = ((((h >>> (i % 8) * 3) & 7) - 3.5) * FREEZE_BEAM_WIDTH * S) / 9;
+            const tw = calm ? 1 : 0.5 + 0.5 * Math.sin(c.now / 90 + i * 1.7);
+            ctx.globalAlpha = 0.9 * fade * tw;
+            ctx.fillRect(at - S, off, 3 * S, S);
+            ctx.fillRect(at, off - S, S, 3 * S);
+          }
+        }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         break;
       }

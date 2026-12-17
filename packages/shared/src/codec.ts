@@ -16,8 +16,9 @@ import type { Snapshot } from './protocol';
  * 형식이 바뀌면 올린다. 9 (0.4.0): 내 강화 단계를 가진 것만 보낸다 (개수, 그다음 UPGRADE_IDS 의 번호와 단계 쌍).
  * 8 까지는 모든 아이템의 단계를 UPGRADE_IDS 순서로 1바이트씩(0.3.5 에 44개) 보내서, 아이템이 늘 때마다 모든 스냅샷이 커졌다.
  * 11 (0.6.0): 진화한 무기 일곱을 무기 뒤에 붙여 패시브의 번호가 밀렸다 (UPGRADE_IDS = 무기 + 패시브)
+ * 12 (0.7.0): 맞은 적 뒤에 피해·치명타, 투사체·영역 종류 바이트의 맨 위 비트(0x80)에 진화 표시, 끝에 쓰러진 적 목록(k)
  */
-const VERSION = 11;
+const VERSION = 12;
 /** 상대 좌표 정밀도: 1/16 픽셀. i16 범위는 ±2047 픽셀로 관심 영역 반경(420)보다 충분히 넓다. */
 const Q = 16;
 /**
@@ -197,6 +198,8 @@ export function encodeSnapshot(s: Snapshot): Uint8Array {
     // 종류(하위 6비트) + 얼어 있음(0x40) + 피격 표시(0x80): 표시를 위해 바이트를 더 쓰지 않는다
     w.u8((e[1] & 0x3f) | (e[5] ? 0x40 : 0) | (e[4] ? 0x80 : 0));
     w.xy12(e[2] - ox, e[3] - oy);
+    // 맞은 적만: 이번 틱에 입은 피해와 치명타 (화면의 피해 숫자. 맞지 않은 적은 바이트를 더 쓰지 않는다)
+    if (e[4]) w.varuint((Math.max(0, Math.round(e[6])) << 1) | (e[7] ? 1 : 0));
   }
   // 보스 체력: 몇 마리 안 된다 (id 는 앞의 것과의 차이, 비율은 한 바이트)
   prev = 0;
@@ -211,7 +214,8 @@ export function encodeSnapshot(s: Snapshot): Uint8Array {
   for (const sh of s.s) {
     w.varint(sh[0] - prev);
     prev = sh[0];
-    w.u8(sh[1]);
+    // 종류(하위 7비트) + 진화한 무기의 것(0x80)
+    w.u8((sh[1] & 0x7f) | (sh[4] ? 0x80 : 0));
     w.xy12(sh[2] - ox, sh[3] - oy);
   }
   prev = 0;
@@ -219,7 +223,7 @@ export function encodeSnapshot(s: Snapshot): Uint8Array {
   for (const z of s.z) {
     w.varint(z[0] - prev);
     prev = z[0];
-    w.u8(z[1]);
+    w.u8((z[1] & 0x7f) | (z[7] ? 0x80 : 0));
     w.i16(rel(z[2], ox));
     w.i16(rel(z[3], oy));
     w.varuint(Math.round(z[4]));
@@ -260,6 +264,14 @@ export function encodeSnapshot(s: Snapshot): Uint8Array {
     w.u8((it[1] & 0x7f) | (it[4] ? 0x80 : 0));
     w.f32(it[2]);
     w.f32(it[3]);
+  }
+  // 방금 쓰러진 적의 마지막 피해 (화면의 피해 숫자): id 는 앞의 것과의 차이, 피해와 치명타는 한 수로
+  prev = 0;
+  w.varuint(s.k.length);
+  for (const k of s.k) {
+    w.varint(k[0] - prev);
+    prev = k[0];
+    w.varuint((Math.max(0, Math.round(k[1])) << 1) | (k[2] ? 1 : 0));
   }
   return w.finish();
 }
@@ -305,7 +317,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
   };
   const abs = (o: number): number => o + r.i16() / Q;
 
-  const snap: Snapshot = { t: 'snap', tick, time: Math.round(tick * DT * 10) / 10, paused: (flags & 1) !== 0, view: [ox, oy], ack, ackTicks, ackPhase, me, p: [], e: [], s: [], z: [], zr: [], b: [], g: [], h: [], i: [] };
+  const snap: Snapshot = { t: 'snap', tick, time: Math.round(tick * DT * 10) / 10, paused: (flags & 1) !== 0, view: [ox, oy], ack, ackTicks, ackPhase, me, p: [], e: [], s: [], z: [], zr: [], k: [], b: [], g: [], h: [], i: [] };
   const players = r.u8();
   for (let i = 0; i < players; i++) {
     const id = r.varuint();
@@ -321,7 +333,9 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
     const type = r.u8();
     if ((type & 0x3f) >= ENEMY_IDS.length) throw new RangeError('unknown enemy type');
     const [dx, dy] = r.xy12();
-    snap.e.push([id, type & 0x3f, ox + dx, oy + dy, type >> 7, (type >> 6) & 1]);
+    const hit = type >> 7;
+    const dmg = hit ? r.varuint() : 0;
+    snap.e.push([id, type & 0x3f, ox + dx, oy + dy, hit, (type >> 6) & 1, dmg >> 1, dmg & 1]);
   }
   id = 0;
   for (let i = r.u8(); i > 0; i--) {
@@ -335,18 +349,19 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
     id += r.varint();
     const kind = r.u8();
     const [dx, dy] = r.xy12();
-    snap.s.push([id, kind, ox + dx, oy + dy]);
+    snap.s.push([id, kind & 0x7f, ox + dx, oy + dy, kind >> 7]);
   }
   id = 0;
   for (let i = count(); i > 0; i--) {
     id += r.varint();
-    const kind = r.u8();
+    const kindByte = r.u8();
+    const kind = kindByte & 0x7f;
     if (kind >= ZONE_KINDS.length) throw new RangeError('unknown zone kind');
     const x = abs(ox);
     const y = abs(oy);
     const size = r.varuint();
     const aux = r.u8();
-    snap.z.push([id, kind, x, y, size, aux, r.u8()]);
+    snap.z.push([id, kind, x, y, size, aux, r.u8(), kindByte >> 7]);
   }
   id = 0;
   for (let i = count(); i > 0; i--) {
@@ -373,6 +388,12 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
     const kind = r.u8();
     if ((kind & 0x7f) >= FIELD_ITEM_KINDS.length) throw new RangeError('unknown field item kind');
     snap.i.push([id, kind & 0x7f, r.f32(), r.f32(), kind >> 7]);
+  }
+  id = 0;
+  for (let i = count(); i > 0; i--) {
+    id += r.varint();
+    const dmg = r.varuint();
+    snap.k.push([id, dmg >> 1, dmg & 1]);
   }
   if (!r.done) throw new RangeError('snapshot has trailing bytes');
   return snap;

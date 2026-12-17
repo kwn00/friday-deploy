@@ -6,8 +6,9 @@ export const GAME_TAGLINE = '금요일 저녁 배포에서 살아남기';
  * 14 (0.4.0 에서 한 번): 새 영역·투사체 종류(물결 wave, 감시 새 watch), 시작 무기(hello.starter, 대기실의 starter 메시지, roster 의 start)
  * 15 (0.5.0): 야근 수당 (스냅샷의 me.overtimePay, refill 의 overtimePay), 순위표에 오르지 못한 까닭 notBest
  * 16 (0.6.0): 진화한 무기 일곱을 무기 뒤에 붙여 패시브의 통신 번호가 밀렸다 (스냅샷 형식 11)
+ * 17 (0.7.0): 화면의 피해 숫자 (맞은 적의 피해·치명타, 쓰러진 적 목록 k), 진화한 무기의 투사체·영역 표시 (스냅샷 형식 12)
  */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 export const TICK_RATE = 20; // 서버 시뮬레이션 Hz
 export const DT = 1 / TICK_RATE;

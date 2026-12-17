@@ -135,8 +135,9 @@ export const BREAKPOINT_FREEZE = 0.3;
 export function hit(world: World, e: Enemy, dmg: number, by: Player | undefined, w: WeaponId): void {
   if (e.hp <= 0) return;
   const def = UPGRADES[w] as WeaponDef;
-  if (def.crit && by && world.rng() < def.crit.chance * luckOf(by)) dmg *= def.crit.mult;
-  damage(world, e, dmg, by);
+  const crit = def.crit !== undefined && by !== undefined && world.rng() < def.crit.chance * luckOf(by);
+  if (crit) dmg *= def.crit!.mult;
+  damage(world, e, dmg, by, crit);
   if (e.hp <= 0) return;
   const ed = EN[e.type];
   if (w === 'firewall' && !ed.debuffRes) {
@@ -153,11 +154,15 @@ export function hit(world: World, e: Enemy, dmg: number, by: Player | undefined,
   }
 }
 
-export function damage(world: World, e: Enemy, dmg: number, by: Player | undefined): void {
+export function damage(world: World, e: Enemy, dmg: number, by: Player | undefined, crit = false): void {
   if (e.hp <= 0 || dmg <= 0) return;
   e.hp -= dmg;
   e.hit = true;
+  // 화면의 피해 숫자: 이번 틱에 입은 피해를 모은다 (판정과는 상관없다)
+  e.dmgTick = (e.dmgTick ?? 0) + dmg;
+  if (crit) e.critTick = true;
   if (e.hp > 0) return;
+  world.fallen.push({ id: e.id, x: e.x, y: e.y, dmg: e.dmgTick, crit: e.critTick === true, tick: world.tick });
   if (by) by.kills++;
   const def = EN[e.type];
   if (def.xp > 0) dropGem(world, e.x, e.y, def.xp);
@@ -260,8 +265,8 @@ function addZone(world: World, z: Omit<Zone, 'id' | 'born' | 'w'> & { w?: Weapon
 }
 
 /** 보이기만 하는 짧은 영역 (피해는 만들 때 한 번에 준다) */
-function flash(world: World, p: Player, kind: ZoneKind, x: number, y: number, r: number, aux: number, ttl: number): void {
-  addZone(world, { kind, owner: p.id, x, y, r, aux, ttl, dmg: 0, every: 0 });
+function flash(world: World, p: Player, w: WeaponId, kind: ZoneKind, x: number, y: number, r: number, aux: number, ttl: number): void {
+  addZone(world, { kind, w, owner: p.id, x, y, r, aux, ttl, dmg: 0, every: 0 });
 }
 
 /** 각도(라디안)를 영역의 aux 바이트(0~255)로 */
@@ -270,7 +275,7 @@ const angleByte = (a: number): number => Math.round((((a % (Math.PI * 2)) + Math
 /** 폭발: 반경 r 안의 적을 한 번에 때린다. aux 는 화면의 색 (0 주황, 1 청록: 24시간 모니터링) */
 function blast(world: World, grid: Grid, p: Player, w: WeaponId, x: number, y: number, r: number, dmg: number, aux = 0): void {
   grid.near(x, y, r, (e) => hit(world, e, dmg, p, w));
-  flash(world, p, 'blast', x, y, r, aux, 0.2);
+  flash(world, p, w, 'blast', x, y, r, aux, 0.2);
 }
 
 /** 방향 (ax, ay) 로 길이 len, 폭 width 인 직사각형 안의 적에게 */
@@ -819,7 +824,7 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
         const side = i % 2 === 0 ? p.face : -p.face;
         const y = p.y + Math.floor(i / 2) * (i % 4 < 2 ? -12 : 12);
         strip(grid, p.x, y, side, 0, st.area, st.area * 0.4, (e) => hit(world, e, st.dmg, p, w));
-        flash(world, p, 'slash', p.x + (side * st.area) / 2, y, st.area, angleByte(side > 0 ? 0 : Math.PI), st.dur);
+        flash(world, p, w, 'slash', p.x + (side * st.area) / 2, y, st.area, angleByte(side > 0 ? 0 : Math.PI), st.dur);
       }
       return true;
     }
@@ -900,7 +905,7 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
         const x = t.x;
         const y = t.y;
         grid.near(x, y, st.area, (e) => hit(world, e, st.dmg, p, w));
-        flash(world, p, 'bolt', x, y, st.area, 0, st.dur);
+        flash(world, p, w, 'bolt', x, y, st.area, 0, st.dur);
       }
       return true;
     }
@@ -937,7 +942,7 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
           g.hold = true;
         }
       }
-      flash(world, p, 'wipe', p.x, p.y, Math.min(255 * 4, r), w === 'rm_rf' ? 1 : 0, st.dur);
+      flash(world, p, w, 'wipe', p.x, p.y, Math.min(255 * 4, r), w === 'rm_rf' ? 1 : 0, st.dur);
       return true;
     }
     case 'canary':
@@ -1022,7 +1027,7 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
           hit(world, e, st.dmg, p, w);
           if (e.hp > 0 && e.resFreeze <= 1) e.frozen = Math.max(e.frozen, st.dur);
         });
-        flash(world, p, 'beam', p.x, p.y, st.area, angleByte(a), 0.25);
+        flash(world, p, w, 'beam', p.x, p.y, st.area, angleByte(a), 0.25);
       }
       return true;
     }
@@ -1040,7 +1045,7 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
         const side = i % 2 === 0 ? p.face : -p.face;
         const y = p.y + (i % 2 === 0 ? -1 : 1) * Math.ceil(i / 2) * 8;
         strip(grid, p.x, y, side, 0, st.area, 10, (e) => hit(world, e, st.dmg + bonus, p, w));
-        flash(world, p, 'slash', p.x + (side * st.area) / 2, y, st.area, angleByte(side > 0 ? 0 : Math.PI), st.dur);
+        flash(world, p, w, 'slash', p.x + (side * st.area) / 2, y, st.area, angleByte(side > 0 ? 0 : Math.PI), st.dur);
       }
       return true;
     }

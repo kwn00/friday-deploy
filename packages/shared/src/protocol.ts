@@ -221,18 +221,23 @@ export interface Snapshot {
    * 러버덕은 서버가 위치를 보내지 않는다: 클라이언트가 같은 반경·각속도·시간으로 같은 자리를 계산해 매끄럽게 그린다.
    */
   p: [number, number, number, number, number, number, number, number, number, number, number, number, number][];
-  /** [id, enemyTypeIndex, x, y, 이번 틱에 맞았는지(0|1), 얼어 있는지(0|1)] */
-  e: [number, number, number, number, number, number][];
+  /**
+   * [id, enemyTypeIndex, x, y, 이번 틱에 맞았는지(0|1), 얼어 있는지(0|1), 이번 틱에 입은 피해(정수, 맞지 않았으면 0), 치명타가 있었는지(0|1)].
+   * 피해는 화면의 피해 숫자에만 쓴다 (체력은 보내지 않는다)
+   */
+  e: [number, number, number, number, number, number, number, number][];
+  /** 방금 쓰러진 적 [적 id, 마지막 틱에 입은 피해(정수), 치명타(0|1)]. 한 번씩만 보낸다. 자리는 앞 스냅샷의 e 에서 찾는다 (화면의 피해 숫자용) */
+  k: [number, number, number][];
   /** 보스의 남은 체력 [적 id, 남은 비율(1~100, 올림)]. e 에 있는 보스만 (월요일 아침처럼 쓰러뜨릴 수 없는 것은 빠진다). 화면의 체력바용 */
   b: [number, number][];
-  /** 투사체·소환물 [id, 종류 번호(SHOT_KINDS 의 순서), x, y] */
-  s: [number, number, number, number][];
+  /** 투사체·소환물 [id, 종류 번호(SHOT_KINDS 의 순서), x, y, 진화한 무기의 것인지(0|1: 화면에서 다르게 그린다)] */
+  s: [number, number, number, number, number][];
   /**
-   * 이번 틱에 새로 생긴 공격 영역 [id, 종류 번호(ZONE_KINDS 의 순서), x, y, 크기(px), 추가 값(0~255), 남는 틱 수].
+   * 이번 틱에 새로 생긴 공격 영역 [id, 종류 번호(ZONE_KINDS 의 순서), x, y, 크기(px), 추가 값(0~255), 남는 틱 수, 진화한 무기의 것인지(0|1)].
    * 추가 값: 베기·광선은 방향(256 = 한 바퀴), 세로 띠는 높이/4. 나머지는 0.
    * 영역은 생길 때 한 번만 보낸다 (전송량을 아끼려고). 클라이언트가 남는 틱 수만큼 그린다.
    */
-  z: [number, number, number, number, number, number, number][];
+  z: [number, number, number, number, number, number, number, number][];
   /** 수명보다 일찍 없어진 영역의 id (멈췄을 때 날아간 커밋 히스토리). 클라이언트는 그리던 것을 지운다 */
   zr: number[];
   /** 경험치 [id, x, y, 색 단계(0 파랑: 2 이하, 1 초록: 9 이하, 2 빨강)] */
