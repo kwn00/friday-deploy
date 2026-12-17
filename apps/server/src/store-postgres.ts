@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { UPGRADE_IDS, ownedUpgrades, type BoardId, type UpgradeId } from '@friday-deploy/shared';
+import { STAGE_TIME, UPGRADE_IDS, ownedUpgrades, type BoardId, type UpgradeId } from '@friday-deploy/shared';
 import { isBaseWeapon } from '@friday-deploy/shared';
 import { addStatsInto, emptyStats, type LeaderboardStore, type RunRecord, type StatsByVersion, type StoredStats, type UpgradeCounts } from './leaderboard';
 
@@ -52,8 +52,15 @@ const STATEMENT_TIMEOUT_MS = 10_000;
 const QUERY_TIMEOUT_MS = 15_000;
 const IDLE_TIMEOUT_MS = 10_000;
 
-/** 순위 정렬은 compareRuns 와 같다. id 는 로케일에 따라 순서가 달라지지 않게 "C" 정렬로 비교한다 */
-const ORDER = 'time DESC, kills DESC, level DESC, ended_at ASC, id COLLATE "C" ASC';
+/**
+ * 순위 정렬은 compareRuns 와 같다: 클리어한 판(STAGE_TIME 이상)이 먼저, 그 안에서는 처치 수가 먼저.
+ * id 는 로케일에 따라 순서가 달라지지 않게 "C" 정렬로 비교한다.
+ * (0.5.0 에서 바뀌어 아래 leaderboard_runs_top 인덱스의 순서와는 다르다. 기록이 수천 건 정도면 정렬은 금방이라 인덱스를 새로 만들지 않았다:
+ * 새 인덱스를 만들면 서버가 뜰 때 테이블 쓰기를 잠깐 막는다)
+ */
+const ORDER = `LEAST(time, ${STAGE_TIME}) DESC, (CASE WHEN time >= ${STAGE_TIME} THEN kills ELSE 0 END) DESC, time DESC, kills DESC, level DESC, ended_at ASC, id COLLATE "C" ASC`;
+/** 같은 사람의 기록을 묶는 열쇠 (leaderboard.ts 의 playerKey 와 같다: 혼자 하기는 이름, 함께 하기는 이름 모음) */
+const PLAYER_KEY = `CASE WHEN board = 'solo' THEN names[1:1] ELSE (SELECT array_agg(n ORDER BY n COLLATE "C") FROM unnest(names) AS n) END`;
 
 const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS leaderboard_runs (
     id             text    PRIMARY KEY,
@@ -258,8 +265,11 @@ class PostgresStore implements LeaderboardStore {
       const n = Math.max(0, Math.floor(limit));
       const res = await this.tx((client) =>
         client.query<Row>(
+          // 같은 사람의 기록은 가장 좋은 것 하나만 (순위표에 보이는 것과 같게. 나머지 기록은 DB 에 그대로 있다)
           `SELECT id, board, season, names, member_kills, member_items, member_starts, time, kills, level, paused_seconds, ended_at, app_version
-             FROM leaderboard_runs WHERE board = $1 AND season = $2
+             FROM (SELECT *, row_number() OVER (PARTITION BY ${PLAYER_KEY} ORDER BY ${ORDER}) AS nth
+                     FROM leaderboard_runs WHERE board = $1 AND season = $2) AS ranked
+            WHERE nth = 1
             ORDER BY ${ORDER} LIMIT $3`,
           [board, season, n],
         ),

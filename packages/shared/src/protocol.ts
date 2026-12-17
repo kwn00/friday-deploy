@@ -170,9 +170,10 @@ export interface UpgradeStatsResponse {
 /**
  * 끝난 판에 순위가 없는 이유.
  * watched: 캐릭터 없이 관전만 한 사람 / short: 너무 짧은 판 / late: 도중에 합류한 사람 / outside: 순위표 밖 /
- * pending: 저장된 기록을 아직 불러오지 못해 순위를 말할 수 없다 (기록 자체는 남는다)
+ * pending: 저장된 기록을 아직 불러오지 못해 순위를 말할 수 없다 (기록 자체는 남는다) /
+ * notBest: 같은 이름(함께 한 판은 같은 사람들)의 더 좋은 기록이 이미 순위표에 있다 (이번 기록도 남는다. 0.5.0 부터)
  */
-export type UnrankedReason = 'watched' | 'short' | 'late' | 'outside' | 'pending';
+export type UnrankedReason = 'watched' | 'short' | 'late' | 'outside' | 'pending' | 'notBest';
 
 export interface Snapshot {
   t: 'snap';

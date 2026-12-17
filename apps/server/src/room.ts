@@ -658,7 +658,7 @@ export class Room {
         else if (!p.body) over.unranked = 'watched';
         else if (this.world.time < LEADERBOARD_MIN_SECONDS) over.unranked = 'short';
         else if (!named) over.unranked = 'late';
-        else over.unranked = ranked.rank === 'pending' ? 'pending' : 'outside';
+        else over.unranked = ranked.rank === 'pending' || ranked.rank === 'notBest' ? ranked.rank : 'outside';
       }
       // 지금 통신이 막혀 있는 사람도 있을 수 있다(서버는 아직 모른다). 돌아오면 다시 전해 줄 수 있게 남겨 둔다
       conn.lastOver = over;

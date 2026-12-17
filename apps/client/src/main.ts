@@ -833,6 +833,7 @@ const UNRANKED_HINT: Record<UnrankedReason, string> = {
   late: '도중에 합류한 판이라 순위표에는 이름이 오르지 않아요.',
   outside: `아쉽게도 순위표 ${LEADERBOARD_SIZE}위 안에는 들지 못했어요.`,
   pending: '서버가 저장된 기록을 불러오는 중이라 순위를 아직 알 수 없어요. 잠시 뒤 순위표에서 확인해 주세요.',
+  notBest: '순위표에는 같은 이름의 더 좋은 기록이 이미 올라 있어요.',
 };
 
 /* ───────────── 서버 메시지 ───────────── */

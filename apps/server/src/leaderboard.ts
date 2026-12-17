@@ -3,6 +3,7 @@ import {
   LEADERBOARD_MIN_SECONDS,
   LEADERBOARD_SEASON,
   LEADERBOARD_SIZE,
+  STAGE_TIME,
   ownedUpgrades,
   sanitizeName,
   type BoardId,
@@ -120,13 +121,17 @@ export function addStatsInto(a: StoredStats, b: StoredStats): StoredStats {
  * - null: 순위표 밖이거나 기록 대상이 아님
  * - 'pending': 기록은 받았지만, 저장된 기록을 아직 불러오지 못해서 순위를 말할 수 없음
  *   (이때 메모리의 목록은 일부뿐이라, 거기서 센 순위를 알려주면 나중에 내려가거나 사라진다)
+ * - 'notBest': 같은 사람(함께 한 판은 같은 사람들)의 더 좋은 기록이 이미 있어서 순위표에는 그 기록이 보인다
  */
-export type RunPlacement = number | 'pending' | null;
+export type RunPlacement = number | 'pending' | 'notBest' | null;
 
 export interface LeaderboardStore {
   /** false 면 프로세스가 끝날 때 기록이 사라진다 */
   readonly persistent: boolean;
-  /** 해당 순위표·시즌의 상위 기록 (최대 limit 개). 정렬 기준은 compareRuns 와 같아야 한다 */
+  /**
+   * 해당 순위표·시즌의 상위 기록 (최대 limit 개). 같은 사람(playerKey)의 기록은 가장 좋은 것 하나만 돌려준다.
+   * 정렬 기준은 compareRuns 와 같아야 한다 (bestPerPlayer 와 같은 결과)
+   */
   load(board: BoardId, season: number, limit: number): Promise<RunRecord[]>;
   /** 저장. 같은 id 가 이미 있으면 아무 일도 하지 않는다 (재시도해도 안전) */
   save(record: RunRecord): Promise<void>;
@@ -147,7 +152,7 @@ export class MemoryStore implements LeaderboardStore {
   private rows = new Map<string, RunRecord>();
 
   async load(board: BoardId, season: number, limit: number): Promise<RunRecord[]> {
-    return [...this.rows.values()].filter((r) => r.board === board && r.season === season).sort(compareRuns).slice(0, limit);
+    return bestPerPlayer([...this.rows.values()].filter((r) => r.board === board && r.season === season).sort(compareRuns)).slice(0, limit);
   }
   async save(record: RunRecord): Promise<void> {
     if (!this.rows.has(record.id)) this.rows.set(record.id, record);
@@ -172,9 +177,52 @@ export class MemoryStore implements LeaderboardStore {
   async close(): Promise<void> {}
 }
 
-/** 순위: 오래 버틴 순 → 많이 잡은 순 → 레벨 높은 순 → 먼저 세운 기록 순 */
+/** 판의 제한 시간(STAGE_TIME)까지 버틴 판 (클리어). 그 뒤에는 사신이 와서 몇 초 차이로 끝나므로 시간으로 가르지 않는다 */
+export const isCleared = (r: { time: number }): boolean => r.time >= STAGE_TIME;
+
+/**
+ * 순위 (0.5.0 부터):
+ * - 클리어한 판이 클리어하지 못한 판보다 위. 클리어한 판끼리는 많이 잡은 순 → 오래 버틴 순
+ * - 클리어하지 못한 판끼리는 오래 버틴 순 → 많이 잡은 순
+ * - 그다음 레벨 높은 순 → 먼저 세운 기록 순 → id
+ * 예전(0.4.0 까지)에는 클리어한 판도 버틴 시간이 먼저였다: 30분 뒤 사신을 몇 초 더 버틴 것으로 순위가 갈렸다.
+ * store-postgres.ts 의 ORDER 가 이것과 같아야 한다.
+ */
 export function compareRuns(a: RunRecord, b: RunRecord): number {
-  return b.time - a.time || b.kills - a.kills || b.level - a.level || a.endedAt - b.endedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const ka = isCleared(a) ? a.kills : 0;
+  const kb = isCleared(b) ? b.kills : 0;
+  return (
+    Math.min(b.time, STAGE_TIME) - Math.min(a.time, STAGE_TIME) ||
+    kb - ka ||
+    b.time - a.time ||
+    b.kills - a.kills ||
+    b.level - a.level ||
+    a.endedAt - b.endedAt ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
+}
+
+/**
+ * 같은 사람의 기록인지 가르는 열쇠. 혼자 하기는 이름, 함께 하기는 같은 사람들(이름 모음. 순서는 상관없다).
+ * 순위표에는 열쇠마다 가장 좋은 기록 하나만 보여준다 (나머지 기록도 지우지 않고 그대로 남는다).
+ * store-postgres.ts 의 PLAYER_KEY 와 같은 기준이어야 한다.
+ */
+export function playerKey(r: Pick<RunRecord, 'board' | 'names'>): string {
+  if (r.board === 'solo') return r.names[0] ?? '';
+  return [...r.names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join('\n');
+}
+
+/** 정렬된 기록에서 열쇠(playerKey)마다 처음 나온 것(= 가장 좋은 것)만 남긴다 */
+export function bestPerPlayer<T extends Pick<RunRecord, 'board' | 'names'>>(sorted: readonly T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const r of sorted) {
+    const key = playerKey(r);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r);
+  }
+  return out;
 }
 
 const BOARDS: BoardId[] = ['solo', 'coop'];
@@ -191,9 +239,9 @@ const PAST_CACHE_MS = 10 * 60_000;
 const SEASONS_RETRY_MS = 30_000;
 const MAX_PAST_CACHE = 16;
 
-/** 기록 → 순위표 줄 */
+/** 기록 → 순위표 줄 (같은 사람은 가장 좋은 기록 하나만) */
 function toEntries(rows: readonly RunRecord[]): LeaderboardEntry[] {
-  return rows.slice(0, LEADERBOARD_SIZE).map((r, i) => ({
+  return bestPerPlayer(rows).slice(0, LEADERBOARD_SIZE).map((r, i) => ({
     rank: i + 1,
     names: r.names,
     ...(r.killsBy && r.killsBy.length === r.names.length ? { killsBy: r.killsBy } : {}),
@@ -304,7 +352,20 @@ export class Leaderboard {
     if (index === null) return null;
     this.persist(record);
     if (!this.ready) return 'pending';
-    return index < LEADERBOARD_SIZE ? index + 1 : null;
+    return this.placeOf(record, index);
+  }
+
+  /** list[index] 에 들어간 기록의 순위표 순위. 같은 사람의 더 좋은 기록이 위에 있으면 'notBest' */
+  private placeOf(record: RunRecord, index: number): RunPlacement {
+    const list = this.boards[record.board];
+    const key = playerKey(record);
+    const above = new Set<string>();
+    for (let i = 0; i < index; i++) {
+      const k = playerKey(list[i]!);
+      if (k === key) return 'notBest';
+      above.add(k);
+    }
+    return above.size < LEADERBOARD_SIZE ? above.size + 1 : null;
   }
 
   top(board: BoardId): LeaderboardEntry[] {
