@@ -43,6 +43,8 @@ import { Leaderboard } from './leaderboard';
 import { loadoutOf, type LoadoutItem } from './loadout';
 import { GUIDE_DONE_KEY, Guide } from './guide';
 import { ReleaseNotes } from './notes';
+import { CodexScreen } from './codex-screen';
+import { CODEX_KEY, parseCodex, recordEnemies, recordUpgrades, serializeCodex } from './codex';
 import { Minimap } from './minimap';
 import { CLOSE_TIMEOUT, ConnectError, Net } from './net';
 import { STARTER_STORE, readStarter, rosterStarter, starterLine, starterOptions, starterTip } from './starter';
@@ -104,6 +106,7 @@ const el = {
   resultHint: $('result-hint'),
   resultBoard: $<HTMLButtonElement>('btn-result-board'),
   boardBtn: $<HTMLButtonElement>('btn-board'),
+  codexBtn: $<HTMLButtonElement>('btn-codex'),
   hpFill: $('hp-fill'),
   hpText: $('hp-text'),
   xpFill: $('xp-fill'),
@@ -120,7 +123,7 @@ $('title-text').textContent = GAME_TITLE;
 // 그 밖에는 브라우저에 맡긴다 (순위표·새 소식 목록을 방향키로 스크롤하는 등)
 const input = new Input(
   el.canvas,
-  () => phase === 'playing' && !menuOpen && el.levelup.classList.contains('hidden') && !reconnecting && !board.isOpen && !notes.isOpen,
+  () => phase === 'playing' && !menuOpen && el.levelup.classList.contains('hidden') && !reconnecting && !board.isOpen && !notes.isOpen && !codexScreen.isOpen,
 );
 const renderer = new Renderer(el.canvas, input);
 const minimap = new Minimap(el.minimap);
@@ -134,6 +137,7 @@ sound.playMusic('title');
 // 순위표가 열려 있는 동안 뒤 화면은 포커스를 받지 않는다
 const board = new Leaderboard([el.title, el.over, el.lobby]);
 const notes = new ReleaseNotes([el.title, el.over, el.lobby]);
+const codexScreen = new CodexScreen([el.title, el.over, el.lobby]);
 
 type Phase = 'title' | 'connecting' | 'lobby' | 'playing' | 'over';
 let phase: Phase = 'title';
@@ -222,6 +226,14 @@ const store = {
   },
 };
 
+/* 도감 (0.6.0): 가져 본 무기·진화·패시브와 마주친 버그. 이 브라우저에만 남는다 (서버로 보내지 않는다). 새로 적은 것이 있을 때만 저장한다 */
+const codex = parseCodex(store.get(CODEX_KEY));
+function noteCodex(up: Snapshot['me']['up'], enemies: Snapshot['e']): void {
+  const a = recordUpgrades(codex, up);
+  const b = recordEnemies(codex, enemies);
+  if (a || b) store.set(CODEX_KEY, serializeCodex(codex));
+}
+
 /* 주의: 서버에서 온 문자열은 전부 textContent 로만 넣는다 (innerHTML 금지 → XSS 차단) */
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag);
@@ -260,6 +272,7 @@ function setPhase(next: Phase): void {
   // 순위표는 타이틀과 결과 화면에서만 연다. 판이 시작되거나 대기실로 넘어가면(페어에서 방장이 시작한 경우 등) 닫는다.
   if (next !== 'title' && next !== 'over') board.close();
   if (next !== 'title') notes.close();
+  if (next !== 'title') codexScreen.close();
   el.title.classList.toggle('hidden', next !== 'title' && next !== 'connecting');
   el.lobby.classList.toggle('hidden', next !== 'lobby');
   el.over.classList.toggle('hidden', next !== 'over');
@@ -326,6 +339,7 @@ function updateHud(s: Snapshot): void {
   // 페어에서 쓰러졌거나(또는 누군가 쓰러진 뒤에 들어와서) 이번 판을 관전 중일 때
   el.spectate.classList.toggle('hidden', me.alive || mode !== 'coop' || phase !== 'playing' || peerNote);
   myUp = me.up;
+  noteCodex(me.up, s.e);
   myRevives = me.revives;
   myOvertimePay = me.overtimePay;
   const key = `${JSON.stringify(me.up)}|${me.revives}|${me.overtimePay}`;
@@ -1149,6 +1163,7 @@ function showReconnect(on: boolean): void {
   if (on) {
     board.close();
     notes.close();
+    codexScreen.close();
   }
   for (const b of behindReconnect) b.inert = on;
   if (!on) return;
@@ -1313,6 +1328,7 @@ el.retry.addEventListener('click', () => {
 });
 el.home.addEventListener('click', quitToTitle);
 el.boardBtn.addEventListener('click', () => board.open('solo'));
+el.codexBtn.addEventListener('click', () => codexScreen.open(codex));
 el.resultBoard.addEventListener('click', () => board.open(resultBoard ?? 'solo', true));
 el.invite.addEventListener('click', () => void invite());
 el.start.addEventListener('click', () => net.sendStart());
@@ -1334,6 +1350,14 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
       e.preventDefault();
       notes.close();
+    }
+    return;
+  }
+  // 도감도 같다
+  if (codexScreen.isOpen) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      codexScreen.close();
     }
     return;
   }

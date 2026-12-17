@@ -56,7 +56,11 @@
         <div class="buttons">
           <button id="btn-solo" class="btn btn--primary" type="button">▶ npm run solo</button>
           <button id="btn-create" class="btn" type="button">👥 pair programming <small>방 만들기</small></button>
-          <button id="btn-board" class="btn btn--sm" type="button">🏆 git log --top <small>리더보드</small></button>
+          <!-- 리더보드와 도감은 한 줄에 (타이틀 패널이 더 길어지지 않게) -->
+          <div class="buttons__pair">
+            <button id="btn-board" class="btn btn--sm" type="button">🏆 git log --top <small>리더보드</small></button>
+            <button id="btn-codex" class="btn btn--sm" type="button">📖 <small>도감</small></button>
+          </div>
         </div>
         <div class="join">
           <input id="code-input" type="text" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="방 코드" aria-label="참가할 방 코드" />
@@ -178,6 +182,21 @@
         <div id="notes-body" class="board__body notes__body" tabindex="0"></div>
         <div class="notes__foot">
           <button id="btn-notes-ok" class="btn btn--primary" type="button">확인</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 도감 (0.6.0): 가져 본 무기·진화·패시브와 마주친 버그. 이 브라우저에만 남는다 (codex.ts) -->
+    <section id="screen-codex" class="screen screen--board hidden" role="dialog" aria-modal="true" aria-labelledby="codex-title">
+      <div class="panel panel--board panel--codex">
+        <div class="board__head">
+          <h2 id="codex-title" class="panel__title board__title">📖 docs <small>도감 <span id="codex-count"></span></small></h2>
+          <button id="btn-codex-close" class="board__close" type="button" aria-label="도감 닫기">✕</button>
+        </div>
+        <p class="board__note">한 번이라도 가져 본 아이템과 마주친 버그가 채워져요. 이 기기의 브라우저에만 남아요.</p>
+        <div id="codex-body" class="board__body codex__body" tabindex="0"></div>
+        <div class="notes__foot">
+          <button id="btn-codex-ok" class="btn btn--primary" type="button">확인</button>
         </div>
       </div>
     </section>

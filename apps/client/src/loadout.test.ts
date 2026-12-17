@@ -382,7 +382,7 @@ test('가진 아이템: 단계 표시, 다음 단계, 최대 단계, 진화', ()
   // 합치기: 둘 다 최대면 둘 다 표시
   const merge = loadoutOf({ canary: 8, night_owl: 8 }, 0).groups[0].items;
   assert.deepEqual(merge.map((x) => x.ready), [true, true]);
-  assert.equal(itemOf({ ctrl_x: 3 }, 'ctrl_x').evo.length, 0, '진화가 없는 무기');
+  assert.equal(itemOf({ sprint: 3 }, 'sprint').evo.length, 0, '진화가 없는 무기');
 
   // 진화한 무기: 단계 대신 ★, 재료, 다음 단계 없음
   const evolved = itemOf({ debugger: 1, test_coverage: 2 }, 'debugger');
