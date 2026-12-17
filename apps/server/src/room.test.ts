@@ -1392,3 +1392,95 @@ test('시작 무기: 판이 끝나 대기실로 돌아가도 고른 무기가 �
   assert.deepEqual(late.ws.snaps.at(-1)!.me.up, { ai_agent: 1 });
   for (const c of [a, b, late]) room.leave(c.conn);
 });
+
+/* ───────────── 스테이지 (0.8.0) ───────────── */
+
+test('스테이지(혼자): 새 방을 만들 때 고른 스테이지로 시작하고, 사람 목록에 실리며, 그 스테이지의 순위표에 오른다', () => {
+  const reports: RunReport[] = [];
+  const lb = new Leaderboard(new MemoryStore());
+  const rooms = new RoomManager((r) => (reports.push(r), lb.record(r)));
+  const room = rooms.create('solo', 'basement')!;
+  const a = join(room, 'old-dev');
+  assert.equal(room.world.stage, 'basement');
+  assert.equal(last(a.ws, 'roster')!.stage, 'basement');
+  // 혼자 하는 판은 시작된 상태라 스테이지를 바꿀 수 없다
+  room.onStage(a.conn, 0);
+  advance(100);
+  assert.equal(room.world.stage, 'basement');
+  survive(room, [a.conn], 40);
+  room.world.players.get(a.conn.pid)!.kills = 5;
+  down(room, a.conn);
+  advance(100);
+  assert.deepEqual(last(a.ws, 'over')!.place, { board: 'solo-basement', rank: 1 });
+  assert.equal(reports[0]!.board, 'solo-basement');
+  assert.deepEqual(lb.top('solo'), [], '첫 스테이지 순위표에는 오르지 않는다');
+  assert.deepEqual(lb.top('solo-basement').map((e) => e.names), [['old-dev']]);
+});
+
+test('스테이지: 아무것도 고르지 않으면 첫 스테이지 (예전과 같은 순위표 이름)', () => {
+  const rooms = new RoomManager();
+  const room = rooms.create('solo')!;
+  const a = join(room, 'a');
+  assert.equal(room.world.stage, 'office');
+  assert.equal(last(a.ws, 'roster')!.stage, 'office');
+  room.leave(a.conn);
+});
+
+test('스테이지(대기실): 방장만 바꿀 수 있고, 바뀌면 다음 틱에 사람 목록이 한 번 간다. 시작한 뒤에는 무시하고, 다음 판에도 그대로다', () => {
+  const reports: RunReport[] = [];
+  const lb = new Leaderboard(new MemoryStore());
+  const rooms = new RoomManager((r) => (reports.push(r), lb.record(r)));
+  const room = rooms.create('coop')!;
+  const a = join(room, 'host');
+  const b = join(room, 'mate');
+  // 방장이 아닌 사람의 바꾸기는 무시
+  let n = a.ws.msgs.length;
+  room.onStage(b.conn, 1);
+  advance(200);
+  assert.equal(rostersSince(a.ws, n), 0);
+  assert.equal(room.world.stage, 'office');
+  // 방장: 여러 번 눌러도 사람 목록은 다음 틱에 한 번
+  n = a.ws.msgs.length;
+  room.onStage(a.conn, 1);
+  room.onStage(a.conn, 0);
+  room.onStage(a.conn, 1);
+  assert.equal(rostersSince(a.ws, n), 0, '바로 보내지 않는다');
+  advance(50);
+  assert.equal(rostersSince(a.ws, n), 1);
+  assert.equal(last(b.ws, 'roster')!.stage, 'basement');
+  assert.equal(room.world.stage, 'basement');
+  // 같은 값: 아무것도 보내지 않는다
+  n = a.ws.msgs.length;
+  room.onStage(a.conn, 1);
+  advance(200);
+  assert.equal(rostersSince(a.ws, n), 0);
+  room.onStart(a.conn);
+  advance(100);
+  room.onStage(a.conn, 0);
+  advance(100);
+  assert.equal(room.world.stage, 'basement', '판 도중에는 바뀌지 않는다');
+  survive(room, [a.conn, b.conn], 40);
+  down(room, a.conn);
+  down(room, b.conn);
+  advance(100);
+  assert.equal(reports[0]!.board, 'coop-basement');
+  assert.deepEqual(lb.top('coop-basement').map((e) => e.names.length), [2]);
+  assert.deepEqual(lb.top('coop'), []);
+  // 대기실로 돌아와도 스테이지는 그대로
+  assert.equal(room.world.stage, 'basement');
+  assert.equal(last(a.ws, 'roster')!.stage, 'basement');
+  assert.equal(last(a.ws, 'roster')!.started, false);
+  room.leave(a.conn);
+  room.leave(b.conn);
+});
+
+test('스테이지: 바꾸기만 보내서는 대기실을 붙잡아 둘 수 없다 (활동으로 세지 않는다)', () => {
+  const rooms = new RoomManager();
+  const room = rooms.create('coop')!;
+  const a = join(room, 'a');
+  for (let i = 0; i < 22 && !room.closed; i++) {
+    advance(30_000);
+    room.onStage(a.conn, i % 2);
+  }
+  assert.equal(room.closed, true);
+});

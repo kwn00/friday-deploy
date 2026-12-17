@@ -24,6 +24,16 @@ export const ENEMY_IDS = [
   'god_class',
   'monolith',
   'monday',
+  // 0.8.0 레거시 지하실
+  'dead_code',
+  'goto',
+  'commented_out',
+  'magic_number',
+  'deprecated',
+  'cobol',
+  'todo_swarm',
+  'mainframe',
+  'y2k',
 ] as const;
 export type EnemyId = (typeof ENEMY_IDS)[number];
 
@@ -85,6 +95,16 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     name: '월요일 아침', hp: 655350, lvHp: true, power: 65535, speed: 1200 * V, kb: -0.5, kbMax: 0, resFreeze: 1.1, xp: 0, r: 10,
     boss: true, killRes: true, debuffRes: true,
   },
+  // 0.8.0 레거시 지하실의 적. 같은 역할의 1스테이지 적(또는 뱀서의 적)에서 시작해 조금씩 세게 했다
+  dead_code: { name: '죽은 코드', hp: 8, power: 8, speed: 100 * V, kb: 1, kbMax: 3, resFreeze: 0, xp: 1, r: 6 },
+  goto: { name: 'goto', hp: 6, power: 6, speed: 170 * V, kb: 1, kbMax: 3, resFreeze: 0, xp: 1, r: 5 },
+  commented_out: { name: '주석 처리된 코드', hp: 20, power: 10, speed: 200 * V, kb: 0.6, kbMax: 3, resFreeze: 0, xp: 1.5, r: 5 },
+  magic_number: { name: '매직 넘버', hp: 45, power: 10, speed: 110 * V, kb: 0.5, kbMax: 3, resFreeze: 0, xp: 2, r: 6 },
+  deprecated: { name: '@Deprecated', hp: 140, power: 12, speed: 95 * V, kb: 0.3, kbMax: 3, resFreeze: 0, xp: 2.5, r: 8 },
+  cobol: { name: 'COBOL', hp: 450, power: 20, speed: 75 * V, kb: 0, kbMax: 3, resFreeze: 0, xp: 3, r: 11 },
+  todo_swarm: { name: 'TODO 떼', hp: 1, power: 1, speed: 700 * V, kb: 1, kbMax: 3, resFreeze: 0, xp: 1, r: 4, fixed: true },
+  mainframe: { name: '메인프레임', hp: 600, lvHp: true, power: 25, speed: 120 * V, kb: 0, kbMax: 1, resFreeze: 1, xp: 30, r: 15, boss: true },
+  y2k: { name: 'Y2K 버그', hp: 180, lvHp: true, power: 20, speed: 170 * V, kb: 0, kbMax: 1, resFreeze: 1.1, xp: 50, r: 12, boss: true },
 };
 
 /* ───────────── 스테이지 (1분에 웨이브 하나) ─────────────
@@ -155,6 +175,70 @@ export const STAGE: readonly Wave[] = [
   { types: ['mem_leak', 'tech_debt'], min: 300, interval: 0.1, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] } },
   { types: ['tech_debt', 'mem_leak', 'merge_hell'], min: 300, interval: 0.1, boss: { type: 'spaghetti', chest: [1, 3, 10, 100] }, events: [ring(1, 40)] },
 ];
+
+/** 레거시 지하실(0.8.0)의 웨이브. 1스테이지보다 적이 많고 빨리 세진다 (체력도 STAGES 의 hpMul 만큼 더) */
+const BASEMENT: readonly Wave[] = [
+  { types: ['dead_code'], min: 15, interval: 1.0 },
+  { types: ['dead_code', 'goto'], min: 30, interval: 1.0, boss: { type: 'boss_bug', chest: [1, 0, 0, 30] } },
+  { types: ['goto', 'commented_out'], min: 45, interval: 0.5, events: [swarm(1, 2, 6)] },
+  { types: ['magic_number'], min: 45, interval: 0.25 },
+  { types: ['magic_number', 'commented_out'], min: 40, interval: 1.0, boss: { type: 'boss_bug', chest: [1, 0, 5, 40] }, events: [swarm(0.15)] },
+  { types: ['commented_out', 'deprecated'], min: 25, interval: 1.0, events: [ring(1, 24)] },
+  { types: ['deprecated', 'goto'], min: 50, interval: 0.5, boss: { type: 'y2k', chest: [1, 1, 5, 100] } },
+  { types: ['dead_code', 'deprecated', 'magic_number'], min: 100, interval: 0.5, events: [swarm(0.7, 3, 8)] },
+  { types: ['deprecated'], min: 35, interval: 1.0, boss: { type: 'legacy_code', chest: [2, 3, 10, 50] } },
+  { types: ['deprecated', 'commented_out'], min: 70, interval: 0.5, boss: { type: 'mainframe', chest: [1, 3, 10, 50] }, events: [swarm(0.6, 2, 12)] },
+  { types: ['cobol'], min: 15, interval: 1.0, events: [ring(1, 32, 60)] },
+  { types: ['magic_number'], min: 260, interval: 0.1, boss: { type: 'boss_bug', chest: [1, 1, 5, 50] } },
+  { types: ['cobol', 'commented_out', 'deprecated'], min: 50, interval: 0.25, events: [swarm(0.2)] },
+  { types: ['cobol', 'goto'], min: 170, interval: 0.5, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] }, events: [swarm(0.7, 10, 2)] },
+  { types: ['deprecated', 'cobol'], min: 40, interval: 0.1 },
+  { types: ['cobol', 'deprecated', 'magic_number'], min: 120, interval: 0.1, boss: { type: 'spaghetti', chest: [1, 3, 10, 100] }, events: [ring(0.8, 32, 60)] },
+  { types: ['tech_debt', 'cobol'], min: 30, interval: 1.0 },
+  { types: ['cobol', 'deprecated'], min: 80, interval: 0.5, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] } },
+  { types: ['cobol', 'magic_number'], min: 120, interval: 0.5, events: [swarm(0.5, 5, 4)] },
+  { types: ['cobol', 'tech_debt', 'deprecated'], min: 130, interval: 0.2, boss: { type: 'y2k', chest: [1, 3, 10, 100] } },
+  { types: ['flaky_test'], min: 290, interval: 0.1, events: [swarm(0.7, 10, 2)] },
+  { types: ['flaky_test', 'cobol'], min: 230, interval: 0.1, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] } },
+  { types: ['cobol', 'deprecated'], min: 300, interval: 0.1 },
+  { types: ['cobol', 'tech_debt'], min: 220, interval: 0.1, boss: { type: 'mainframe', chest: [1, 3, 10, 100] }, events: [ring(1, 40)] },
+  { types: ['flaky_test', 'deprecated'], min: 300, interval: 0.1 },
+  { types: ['cobol'], min: 140, interval: 0.1, boss: { type: 'god_class', chest: [1, 3, 10, 100] }, events: [swarm(0.7, 10, 2)] },
+  { types: ['cobol', 'flaky_test'], min: 180, interval: 0.1, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] } },
+  { types: ['cobol', 'deprecated', 'magic_number'], min: 300, interval: 0.1, events: [swarm(1, 15, 3)] },
+  { types: ['tech_debt', 'cobol'], min: 300, interval: 0.1, boss: { type: 'mainframe', chest: [1, 3, 10, 100] } },
+  { types: ['cobol', 'tech_debt', 'deprecated'], min: 300, interval: 0.1, boss: { type: 'y2k', chest: [1, 3, 10, 100] }, events: [ring(1, 40)] },
+];
+
+/**
+ * 스테이지 (0.8.0). 순서가 곧 통신에서 쓰는 번호다 (hello 의 stage, 대기실의 stage 메시지): 새 것은 맨 뒤에 추가할 것.
+ * 첫 스테이지(office)의 순위표는 예전 이름('solo', 'coop')을 그대로 써서, 0.8.0 전 기록이 그 스테이지의 기록으로 남는다.
+ */
+export const STAGE_IDS = ['office', 'basement'] as const;
+export type StageId = (typeof STAGE_IDS)[number];
+export const DEFAULT_STAGE: StageId = 'office';
+
+export interface StageDef {
+  name: string;
+  /** 고르는 화면의 한 줄 소개 */
+  blurb: string;
+  icon: string;
+  /** 0분부터 29분까지의 웨이브 */
+  waves: readonly Wave[];
+  /** 모든 적의 체력에 곱한다 (보스 포함, 월요일 아침 제외) */
+  hpMul: number;
+  /** 버그 떼 이벤트(swarm)에 나오는 적 */
+  swarm: EnemyId;
+}
+
+export const STAGES: Record<StageId, StageDef> = {
+  office: { name: '금요일 사무실', blurb: '익숙한 사무실. 처음이라면 여기서', icon: '🏢', waves: STAGE, hpMul: 1, swarm: 'bug_swarm' },
+  basement: { name: '레거시 지하실', blurb: '더 많고 더 질긴 옛날 버그들', icon: '🕯️', waves: BASEMENT, hpMul: 1.2, swarm: 'todo_swarm' },
+};
+
+export const isStageId = (v: unknown): v is StageId => typeof v === 'string' && (STAGE_IDS as readonly string[]).includes(v);
+/** 통신 번호 → 스테이지 (범위 밖이면 undefined) */
+export const stageAt = (i: number): StageId | undefined => STAGE_IDS[i];
 
 /** 판의 제한 시간(초). 이때 화면의 적이 모두 사라지고 1분마다 '월요일 아침'(사신)이 하나씩 온다 */
 export const STAGE_TIME = 30 * 60;

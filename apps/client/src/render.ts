@@ -1,4 +1,5 @@
 import {
+  DEFAULT_STAGE,
   DT,
   ENEMIES,
   ENEMY_IDS,
@@ -12,6 +13,7 @@ import {
   type FieldItemKind,
   type RosterPlayer,
   type Snapshot,
+  type StageId,
   type ZoneKind,
 } from '@friday-deploy/shared';
 import type { Input } from './input';
@@ -19,7 +21,7 @@ import { DIGIT_ADVANCE, EVO_GLOW, labelSprite, loadSprites, scaleSprites, textSp
 import { Timeline, type Sample } from './timeline';
 import { Predictor } from './predict';
 import { SoundCues, insideAny, wipesBetween, type Cue } from './sound-cues';
-import { THEMES, type Theme } from './themes';
+import { THEMES, floorOf, type Floor, type Theme } from './themes';
 import { cameraPx, computeView, toScreen } from './view';
 import { hiddenAt, pickEdgeTargets, placeEdge, type Box, type EdgeTarget } from './edge';
 
@@ -252,6 +254,8 @@ export class Renderer {
   private glyphs: Sprite[][] = [];
   /** 바닥 색·글자, 내리는 것, 캐릭터 그림 (themes.ts) */
   private theme: Theme = THEMES.default;
+  /** 지금 판의 스테이지 (바닥만 달라진다). 서버가 사람 목록에 실어 준다 */
+  private stage: StageId = DEFAULT_STAGE;
   /** 화면 위로 내리는 것 (눈 등). 화면 좌표(논리 픽셀) */
   private flakes: Flake[] = [];
   private nameSprites = new Map<string, Sprite>();
@@ -308,7 +312,8 @@ export class Renderer {
     if (v.scale !== this.scale) {
       this.scale = v.scale;
       this.spr = scaleSprites(this.base, v.scale);
-      this.glyphs = this.theme.floor.glyphColors.map((color) => this.theme.floor.glyphs.map((g) => upscale(textSprite(g, color), v.scale)));
+      const floor = this.floor;
+      this.glyphs = floor.glyphColors.map((color) => floor.glyphs.map((g) => upscale(textSprite(g, color), v.scale)));
       this.nameSprites.clear();
     }
     if (this.canvas.width !== v.pxW || this.canvas.height !== v.pxH) {
@@ -316,6 +321,19 @@ export class Renderer {
       this.pxH = this.canvas.height = v.pxH;
     }
     this.ctx.imageSmoothingEnabled = false;
+  }
+
+  /** 지금 바닥: 스테이지에 따로 정한 바닥이 있으면 그것, 없으면 테마의 바닥 */
+  private get floor(): Floor {
+    return floorOf(this.theme, this.stage);
+  }
+
+  /** 스테이지를 바꾼다: 바닥 글자를 다시 굽는다 (같은 스테이지면 아무것도 하지 않는다) */
+  setStage(stage: StageId): void {
+    if (stage === this.stage) return;
+    this.stage = stage;
+    this.scale = 0; // 다음 resize() 가 현재 배율로 모두 다시 굽는다
+    this.resize();
   }
 
   /** 테마를 바꾼다: 캐릭터 그림과 바닥 글자를 다시 굽는다 (게임 중에 불러도 된다) */
@@ -1602,7 +1620,7 @@ export class Renderer {
     const camY = cameraPx(cy, S);
     const hx = pxW >> 1;
     const hy = pxH >> 1;
-    const floor = this.theme.floor;
+    const floor = this.floor;
     ctx.fillStyle = floor.base;
     ctx.fillRect(0, 0, pxW, pxH);
     const size = TILE * S;

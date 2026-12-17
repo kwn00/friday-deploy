@@ -3,7 +3,9 @@ import {
   LEADERBOARD_MIN_SECONDS,
   LEADERBOARD_SEASON,
   LEADERBOARD_SIZE,
+  BOARD_IDS,
   STAGE_TIME,
+  boardKind,
   ownedUpgrades,
   sanitizeName,
   type BoardId,
@@ -208,7 +210,7 @@ export function compareRuns(a: RunRecord, b: RunRecord): number {
  * store-postgres.ts 의 PLAYER_KEY 와 같은 기준이어야 한다.
  */
 export function playerKey(r: Pick<RunRecord, 'board' | 'names'>): string {
-  if (r.board === 'solo') return r.names[0] ?? '';
+  if (boardKind(r.board) === 'solo') return r.names[0] ?? '';
   return [...r.names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join('\n');
 }
 
@@ -225,7 +227,7 @@ export function bestPerPlayer<T extends Pick<RunRecord, 'board' | 'names'>>(sort
   return out;
 }
 
-const BOARDS: BoardId[] = ['solo', 'coop'];
+const BOARDS: readonly BoardId[] = BOARD_IDS;
 /** 메모리에 들고 있는 기록 수 (보여주는 것보다 넉넉히: 동점·삭제 여유) */
 const KEEP = LEADERBOARD_SIZE * 4;
 const MAX_PENDING = 200;
@@ -258,7 +260,7 @@ function toEntries(rows: readonly RunRecord[]): LeaderboardEntry[] {
 const int = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, Math.floor(Number.isFinite(v) ? v : min)));
 
 export class Leaderboard {
-  private boards: Record<BoardId, RunRecord[]> = { solo: [], coop: [] };
+  private boards = Object.fromEntries(BOARD_IDS.map((b) => [b, []])) as unknown as Record<BoardId, RunRecord[]>;
   private views: Partial<Record<BoardId, LeaderboardEntry[]>> = {};
   private seen = new Set<string>();
   private pending: { record: RunRecord; attempt: number }[] = [];

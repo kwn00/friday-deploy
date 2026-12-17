@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { APP_VERSION, PROTOCOL_VERSION, greetingVersion, parseClientMsg, type ServerMsg } from '@friday-deploy/shared';
-import { DEFAULT_STARTER, starterAt } from '@friday-deploy/shared';
+import { DEFAULT_STAGE, DEFAULT_STARTER, isBoardId, stageAt, starterAt, type BoardId } from '@friday-deploy/shared';
 import { RoomManager, type Conn, type Room } from './room';
 import { LEADERBOARD_SEASON, type LeaderboardResponse, type UpgradeStatsResponse } from '@friday-deploy/shared';
 import { Leaderboard, MemoryStore, type LeaderboardStore } from './leaderboard';
@@ -188,7 +188,9 @@ function handleRequest(req: IncomingMessage, res: ServerResponse): void {
   if (pathname === '/api/leaderboard') {
     // 읽기 전용 공개 정보. 지금 시즌은 메모리의 순위표를 그대로 돌려준다: DB 를 기다리지 않는다 (느리거나 죽어 있어도 바로 답한다).
     // 지난 시즌(season=N)은 저장소에서 한 번 읽어 잠시 들고 있는다.
-    const board = queryOf(req.url, 'board') === 'coop' ? 'coop' : 'solo';
+    // 모르는 순위표 이름은 첫 스테이지 혼자 하기로 본다 (예전처럼)
+    const rawBoard = queryOf(req.url, 'board');
+    const board: BoardId = isBoardId(rawBoard) ? rawBoard : 'solo';
     const season = seasonOf(req.url);
     if (season === undefined) return json(res, 400, { error: 'bad_season' }, PUBLIC_API);
     const body = (seasons: number[], entries: LeaderboardResponse['entries']): LeaderboardResponse => ({
@@ -386,7 +388,8 @@ function onConnection(ws: WebSocket, ip: string): void {
         }
         found = target;
       } else {
-        found = rooms.create(msg.mode);
+        // 스테이지: 목록의 번호만 받는다 (범위 밖이면 parseClientMsg 가 이미 위반으로 걸렀다). 없으면 첫 스테이지
+        found = rooms.create(msg.mode, stageAt(msg.stage ?? 0) ?? DEFAULT_STAGE);
       }
       if (!found) {
         send({ t: 'error', code: 'server_full' });
@@ -419,6 +422,10 @@ function onConnection(ws: WebSocket, ip: string): void {
       case 'starter':
         // 대기실에서 시작 무기 바꾸기. 판이 시작된 뒤에 온 것은 Room 이 조용히 무시한다
         room.onStarter(conn, msg.choice);
+        break;
+      case 'stage':
+        // 대기실에서 방장이 스테이지 바꾸기. 방장이 아니거나 판이 시작된 뒤에 온 것은 Room 이 조용히 무시한다
+        room.onStage(conn, msg.choice);
         break;
       case 'pause':
         room.onPause(conn, msg.on);

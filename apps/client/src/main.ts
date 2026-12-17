@@ -49,6 +49,8 @@ import { Minimap } from './minimap';
 import { CLOSE_TIMEOUT, ConnectError, Net } from './net';
 import { STARTER_STORE, readStarter, rosterStarter, starterLine, starterOptions, starterTip } from './starter';
 import { starterIndex, type StarterId } from '@friday-deploy/shared';
+import { STAGE_STORE, readStage, rosterStage, stageIndex, stageLine, stageOptions } from './stage';
+import { STAGES, boardFor, boardKind, boardStage, isBoardId, type StageId } from '@friday-deploy/shared';
 import type { Box } from './edge';
 import { Renderer } from './render';
 
@@ -790,6 +792,71 @@ const lobbyPicker = buildPicker('starter-lobby', (id) => {
 });
 showPicker(titlePicker, myStarter);
 
+/* ───────────── 스테이지 ─────────────
+ * 타이틀(시작 무기 아래)에서 고르고, 함께 하기는 대기실에서 방장이 바꿀 수 있다. 서버에는 번호만 보낸다 (hello, 대기실의 stage).
+ * 판의 스테이지는 서버가 사람 목록(roster)에 실어 준다: 바닥은 그것으로 그린다. 문자열은 textContent 로만 넣는다 */
+
+/** 내가 고른 스테이지 (브라우저가 기억한다. 모르는 값이거나 잠긴 스테이지면 첫 스테이지) */
+let myStage: StageId = readStage(store.get(STAGE_STORE));
+/** 지금 방의 스테이지 (서버가 알려 준 것) */
+let roomStage: StageId = myStage;
+
+interface StagePicker {
+  radios: Map<StageId, HTMLInputElement>;
+  desc: HTMLElement | null;
+}
+
+/** 스테이지 타일을 만든다 (아이콘과 이름). 잠긴 스테이지는 고를 수 없다 (지금은 모두 열려 있다) */
+function buildStagePicker(rootId: string, onPick: (id: StageId) => void): StagePicker {
+  const root = $(rootId);
+  const tiles = root.querySelector<HTMLElement>('.starter__tiles')!;
+  const desc = root.querySelector<HTMLElement>('.starter__desc');
+  const radios = new Map<StageId, HTMLInputElement>();
+  for (const o of stageOptions()) {
+    const tile = node('label', o.locked ? 'starter__tile starter__tile--locked' : 'starter__tile');
+    tile.title = `${o.name}\n${o.blurb}`;
+    const radio = node('input', 'starter__radio');
+    radio.type = 'radio';
+    radio.name = rootId;
+    radio.value = o.id;
+    radio.disabled = o.locked;
+    radio.addEventListener('change', () => {
+      if (radio.checked) onPick(o.id);
+    });
+    const icon = node('span', 'starter__icon chip__icon', o.locked ? '🔒' : o.icon);
+    icon.setAttribute('aria-hidden', 'true');
+    tile.append(radio, icon, node('span', 'starter__name', o.name));
+    tiles.append(tile);
+    radios.set(o.id, radio);
+  }
+  return { radios, desc };
+}
+
+function showStagePicker(p: StagePicker, id: StageId): void {
+  for (const [rid, radio] of p.radios) {
+    const on = rid === id;
+    if (on && !radio.checked) radio.checked = true;
+    radio.parentElement?.classList.toggle('starter__tile--on', on);
+  }
+  if (p.desc) p.desc.textContent = stageLine(id);
+}
+
+function chooseStage(id: StageId): void {
+  myStage = id;
+  store.set(STAGE_STORE, id);
+  showStagePicker(titleStage, id);
+}
+
+const titleStage = buildStagePicker('stage-title', chooseStage);
+// 대기실: 방장만 바꿀 수 있다. 바꾸면 서버에 알리고, 사람 목록이 돌아오면 서버가 정한 값으로 다시 그린다 (renderLobby)
+const lobbyStage = buildStagePicker('stage-lobby', (id) => {
+  if (myId !== hostId) return showStagePicker(lobbyStage, roomStage);
+  chooseStage(id);
+  showStagePicker(lobbyStage, id);
+  net.sendStage(stageIndex(id));
+});
+showStagePicker(titleStage, myStage);
+
 /* ───────────── 대기실 ───────────── */
 
 function inviteUrl(): string {
@@ -819,6 +886,10 @@ function renderLobby(): void {
   // 내 시작 무기는 서버가 아는 값으로 (판이 시작되면 이것으로 시작한다). 아직 모르면 내가 고른 것
   showPicker(lobbyPicker, rosterStarter(roster.find((p) => p.id === myId)?.start)?.id ?? myStarter);
   const host = myId === hostId;
+  // 스테이지는 방의 것. 방장이 아니면 보기만 한다 (잠긴 스테이지는 방장이라도 고를 수 없다)
+  showStagePicker(lobbyStage, roomStage);
+  const lockedStages = new Set(stageOptions().filter((o) => o.locked).map((o) => o.id));
+  for (const [id, radio] of lobbyStage.radios) radio.disabled = !host || lockedStages.has(id);
   const anyAway = roster.some((p) => p.away);
   el.start.classList.toggle('hidden', !host);
   el.lobbyStatus.textContent = host
@@ -863,7 +934,7 @@ function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unra
 
 /** 결과 화면의 순위 안내. 서버가 준 값이라도 모양을 확인하고 textContent 로만 넣는다. */
 function showPlace(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): void {
-  const ok = place && (place.board === 'solo' || place.board === 'coop') && Number.isInteger(place.rank) && place.rank >= 1 && place.rank <= LEADERBOARD_SIZE;
+  const ok = place && isBoardId(place.board) && Number.isInteger(place.rank) && place.rank >= 1 && place.rank <= LEADERBOARD_SIZE;
   resultBoard = ok ? place.board : null;
   el.place.classList.toggle('hidden', !ok);
   el.resultBoard.classList.toggle('hidden', !ok);
@@ -872,7 +943,7 @@ function showPlace(r: RunResult, place?: { board: BoardId; rank: number }, unran
   el.resultHint.classList.toggle('hidden', !hint);
   el.resultHint.textContent = hint;
   if (ok) {
-    el.place.textContent = `🏆 ${place.board === 'solo' ? '솔로' : '함께'} 순위표 ${place.rank}위`;
+    el.place.textContent = `🏆 ${STAGES[boardStage(place.board)].name} · ${boardKind(place.board) === 'solo' ? '솔로' : '함께'} 순위표 ${place.rank}위`;
     board.setMine({ board: place.board, rank: place.rank, name: r.name, time: r.time, kills: r.kills, level: r.level });
   } else {
     board.setMine(null);
@@ -931,6 +1002,9 @@ function onMessage(msg: ServerMsg): void {
       const before = new Map(roster.map((p) => [p.id, p]));
       roster = msg.players;
       hostId = msg.host;
+      // 판의 스테이지 (모르는 값이면 첫 스테이지로 그린다: 바닥만 달라진다)
+      roomStage = rosterStage(msg.stage) ?? 'office';
+      renderer.setStage(roomStage);
       renderer.setRoster(msg.players);
       renderLobby();
       // 동료의 연결이 끊겼을 때와 돌아왔을 때 알려준다 (잠깐 화면을 떠난 것은 이름표의 표시로 충분하다)
@@ -1273,7 +1347,8 @@ async function start(m: GameMode, room?: string): Promise<void> {
   setStatus('연결 중… 서버가 잠들어 있었다면 1분쯤 걸릴 수 있어요.', true);
   try {
     // 시작 무기는 hello 를 보내는 순간의 것 (잠든 서버가 깨어나는 동안 바꿔도 들어간다)
-    await net.connect(name, m, room, () => starterIndex(myStarter));
+    // 스테이지도 보내는 순간의 것 (새 방을 만들 때만 쓰인다. 남의 방은 그 방의 스테이지를 따른다)
+    await net.connect(name, m, room, () => starterIndex(myStarter), () => stageIndex(myStage));
     // 여기까지 오면 연결됐다. 방을 못 찾는 등의 거절은 이 뒤에 서버 메시지로 오고, 그때 다시 안내한다.
     setStatus('', true);
   } catch (err) {
@@ -1327,9 +1402,10 @@ el.retry.addEventListener('click', () => {
   }
 });
 el.home.addEventListener('click', quitToTitle);
-el.boardBtn.addEventListener('click', () => board.open('solo'));
+// 고른 스테이지의 혼자 하기 순위표부터 (다른 스테이지·함께 하기는 순위표 안에서 고른다)
+el.boardBtn.addEventListener('click', () => board.open(boardFor('solo', myStage)));
 el.codexBtn.addEventListener('click', () => codexScreen.open(codex));
-el.resultBoard.addEventListener('click', () => board.open(resultBoard ?? 'solo', true));
+el.resultBoard.addEventListener('click', () => board.open(resultBoard ?? boardFor('solo', roomStage), true));
 el.invite.addEventListener('click', () => void invite());
 el.start.addEventListener('click', () => net.sendStart());
 el.leave.addEventListener('click', quitToTitle);

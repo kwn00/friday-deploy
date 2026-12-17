@@ -1,4 +1,21 @@
-import { LEADERBOARD_SIZE, STAGE_TIME, UPGRADES, evolutionOf, type BoardId, type LeaderboardItem, type LeaderboardResponse, type WeaponId } from '@friday-deploy/shared';
+import {
+  DEFAULT_STAGE,
+  LEADERBOARD_SIZE,
+  STAGES,
+  STAGE_IDS,
+  STAGE_TIME,
+  UPGRADES,
+  boardFor,
+  boardKind,
+  boardStage,
+  evolutionOf,
+  type BoardId,
+  type BoardKind,
+  type LeaderboardItem,
+  type LeaderboardResponse,
+  type StageId,
+  type WeaponId,
+} from '@friday-deploy/shared';
 import { LeaderboardError, fetchLeaderboard } from './net';
 import { findMine, type MyPlace } from './mine';
 import { sharesOf } from './shares';
@@ -10,7 +27,9 @@ export type { MyPlace };
  * 주의: 서버에서 온 문자열(닉네임 등)은 전부 textContent 로만 넣는다 (innerHTML 금지 → XSS 차단).
  */
 
-const BOARD_LABEL: Record<BoardId, string> = { solo: '혼자', coop: '함께' };
+const KIND_LABEL: Record<BoardKind, string> = { solo: '혼자', coop: '함께' };
+/** 화면에 읽어 줄 순위표 이름: '레거시 지하실 혼자' */
+const boardLabel = (board: BoardId): string => `${STAGES[boardStage(board)].name} ${KIND_LABEL[boardKind(board)]}`;
 /** 같은 순위표를 짧은 시간에 반복해서 받지 않게 하는 보관 시간 (탭을 오가는 것만으로 서버 한도에 걸리지 않도록) */
 const CACHE_MS = 15_000;
 
@@ -63,10 +82,13 @@ export class Leaderboard {
   private readonly body = document.getElementById('board-body') as HTMLElement;
   private readonly note = document.getElementById('board-note') as HTMLElement;
   private readonly closeBtn = document.getElementById('btn-board-close') as HTMLButtonElement;
-  private readonly tabs: Record<BoardId, HTMLButtonElement> = {
+  private readonly tabs: Record<BoardKind, HTMLButtonElement> = {
     solo: document.getElementById('tab-board-solo') as HTMLButtonElement,
     coop: document.getElementById('tab-board-coop') as HTMLButtonElement,
   };
+  /** 스테이지 고르기 (혼자·함께 탭 위). 스테이지 목록에서 만든다: 스테이지가 늘면 버튼도 는다 */
+  private readonly stageRow = document.getElementById('board-stages') as HTMLElement;
+  private readonly stageBtns = new Map<StageId, HTMLButtonElement>();
 
   private board: BoardId = 'solo';
   private mine: MyPlace | null = null;
@@ -85,20 +107,32 @@ export class Leaderboard {
       if (e.target === this.root) this.close();
     });
     for (const id of ['solo', 'coop'] as const) {
-      this.tabs[id].addEventListener('click', () => this.select(id, false));
+      this.tabs[id].addEventListener('click', () => this.select(boardFor(id, boardStage(this.board)), false));
       this.tabs[id].addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
-        const next: BoardId = id === 'solo' ? 'coop' : 'solo';
-        this.select(next, false);
+        const next: BoardKind = id === 'solo' ? 'coop' : 'solo';
+        this.select(boardFor(next, boardStage(this.board)), false);
         this.tabs[next].focus();
       });
+    }
+    for (const id of STAGE_IDS) {
+      const def = STAGES[id];
+      const btn = node('button', 'stagetab');
+      btn.type = 'button';
+      btn.append(node('span', 'stagetab__icon', def.icon), node('span', '', def.name));
+      btn.title = def.name;
+      btn.setAttribute('aria-label', def.name);
+      btn.setAttribute('aria-pressed', String(id === DEFAULT_STAGE));
+      btn.addEventListener('click', () => this.select(boardFor(boardKind(this.board), id), false));
+      this.stageBtns.set(id, btn);
+      this.stageRow.append(btn);
     }
     this.root.addEventListener('keydown', (e) => {
       // 오버레이 안에서만 Tab 을 돌린다 (뒤 화면은 inert 이지만 브라우저 주소창으로 빠지는 것도 막는다).
       // 실제로 Tab 이 멈추는 것만 센다: 선택되지 않은 탭은 tabindex=-1 이라 건너뛴다 (화살표 키로 옮긴다).
       if (e.key !== 'Tab') return;
-      const items = [this.closeBtn, this.tabs.solo, this.tabs.coop, this.body, ...this.body.querySelectorAll<HTMLElement>('button')].filter(
+      const items = [this.closeBtn, ...this.stageBtns.values(), this.tabs.solo, this.tabs.coop, this.body, ...this.body.querySelectorAll<HTMLElement>('button')].filter(
         (item) => item.tabIndex >= 0,
       );
       const first = items[0]!;
@@ -147,8 +181,15 @@ export class Leaderboard {
 
   private select(board: BoardId, fresh: boolean): void {
     this.board = board;
+    const kind = boardKind(board);
+    const stage = boardStage(board);
+    for (const [id, btn] of this.stageBtns) {
+      const on = id === stage;
+      btn.setAttribute('aria-pressed', String(on));
+      btn.classList.toggle('stagetab--on', on);
+    }
     for (const id of ['solo', 'coop'] as const) {
-      const on = id === board;
+      const on = id === kind;
       this.tabs[id].setAttribute('aria-selected', String(on));
       this.tabs[id].tabIndex = on ? 0 : -1;
       this.tabs[id].classList.toggle('tab--on', on);
@@ -203,7 +244,7 @@ export class Leaderboard {
     }
     const m = this.mine;
     const list = node('ol', 'rows');
-    list.setAttribute('aria-label', `${BOARD_LABEL[data.board]} 순위표`);
+    list.setAttribute('aria-label', `${boardLabel(data.board)} 순위표`);
     const mineRank = m && m.board === data.board ? findMine(data.entries, m) : -1;
     let mineRow: HTMLElement | null = null;
     let hasShares = false;
@@ -248,7 +289,7 @@ export class Leaderboard {
     const legend = [
       // 줄 세우는 법 (0.5.0 부터). 서버의 compareRuns·playerKey 와 같은 말
       `${STAGE_TIME / 60}분을 버틴 판은 처치 수로, 나머지는 버틴 시간으로 줄을 세워요`,
-      data.board === 'solo' ? '이름마다 가장 좋은 기록 하나만 보여요' : '같은 사람들끼리 한 판은 가장 좋은 기록 하나만 보여요',
+      boardKind(data.board) === 'solo' ? '이름마다 가장 좋은 기록 하나만 보여요' : '같은 사람들끼리 한 판은 가장 좋은 기록 하나만 보여요',
       hasStarts ? '이름 앞 아이콘은 시작 무기예요' : '',
       hasShares ? '이름 옆 % 는 처치 기여도예요 (기여도가 큰 사람부터)' : '',
       hasItems ? '아이콘은 끝날 때 가진 무기·패시브, 숫자는 단계예요' : '',
