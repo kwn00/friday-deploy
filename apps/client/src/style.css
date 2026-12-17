@@ -34,6 +34,11 @@
   --glass-rgb: 24, 24, 37; /* HUD 의 반투명 바탕 */
 
   --px: 2px; /* 픽셀아트 UI 의 '1픽셀' */
+  /* 0.7.0 그래픽 기준 (게임 그림의 음영과 같은 방향): 빛은 왼쪽 위에서 온다.
+     상자는 왼쪽·위 안쪽 한 줄이 밝고 오른쪽·아래 안쪽 한 줄이 어둡다. 바닥에 놓인 것은 아래로 한 줄 그림자를 둔다 */
+  --bevel:
+    inset var(--px) var(--px) 0 rgba(255, 255, 255, 0.12), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 rgba(0, 0, 0, 0.35);
+  --drop: 0 var(--px) 0 rgba(0, 0, 0, 0.45);
   --font: 'Galmuri11', 'DungGeunMo', 'NeoDunggeunmo', ui-monospace, 'SF Mono', Menlo, Consolas, 'D2Coding', monospace;
   --fs: 13px;
   --gap: 10px;
@@ -126,11 +131,13 @@ body {
   background: rgba(var(--glass-rgb), 0.8);
   border: var(--px) solid var(--line);
   border-radius: 0;
+  box-shadow: var(--bevel), var(--drop);
   cursor: pointer;
   touch-action: manipulation;
 }
 .hud__btn:active {
   background: rgb(var(--btn-rgb));
+  box-shadow: inset var(--px) var(--px) 0 rgba(0, 0, 0, 0.3);
 }
 .hud__btn:focus-visible {
   outline: var(--px) solid var(--yellow);
@@ -144,6 +151,7 @@ body {
   width: var(--map);
   height: var(--map);
   border: var(--px) solid var(--line);
+  box-shadow: var(--drop);
   opacity: 0.85;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
@@ -154,12 +162,20 @@ body {
   height: 16px;
   background: var(--bg-2);
   border: var(--px) solid var(--line);
-  box-shadow: 0 var(--px) 0 rgba(0, 0, 0, 0.4);
+  /* 움푹 들어간 홈: 안쪽 위에 그림자 */
+  box-shadow:
+    inset 0 var(--px) 0 rgba(0, 0, 0, 0.45),
+    var(--drop);
 }
+/* 채워진 부분: 위 한 줄은 밝고 아래 한 줄은 어둡다. 일정한 간격으로 눈금을 넣어 칸으로 나뉘어 보인다 */
 .bar i {
   position: absolute;
   inset: 0 auto 0 0;
   width: 100%;
+  background-image: repeating-linear-gradient(90deg, transparent 0 calc(var(--px) * 7), rgba(17, 17, 27, 0.4) calc(var(--px) * 7) calc(var(--px) * 8));
+  box-shadow:
+    inset 0 var(--px) 0 rgba(255, 255, 255, 0.35),
+    inset 0 calc(var(--px) * -1) 0 rgba(0, 0, 0, 0.25);
   transition: width 0.15s steps(6);
 }
 .bar span {
@@ -173,10 +189,10 @@ body {
   white-space: nowrap;
 }
 .bar--hp i {
-  background: var(--red);
+  background-color: var(--red);
 }
 .bar--xp i {
-  background: var(--xp);
+  background-color: var(--xp);
   width: 0;
 }
 
@@ -191,6 +207,7 @@ body {
   padding: 2px 6px;
   background: rgba(var(--glass-rgb), 0.7);
   border: var(--px) solid var(--line);
+  box-shadow: var(--bevel), var(--drop);
   font-variant-numeric: tabular-nums;
 }
 .hud__stats span:first-child {
@@ -214,6 +231,7 @@ body {
   color: var(--yellow);
   background: rgba(var(--shade-rgb), 0.8);
   border: var(--px) solid var(--line);
+  box-shadow: var(--bevel), var(--drop);
 }
 
 /* 첫 판 안내: 캐릭터 위쪽 가운데에 한 줄씩. 아래쪽 알림·조이스틱과 겹치지 않게 위에 둔다 */
@@ -233,6 +251,7 @@ body {
   color: var(--text);
   background: rgba(var(--shade-rgb), 0.85);
   border: var(--px) solid var(--yellow);
+  box-shadow: var(--bevel), var(--drop);
 }
 
 /* 아이템 알림: 같은 자리에 잠깐 떴다 사라진다. 긴 문구는 줄을 바꾼다 */
@@ -275,6 +294,7 @@ body {
   white-space: nowrap;
   background: rgba(var(--glass-rgb), 0.8);
   border: var(--px) solid var(--line);
+  box-shadow: var(--bevel);
 }
 .chip b {
   color: var(--yellow);
@@ -846,11 +866,13 @@ body {
   background: var(--bg-2);
   border: var(--px) solid var(--line);
   border-radius: 0;
+  box-shadow: var(--bevel), var(--drop);
   cursor: pointer;
   touch-action: manipulation;
 }
 .offer:active {
   background: rgb(var(--btn-rgb));
+  box-shadow: inset var(--px) var(--px) 0 rgba(0, 0, 0, 0.3);
 }
 .offer__icon {
   grid-row: 1 / 3;

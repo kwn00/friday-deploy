@@ -798,14 +798,16 @@ test('통신: 진화한 무기의 단계와 새 투사체(중단점, 웹소켓, 
   // (AGI 는 겨눌 버그가 있어야 쏘는데 rm -rf 가 먼저 지웠다: AGI 의 그림은 AGI 테스트에서 본다)
   assert.ok(kinds.has('rollback') && kinds.has('regex'), `git reset --hard·grep -r 는 재료의 그림으로 (${[...kinds].join(',')})`);
   assert.ok(!kinds.has('canary') && !kinds.has('owl') && !kinds.has('packet'), '재료의 새와 패킷은 없다');
-  // 물결: 생긴 틱에 한 번, 다른 영역과 같은 일곱 칸만 (맞은 적의 기억·고리 두께는 서버에만 있다)
+  // 진화한 무기의 투사체는 표시가 붙어 다르게 그린다 (재료 무기와 같은 그림을 쓰는 것: grep -r 의 regex 등)
+  assert.ok(back.s.filter((s) => SHOT_KINDS[s[1]!] === 'regex' || SHOT_KINDS[s[1]!] === 'watch').every((s) => s[4] === 1), '진화 표시');
+  // 물결: 생긴 틱에 한 번, 다른 영역과 같은 여덟 칸만 (맞은 적의 기억·고리 두께는 서버에만 있다)
   const wave = snap.z.filter((z) => ZONE_KINDS[z[1]!] === 'wave');
   assert.equal(wave.length, 1);
-  assert.equal(wave[0]!.length, 7);
+  assert.equal(wave[0]!.length, 8);
   const got = back.z.find((z) => ZONE_KINDS[z[1]!] === 'wave')!;
   assert.deepEqual([got[0], got[1], ...got.slice(4)], [wave[0]![0], wave[0]![1], ...wave[0]!.slice(4)]);
   assert.ok(Math.abs(got[2]! - wave[0]![2]!) < 0.1 && Math.abs(got[3]! - wave[0]![3]!) < 0.1, '자리');
-  assert.deepEqual(wave[0]!.slice(4), [234, 3, 18], '반경, 겹 수, 남는 틱 (퍼지는 0.9초)');
+  assert.deepEqual(wave[0]!.slice(4), [234, 3, 18, 1], '반경, 겹 수, 남는 틱 (퍼지는 0.9초), 진화한 무기의 것');
   tick(w, [bug]);
   assert.ok(!buildSnapshot(w, p.id)!.z.some((z) => ZONE_KINDS[z[1]!] === 'wave'), '다음 스냅샷에는 다시 싣지 않는다');
 });

@@ -11,7 +11,7 @@ function snap(tick: number, over: Partial<Snapshot> = {}, me: Partial<Snapshot['
   return {
     t: 'snap', tick, time: tick / 20, paused: false, view: [0, 0], ack: 0, ackTicks: 0, ackPhase: 0,
     me: { id: 1, hp: 100, maxHp: 100, xp: 0, xpNext: 6, level: 1, kills: 0, alive: true, revives: 0, overtimePay: 0, up: {}, ...me },
-    p: [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0]], e: [], s: [], z: [], zr: [], b: [], g: [], h: [], i: [],
+    p: [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0]], e: [], s: [], z: [], zr: [], k: [], b: [], g: [], h: [], i: [],
     ...over,
   };
 }
@@ -19,20 +19,20 @@ const ids = (cues: Cue[]): string[] => cues.map((c) => `${c.id}${c.n > 1 ? `×${
 
 test('sound: 가까이에서 사라진 적은 쓰러진 것, 멀리서 사라진 것은 시야 밖으로 나간 것', () => {
   const c = new SoundCues();
-  const a = snap(1, { e: [[10, BUG, 20, 0, 0, 0], [11, BUG, 30, 0, 0, 0], [12, BUG, 500, 0, 0, 0]] });
+  const a = snap(1, { e: [[10, BUG, 20, 0, 0, 0, 0, 0], [11, BUG, 30, 0, 0, 0, 0, 0], [12, BUG, 500, 0, 0, 0, 0, 0]] });
   assert.deepEqual(ids(c.diff(a, snap(2))), ['kill×2']);
 });
 
 test('sound: 맞은 적이 있으면 한 번 (같은 틱이 다시 오면 내지 않는다)', () => {
   const c = new SoundCues();
-  const e: Snapshot['e'] = [[10, BUG, 20, 0, 1, 0], [11, BUG, 30, 0, 1, 0]];
+  const e: Snapshot['e'] = [[10, BUG, 20, 0, 1, 0, 0, 0], [11, BUG, 30, 0, 1, 0, 0, 0]];
   assert.deepEqual(ids(c.diff(snap(1, { e }), snap(2, { e }))), ['hit×2']);
   assert.deepEqual(ids(c.diff(snap(2, { e }), snap(2, { e }))), []);
 });
 
 test('sound: 보스 경보는 보스마다 한 번 (시야를 들락날락해도)', () => {
   const c = new SoundCues();
-  const boss: Snapshot['e'] = [[20, BOSS, 200, 0, 0, 0]];
+  const boss: Snapshot['e'] = [[20, BOSS, 200, 0, 0, 0, 0, 0]];
   assert.deepEqual(ids(c.diff(snap(1), snap(2, { e: boss }))), ['bossAppear']);
   assert.deepEqual(ids(c.diff(snap(2, { e: boss }), snap(3))), ['bossKill']);
   assert.deepEqual(ids(c.diff(snap(3), snap(4, { e: boss }))), []);
@@ -59,17 +59,17 @@ test('sound: git clean 에 지워진 경험치·아이템은 내 근처에서 �
   const lgtm = FIELD_ITEM_KINDS.indexOf('levelup');
   const a = snap(1, { g: [[1, 10, 0, 0]], i: [[5, lgtm, 50, 0, 0]], h: [[7, 20, 0]] });
   // 지우는 쪽이 나온 git clean (aux 0): 그 자리(반경 304)에서 사라진 것은 지워진 것
-  assert.deepEqual(ids(c.diff(a, snap(2, { z: [[90, wipe, 0, 0, 304, 0, 20]] }))), []);
+  assert.deepEqual(ids(c.diff(a, snap(2, { z: [[90, wipe, 0, 0, 304, 0, 20, 0]] }))), []);
   // rm -rf node_modules (aux 1) 는 지우지 않으므로 사라진 것은 먹은 것
-  assert.deepEqual(ids(c.diff(a, snap(2, { z: [[91, wipe, 0, 0, 304, 1, 20]] }))), ['gem', 'pickup', 'heal']);
+  assert.deepEqual(ids(c.diff(a, snap(2, { z: [[91, wipe, 0, 0, 304, 1, 20, 0]] }))), ['gem', 'pickup', 'heal']);
   // 다른 사람이 멀리서 쓴 git clean 은 내 근처와 상관없다
-  assert.deepEqual(ids(c.diff(a, snap(2, { z: [[92, wipe, 1000, 0, 304, 0, 20]] }))), ['gem', 'pickup', 'heal']);
-  const erased = erasedIn(snap(2, { z: [[93, wipe, 0, 0, 304, 0, 20]] }));
+  assert.deepEqual(ids(c.diff(a, snap(2, { z: [[92, wipe, 1000, 0, 304, 0, 20, 0]] }))), ['gem', 'pickup', 'heal']);
+  const erased = erasedIn(snap(2, { z: [[93, wipe, 0, 0, 304, 0, 20, 0]] }));
   assert.ok(erased(0, 304) && !erased(0, 310), '지우는 범위 안쪽만');
   assert.equal(erasedIn(snap(2))(0, 0), false, '지우기 영역이 없으면 아무것도 지워지지 않았다');
   // 보물상자는 git clean 에 지워지지 않는다: 지우기 영역 안에서 사라졌어도 연 것이다
   const chest = FIELD_ITEM_KINDS.indexOf('chest');
-  assert.deepEqual(ids(c.diff(snap(1, { i: [[8, chest, 5, 0, 0]] }), snap(2, { z: [[94, wipe, 0, 0, 304, 0, 20]] }))), ['chest']);
+  assert.deepEqual(ids(c.diff(snap(1, { i: [[8, chest, 5, 0, 0]] }), snap(2, { z: [[94, wipe, 0, 0, 304, 0, 20, 0]] }))), ['chest']);
 });
 
 test('sound: 지우기 영역을 실은 스냅샷이 화면에 나오지 않고 지나가도, 화면이 기억한 영역으로 지워진 것을 알아본다', () => {

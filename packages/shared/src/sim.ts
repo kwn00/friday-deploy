@@ -207,6 +207,20 @@ export interface Enemy {
   lock?: Map<number, number>;
   /** 이번 틱에 피해를 입고 살아남았는지. 클라이언트가 피격 이펙트를 그리는 데만 쓴다 (체력은 보스만 비율로 보낸다) */
   hit: boolean;
+  /** 이번 틱에 입은 피해의 합과 그 가운데 치명타가 있었는지 (화면의 피해 숫자용. 틱마다 0 으로 돌아간다) */
+  dmgTick?: number;
+  critTick?: boolean;
+}
+
+/** 이번 틱(또는 그 전 몇 틱)에 쓰러진 적: 화면의 피해 숫자를 위해 마지막 한 방의 피해를 한 번만 알린다 */
+export interface Fallen {
+  id: number;
+  x: number;
+  y: number;
+  /** 쓰러진 틱에 입은 피해의 합 */
+  dmg: number;
+  crit: boolean;
+  tick: number;
 }
 
 export interface Shot {
@@ -356,6 +370,8 @@ export interface World {
   pending: PendingEvent[];
   /** 수명보다 일찍 없어진 바닥 영역 (날아간 커밋): 클라이언트에 지우라고 한 번 알린다 */
   gone: { id: number; tick: number }[];
+  /** 쓰러진 적 (gone 처럼 몇 틱 남겨 두고, 스냅샷은 아직 보내지 않은 것만 싣는다) */
+  fallen: Fallen[];
   /** 30분이 지났는지 (적을 모두 지우고 1분마다 '월요일 아침'을 보낸다)와 다음 것까지 남은 시간 */
   overtime: boolean;
   reaperCd: number;
@@ -401,6 +417,7 @@ export function createWorld(source: Seed | WorldRandom, secret?: Rand): World {
     waveCurse: 1,
     pending: [],
     gone: [],
+    fallen: [],
     overtime: false,
     reaperCd: 0,
     events: [],
@@ -1083,6 +1100,7 @@ function advance(world: World, dt: number): void {
   world.time = world.tick * dt;
   world.healCd -= dt;
   if (world.gone.length > 0) world.gone = world.gone.filter((g) => world.tick - g.tick < 200);
+  if (world.fallen.length > 0) world.fallen = world.fallen.filter((f) => world.tick - f.tick < 40);
 
   // 필드 아이템: 수명이 다한 것을 치우고, 때가 되면 하나 놓는다 (가득 차 있으면 이번 차례는 건너뛴다)
   if (world.items.length > 0) {
@@ -1160,6 +1178,8 @@ function advance(world: World, dt: number): void {
   for (const e of world.enemies) {
     const def = EN[e.type];
     e.hit = false;
+    e.dmgTick = 0;
+    e.critTick = false;
     // 이벤트로 나온 적(버그 떼, 포위): 수명이 다하면 경험치 없이 사라진다
     if (e.life > 0) {
       e.life -= dt;
@@ -1380,6 +1400,9 @@ const CANARY = SHOT_KINDS.indexOf('canary');
 const OWL = SHOT_KINDS.indexOf('owl');
 const WATCH = SHOT_KINDS.indexOf('watch');
 
+/** 화면에 보일 피해 숫자 (정수, 1 이상. 아주 큰 값은 자른다: 한 바이트 남짓으로 보내려고) */
+const dmgShown = (d: number | undefined): number => Math.max(1, Math.min(99999, Math.round(d ?? 0)));
+
 /** 보물상자를 열 수 있는 거리 (몸이 닿을 때) */
 const CHEST_REACH = 14;
 /** 경험치 색 단계 (뱀서): 2 이하 파랑, 9 이하 초록, 그 위는 빨강 */
@@ -1427,6 +1450,7 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
     s: [],
     z: [],
     zr: [],
+    k: [],
     b: [],
     g: [],
     h: [],
@@ -1457,11 +1481,11 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
   for (const e of world.enemies) {
     const d2 = (e.x - cx) ** 2 + (e.y - cy) ** 2;
     if (d2 > (EN[e.type].boss ? v2 : ev2)) continue;
-    snap.e.push([e.id, ENEMY_IDS.indexOf(e.type), r1(e.x), r1(e.y), e.hit ? 1 : 0, e.frozen > 0 ? 1 : 0]);
+    snap.e.push([e.id, ENEMY_IDS.indexOf(e.type), r1(e.x), r1(e.y), e.hit ? 1 : 0, e.frozen > 0 ? 1 : 0, e.hit ? dmgShown(e.dmgTick) : 0, e.hit && e.critTick ? 1 : 0]);
     // 보스 체력바: 남은 비율만 (올림: 조금이라도 남았으면 1 이상)
     if (EN[e.type].boss && !EN[e.type].killRes) snap.b.push([e.id, Math.max(1, Math.min(100, Math.ceil((e.hp / (e.maxHp ?? e.hp)) * 100)))]);
   }
-  for (const s of world.shots) if (near(s.x, s.y)) snap.s.push([s.id, SHOT_KINDS.indexOf(s.kind), r1(s.x), r1(s.y)]);
+  for (const s of world.shots) if (near(s.x, s.y)) snap.s.push([s.id, SHOT_KINDS.indexOf(s.kind), r1(s.x), r1(s.y), evolutionOf(s.w) ? 1 : 0]);
   // 카나리아·부엉이·감시 새: 서버에서는 위치만 계산하는 것이라 목록에 없다. 보이는 사람에게 투사체처럼 보낸다
   // (24시간 모니터링은 감시 새 한 마리만 보낸다. 재료였던 두 새는 진화하면 없어진다)
   for (const p of world.players.values()) {
@@ -1469,13 +1493,13 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
     const watch = p.pets.monitoring;
     if (watch !== undefined && lv(p, 'monitoring') > 0) {
       const [x, y] = petPosition(world, p, 'monitoring');
-      if (near(x, y)) snap.s.push([watch, WATCH, r1(x), r1(y)]);
+      if (near(x, y)) snap.s.push([watch, WATCH, r1(x), r1(y), 1]);
     }
     for (const w of ['canary', 'night_owl'] as const) {
       const id = p.pets[w];
       if (id === undefined || lv(p, w) === 0) continue;
       const [x, y] = petPosition(world, p, w);
-      if (near(x, y)) snap.s.push([id, w === 'canary' ? CANARY : OWL, r1(x), r1(y)]);
+      if (near(x, y)) snap.s.push([id, w === 'canary' ? CANARY : OWL, r1(x), r1(y), 0]);
     }
   }
   // 바닥 영역: 아직 보내지 않은 것 중 조금이라도 보이는 것 (크기만큼 넓게 본다). 한 번만, 남는 시간과 함께 보낸다
@@ -1484,11 +1508,13 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
     if (z.born <= after || z.ttl <= 0) continue;
     const reach = VIEW_RADIUS + z.r;
     if ((z.x - cx) ** 2 + (z.y - cy) ** 2 <= reach * reach) {
-      snap.z.push([z.id, ZONE_KINDS.indexOf(z.kind), r1(z.x), r1(z.y), Math.round(z.r), z.aux, Math.min(255, Math.ceil(z.ttl * TICK_RATE))]);
+      snap.z.push([z.id, ZONE_KINDS.indexOf(z.kind), r1(z.x), r1(z.y), Math.round(z.r), z.aux, Math.min(255, Math.ceil(z.ttl * TICK_RATE)), evolutionOf(z.w) ? 1 : 0]);
     }
   }
   // 일찍 없어진 영역 (날아간 커밋): 영역처럼 한 번만 알린다
   for (const g of world.gone) if (g.tick > after) snap.zr.push(g.id);
+  // 방금 쓰러진 적의 마지막 피해 (화면 바로 바깥까지, 한 번만)
+  for (const f of world.fallen) if (f.tick > after && (f.x - cx) ** 2 + (f.y - cy) ** 2 <= ev2) snap.k.push([f.id, dmgShown(f.dmg), f.crit ? 1 : 0]);
   // 끌려오는 경험치는 움직이므로 소수 좌표로 보낸다 (전송 크기는 같다: 어차피 1/16 픽셀 정수로 부호화한다)
   // 색 단계 순서로 싣는다 (이진 스냅샷이 단계별로 묶어 보내므로, 풀었을 때와 같은 순서가 되게)
   const tierOf = (g: Gem): 0 | 1 | 2 => gemTier(g.v);
