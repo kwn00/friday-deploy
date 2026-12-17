@@ -11,7 +11,7 @@
  *
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 화면에 입히는 것은 apply-theme.ts 가 한다.
  */
-import { GAME_TAGLINE, THEME_IDS, type ThemeId } from '@friday-deploy/shared';
+import { GAME_TAGLINE, THEME_IDS, type StageId, type ThemeId } from '@friday-deploy/shared';
 import { DEV_A, DEV_B } from './art';
 import { CHRISTMAS_MUSIC, type MusicId, type Track } from './sounds';
 
@@ -58,6 +58,18 @@ export interface Weather {
   sway: number;
 }
 
+/** 게임 바닥 (캔버스) */
+export interface Floor {
+  base: string;
+  /** 바둑판 무늬의 어두운 칸 */
+  tile: string;
+  /** 칸 모서리 점 */
+  dot: string;
+  /** 바닥에 흩어진 글자의 색 두 가지 */
+  glyphColors: readonly [string, string];
+  glyphs: readonly string[];
+}
+
 export interface Theme {
   id: ThemeId;
   /** 사람이 읽는 이름 (나중에 관리자 화면에서 보여줄 것) */
@@ -65,17 +77,8 @@ export interface Theme {
   /** 타이틀 화면 제목 아래 문구 */
   tagline: string;
   ui: UiColors;
-  /** 게임 바닥 (캔버스) */
-  floor: {
-    base: string;
-    /** 바둑판 무늬의 어두운 칸 */
-    tile: string;
-    /** 칸 모서리 점 */
-    dot: string;
-    /** 바닥에 흩어진 글자의 색 두 가지 */
-    glyphColors: readonly [string, string];
-    glyphs: readonly string[];
-  };
+  /** 게임 바닥 (캔버스). 스테이지에 따로 정한 바닥(STAGE_FLOORS)이 있으면 그것을 쓴다 */
+  floor: Floor;
   weather: Weather | null;
   /**
    * 캐릭터 그림 (2프레임 걷기). art.ts 의 글자 격자와 폭이 같아야 한다.
@@ -192,3 +195,23 @@ export const THEMES: Record<ThemeId, Theme> = {
 
 /** 모든 테마 (THEME_IDS 순서) */
 export const ALL_THEMES: readonly Theme[] = THEME_IDS.map((id) => THEMES[id]);
+
+/**
+ * 스테이지마다 다른 바닥 (0.8.0). 없는 스테이지는 테마의 바닥을 쓴다 (첫 스테이지는 테마 그대로: 크리스마스면 눈 덮인 사무실).
+ * 테마의 내리는 것(눈 등)과 캐릭터 그림은 스테이지와 상관없이 테마를 따른다
+ */
+export const STAGE_FLOORS: Partial<Record<StageId, Floor>> = {
+  // 레거시 지하실: 이끼 낀 어두운 초록 돌바닥에 옛날 코드 조각 (COBOL, 어셈블리, BASIC)
+  basement: {
+    base: '#121a15',
+    tile: '#16211a',
+    dot: '#243328',
+    glyphColors: ['#2f4d37', '#263e2d'],
+    glyphs: ['GOTO', '/*', '*/', 'PIC 9', 'JMP', 'NOP', 'DIM', 'IF', 'END', '0x', 'REM', '$$'],
+  },
+};
+
+/** 이 스테이지에서 쓸 바닥 */
+export function floorOf(theme: Theme, stage: StageId): Floor {
+  return STAGE_FLOORS[stage] ?? theme.floor;
+}

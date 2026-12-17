@@ -444,3 +444,27 @@ test('시즌: 지난 시즌을 읽다 실패하면 기억하지 않고, 다음 �
   assert.deepEqual(await lb.view('solo', 3), []);
   assert.equal(loads, 2);
 });
+
+test('스테이지별 순위표 (0.8.0): 스테이지마다 혼자·함께가 따로이고, 예전 이름(solo, coop)은 첫 스테이지의 것으로 그대로 남는다', async () => {
+  const store = new MemoryStore();
+  const lb = new Leaderboard(store);
+  await lb.init();
+  // 0.8.0 전에 남은 기록 (첫 스테이지)
+  assert.equal(lb.record(run({ board: 'solo', names: ['kim'], time: 300 })), 1);
+  assert.equal(lb.record(run({ board: 'coop', names: ['a', 'b'], time: 300 })), 1);
+  // 지하실: 같은 이름이라도 다른 순위표라 따로 1위
+  assert.equal(lb.record(run({ board: 'solo-basement', names: ['kim'], time: 100 })), 1);
+  assert.equal(lb.record(run({ board: 'solo-basement', names: ['kim'], time: 90 })), 'notBest', '지하실 안에서는 이름마다 가장 좋은 기록 하나');
+  assert.equal(lb.record(run({ board: 'solo-basement', names: ['lee'], time: 200 })), 1);
+  assert.equal(lb.record(run({ board: 'coop-basement', names: ['b', 'a'], time: 50 })), 1);
+  assert.equal(lb.record(run({ board: 'coop-basement', names: ['a', 'b'], time: 40 })), 'notBest', '함께 하기는 같은 사람들(순서 상관없이)이 한 줄');
+  assert.deepEqual(lb.top('solo').map((e) => [e.names[0], e.time]), [['kim', 300]]);
+  assert.deepEqual(lb.top('solo-basement').map((e) => [e.names[0], e.time]), [['lee', 200], ['kim', 100]]);
+  assert.deepEqual(lb.top('coop-basement').map((e) => e.time), [50]);
+  assert.equal(lb.top('coop').length, 1);
+  // 저장소에도 순위표 이름 그대로 남아, 다시 시작하면 각자의 순위표로 불러온다
+  await tick();
+  const again = new Leaderboard(store);
+  await again.init();
+  for (const b of ['solo', 'coop', 'solo-basement', 'coop-basement'] as const) assert.deepEqual(again.top(b), lb.top(b), b);
+});

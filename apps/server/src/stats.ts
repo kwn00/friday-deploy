@@ -8,7 +8,7 @@ import {
   UPGRADES,
   UPGRADE_IDS,
   ownedUpgrades,
-  type BoardId,
+  BOARD_IDS,
   type TopRunUpgrade,
   type UpgradeId,
   type UpgradeStat,
@@ -329,7 +329,7 @@ export class UpgradeStats {
       return { unknownVersion: versions };
     }
     const stats = version === null ? sumStats(byVersion) : copyStatsByVersion({ [version]: byVersion[version] ?? emptyStats() })[version]!;
-    const boards: BoardId[] = ['solo', 'coop'];
+    const boards = BOARD_IDS;
     const rows = await Promise.all(boards.map((b) => leaderboard.records(b, season)));
     return {
       season,

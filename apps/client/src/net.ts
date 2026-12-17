@@ -4,6 +4,7 @@ import {
   PROTOCOL_VERSION,
   decodeSnapshot,
   isBaseWeapon,
+  isBoardId,
   ownedUpgrades,
   type BoardId,
   type ClientMsg,
@@ -98,11 +99,14 @@ export class Net {
 
   /**
    * room: 페어 모드에서 참가할 방 코드. 없으면 새 방을 만든다.
-   * starter: 시작 무기의 번호를 돌려주는 함수. hello 를 보내는 순간에 읽는다 (잠든 서버가 깨어나는 동안 바꾼 것도 들어가게)
+   * starter: 시작 무기의 번호를 돌려주는 함수. hello 를 보내는 순간에 읽는다 (잠든 서버가 깨어나는 동안 바꾼 것도 들어가게).
+   * stage: 스테이지의 번호를 돌려주는 함수 (starter 와 같이 보내는 순간에 읽는다). 새 방을 만들 때만 쓰인다
    */
-  connect(name: string, mode: GameMode, room: string | undefined, starter: () => number): Promise<void> {
+  connect(name: string, mode: GameMode, room: string | undefined, starter: () => number, stage: () => number = () => 0): Promise<void> {
     return this.open((token) => {
       const hello: ClientMsg = { t: 'hello', v: PROTOCOL_VERSION, token, name, mode, starter: starter() };
+      // 남의 방에 들어갈 때는 그 방의 스테이지를 따르므로 보내지 않는다
+      if (!room) hello.stage = stage();
       if (room) hello.room = room;
       return hello;
     }, 0);
@@ -222,6 +226,11 @@ export class Net {
   /** 대기실에서 시작 무기를 바꾼다 (choice: 목록의 번호). 판이 시작된 뒤에는 서버가 무시한다 */
   sendStarter(choice: number): void {
     this.send({ t: 'starter', choice });
+  }
+
+  /** 대기실에서 방장이 스테이지를 바꾼다 (choice: 목록의 번호). 방장이 아니거나 판이 시작된 뒤에는 서버가 무시한다 */
+  sendStage(choice: number): void {
+    this.send({ t: 'stage', choice });
   }
 
   sendPause(on: boolean): void {
@@ -408,7 +417,7 @@ export async function fetchLeaderboard(board: BoardId, signal?: AbortSignal): Pr
   try {
     let res: Response;
     try {
-      res = await fetch(`${HTTP_BASE}/api/leaderboard?board=${board}`, { signal: timeout.signal, headers: { accept: 'application/json' } });
+      res = await fetch(`${HTTP_BASE}/api/leaderboard?board=${encodeURIComponent(board)}`, { signal: timeout.signal, headers: { accept: 'application/json' } });
     } catch (err) {
       if (signal?.aborted) throw err; // 호출한 쪽이 취소한 것: 오류로 보여주지 않는다
       throw new LeaderboardError('network', '서버에 연결할 수 없어요. 잠시 후 다시 시도해주세요.');
@@ -423,7 +432,8 @@ export async function fetchLeaderboard(board: BoardId, signal?: AbortSignal): Pr
     }
     const o = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>;
     const entries = parseEntries(o.entries);
-    if (!entries || (o.board !== 'solo' && o.board !== 'coop')) throw new LeaderboardError('bad', '순위표 응답을 읽지 못했어요.');
+    // 물어본 순위표의 답만 받는다 (모르는 순위표를 첫 스테이지로 돌려주는 예전 서버의 답을 다른 스테이지 칸에 그리지 않게)
+    if (!entries || !isBoardId(o.board) || o.board !== board) throw new LeaderboardError('bad', '순위표 응답을 읽지 못했어요.');
     const season = isNum(o.season) ? o.season : 0;
     // 지금 화면은 시즌을 고르지 않는다 (지금 시즌만 본다). 예전 서버라 없으면 보고 있는 시즌으로 채운다
     const current = isNum(o.current) ? o.current : season;

@@ -313,6 +313,140 @@ function monday(): string[] {
   return p.rows();
 }
 
+
+/* ───────────── 0.8.0 레거시 지하실의 적 ───────────── */
+
+/** 죽은 코드: 아무도 부르지 않아 회색으로 굳은 코드 조각. 눈은 X, 입 대신 // */
+const DEAD_CODE = [
+  '..kkkkkkkk..',
+  '.knnnnnnnnk.',
+  'knnlnnnnnnnk',
+  'knkknnnkknnk',
+  'knnkknkkknnk',
+  'knkknnnkknnk',
+  'knnnnnnnnnnk',
+  'knnkknkknnnk',
+  'knnnknnknnnk',
+  'kmnnnnnnnnmk',
+  '.kmmkmmkmmk.',
+  '..kk.kk.kk..',
+];
+
+/** goto: 아무 데로나 꺾여 뛰어드는 노란 화살표 */
+const GOTO = [
+  '....kkk...',
+  '....kyyk..',
+  'kkkkkyyyk.',
+  'kyyyyyyyyk',
+  'kywkyyyyyk',
+  'kykkyyyyk.',
+  'kyykYYyk..',
+  'kYYkkYYk..',
+  'kkk..kk...',
+];
+
+/** 주석 처리된 코드: 몸에 // 가 그어진 흐릿한 유령 */
+const COMMENTED_OUT = [
+  '...kkkk...',
+  '..kllllk..',
+  '.kllllllk.',
+  'klkklkklk.',
+  'klkklkklkk',
+  'kllllllllk',
+  'klnllnllnk',
+  'kllnllnllk',
+  'klllllllkk',
+  'kllkllklk.',
+  'kk.kk.kk..',
+];
+
+/** 매직 넘버: 몸에 42 가 박힌 보라색 구슬 */
+function magicNumber(): string[] {
+  const p = new Pixels(12, 12);
+  p.ellipse(6, 6, 5.5, 5.5, 'p');
+  p.ellipse(6.6, 6.6, 5, 5, 'P', 'p');
+  p.ellipse(5.6, 5.6, 4.4, 4.4, 'p');
+  p.set(3, 3, 'w').set(4, 2, 'w');
+  p.stamp(3, 5, ['w.w.ww', 'www..w', '..w.w.', '..w.ww']);
+  p.outline();
+  return p.rows();
+}
+
+/** @Deprecated: 빨간 줄이 그어진 채 굴러다니는 낡은 문서 */
+function deprecated(): string[] {
+  const p = new Pixels(16, 15);
+  p.rect(2, 1, 12, 13, 't');
+  p.rect(11, 1, 3, 3, 'T');
+  p.rect(2, 13, 12, 1, 'T');
+  for (const [y, len] of [[3, 7], [5, 9], [7, 8], [9, 9], [11, 6]] as const) p.rect(4, y, len, 1, 'n');
+  p.stamp(4, 4, ['kk...kk', 'wk...wk']); // 눈
+  for (let i = 0; i < 14; i++) p.set(1 + i, 12 - Math.floor(i * 0.75), 'e'); // 취소선
+  p.outline();
+  return p.rows();
+}
+
+/** COBOL: 구멍이 숭숭 뚫린 펀치 카드 공룡. 느리고 단단하다 */
+function cobol(): string[] {
+  const p = new Pixels(22, 18);
+  p.rect(1, 3, 20, 12, 't');
+  p.rect(1, 3, 3, 3, '.'); // 카드의 잘린 귀퉁이
+  p.set(4, 3, '.').set(1, 6, '.');
+  p.rect(1, 14, 20, 1, 'T');
+  for (let x = 5; x < 20; x += 2) for (let y = 8; y < 14; y += 2) if ((x * 7 + y * 3) % 5 < 2) p.set(x, y, 'k');
+  p.stamp(5, 4, ['ee......ee', 'wwk.....wwk', 'wkk.....wkk']); // 화난 눈
+  p.stamp(14, 0, ['T.T', 'TtT', 'tt.']); // 등의 뿔
+  p.stamp(9, 0, ['T.T', 'TtT']);
+  p.outline();
+  p.stamp(3, 16, ['kk..kk......kk..kk', 'kk..kk......kk..kk']); // 다리
+  return p.rows();
+}
+
+/** TODO 떼: 날개 달린 노란 포스트잇 (작고 빠르다. 떼로 화면을 가로지른다) */
+const TODO_SWARM = ['ll....ll', 'lwkkkkwl', '.kyyyyk.', '.kyekyk.', '.kyyyyk.', '.kYYYYk.', '..kkkk..'];
+
+/** 메인프레임: 테이프 릴 두 개가 눈처럼 돌아가는 거대한 베이지 캐비닛 (보스) */
+function mainframe(): string[] {
+  const p = new Pixels(30, 32);
+  p.rect(2, 2, 26, 26, 't');
+  p.rect(2, 2, 26, 1, 'w');
+  p.rect(26, 3, 2, 25, 'T');
+  p.rect(4, 4, 22, 11, 'd'); // 릴 창
+  for (const cx of [9.5, 20.5]) {
+    p.ellipse(cx, 9.5, 4.4, 4.4, 'n');
+    p.ellipse(cx, 9.5, 3.4, 3.4, 'm', 'n');
+    p.ellipse(cx, 9.5, 1.5, 1.5, 'e');
+    p.set(Math.floor(cx), 9, 'w');
+  }
+  p.rect(4, 17, 22, 1, 'T');
+  for (let i = 0; i < 10; i++) p.set(5 + i * 2, 19, i % 3 === 0 ? 'g' : i % 3 === 1 ? 'y' : 'e'); // 깜빡이 불
+  p.rect(6, 22, 18, 3, 'd'); // 이 빠진 입 (카드 넣는 곳)
+  p.stamp(7, 23, ['w.w.ww.w.ww.w.w.']);
+  p.rect(1, 28, 28, 3, 'T');
+  p.rect(1, 28, 28, 1, 'w');
+  p.outline();
+  return p.rows();
+}
+
+/** Y2K 버그: 99 에서 00 으로 넘어가다 미쳐 버린 탁상 달력 (보스) */
+function y2k(): string[] {
+  const p = new Pixels(24, 23);
+  p.rect(2, 4, 20, 18, 'w');
+  p.rect(2, 4, 20, 5, 'e');
+  p.rect(2, 8, 20, 1, 'E');
+  p.rect(2, 21, 20, 1, 'l');
+  for (const x of [6, 17]) p.rect(x, 1, 2, 5, 'n'); // 고리
+  p.stamp(5, 6, ['kk.........kk', '.kkk.....kkk.']); // 화난 눈썹
+  // 00 (큰 숫자)
+  const zero = ['.kkk.', 'k...k', 'k...k', 'k...k', '.kkk.'];
+  p.stamp(5, 11, zero);
+  p.stamp(14, 11, zero);
+  p.stamp(6, 12, ['e', 'e']); // 눈알
+  p.stamp(15, 13, ['e', 'e']);
+  p.stamp(7, 17, ['kkkkkkkkkk', 'k.k.kk.k.k']); // 이빨
+  p.outline();
+  return p.rows();
+}
+
 export const ENEMY_ART: Record<EnemyId, string[]> = {
   bug: BUG,
   bug_red: recolor(BUG, { r: 'e', R: 'E' }),
@@ -376,6 +510,15 @@ export const ENEMY_ART: Record<EnemyId, string[]> = {
   god_class: godClass(),
   monolith: monolith(),
   monday: monday(),
+  dead_code: DEAD_CODE,
+  goto: GOTO,
+  commented_out: COMMENTED_OUT,
+  magic_number: magicNumber(),
+  deprecated: deprecated(),
+  cobol: cobol(),
+  todo_swarm: TODO_SWARM,
+  mainframe: mainframe(),
+  y2k: y2k(),
 };
 
 /* ───────────── 투사체 · 소환물 ───────────── */

@@ -49,8 +49,10 @@ import {
   PASSIVE_SLOTS,
   PICK_ONCE,
   SHOT_KINDS,
-  STAGE,
+  STAGES,
+  DEFAULT_STAGE,
   STAGE_TIME,
+  type StageId,
   UPGRADES,
   UPGRADE_IDS,
   WEAPON_IDS,
@@ -329,6 +331,8 @@ interface PendingEvent {
 }
 
 export interface World {
+  /** 스테이지 (0.8.0). 판이 시작되기 전(대기실)에만 바꾼다 */
+  stage: StageId;
   tick: number;
   time: number;
   paused: boolean;
@@ -394,6 +398,7 @@ export function createWorld(source: Seed | WorldRandom, secret?: Rand): World {
   const random: WorldRandom =
     typeof source === 'object' && 'rng' in source ? source : { rng: sfc32(source), secret: secret ?? derivedSecret(source) };
   return {
+    stage: DEFAULT_STAGE,
     tick: 0,
     time: 0,
     paused: false,
@@ -927,7 +932,7 @@ function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: number, y?:
     type,
     x,
     y,
-    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor),
+    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul),
     spd: world.waveCurse,
     frozen: 0,
     kbTaken: def.kb,
@@ -946,7 +951,7 @@ function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: number, y?:
 
 /** 이 분의 이벤트를 예약한다 (분 시작 시각 + at, 그 뒤 delay 간격으로 repeat 번) */
 function scheduleEvents(world: World, minute: number): void {
-  for (const ev of STAGE[minute]?.events ?? []) {
+  for (const ev of STAGES[world.stage].waves[minute]?.events ?? []) {
     for (let k = 0; k < ev.repeat; k++) {
       world.pending.push({ kind: ev.kind, at: minute * 60 + ev.at + k * ev.delay, chance: ev.chance, count: ev.count, life: ev.life });
     }
@@ -974,14 +979,15 @@ function runEvent(world: World, ev: PendingEvent, alive: Player[], capAll: numbe
   const a = world.rng() * Math.PI * 2;
   const dirX = -Math.cos(a);
   const dirY = -Math.sin(a);
-  const sp = ENEMIES.bug_swarm.speed;
+  const swarmType = STAGES[world.stage].swarm;
+  const sp = ENEMIES[swarmType].speed;
   for (let i = 0; i < n; i++) {
     // 떼의 가운데가 그 사람을 지나가도록, 진행 방향에 수직으로 늘어선다 (조금씩 흩어진다)
     const off = (i - (n - 1) / 2) * 9 + (world.rng() - 0.5) * 12;
     const back = world.rng() * 40;
     const e = spawnEnemy(
       world,
-      'bug_swarm',
+      swarmType,
       anchor,
       anchor.x + Math.cos(a) * (340 + back) - dirY * off,
       anchor.y + Math.sin(a) * (340 + back) + dirX * off,
@@ -1018,8 +1024,9 @@ function spawnEnemies(world: World, alive: Player[], dt: number): void {
     }
     return;
   }
-  const minute = Math.min(STAGE.length - 1, Math.floor(world.time / 60));
-  const wave = STAGE[minute]!;
+  const waves = STAGES[world.stage].waves;
+  const minute = Math.min(waves.length - 1, Math.floor(world.time / 60));
+  const wave = waves[minute]!;
   if (minute !== world.wave) {
     world.wave = minute;
     // 저주의 속도·수·빈도는 다음 분부터 적용된다 (뱀서 Curse). 체력은 나올 때 그 사람의 저주로 바로 적용된다

@@ -1,0 +1,118 @@
+/**
+ * 두 번째 스테이지와 스테이지 고르기 (0.8.0)
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  BOARD_IDS,
+  DEFAULT_STAGE,
+  DT,
+  ENEMIES,
+  ENEMY_IDS,
+  STAGE,
+  STAGES,
+  STAGE_IDS,
+  addPlayer,
+  boardFor,
+  boardKind,
+  boardStage,
+  createWorld,
+  isBoardId,
+  isStageId,
+  parseClientMsg,
+  setInput,
+  stageAt,
+  step,
+} from './index';
+
+const tok = 'a'.repeat(24);
+const hello = (extra: string) => `{"t":"hello","v":18,"token":"${tok}","name":"a","mode":"solo"${extra}}`;
+
+test('스테이지 목록: 첫 스테이지는 사무실이고, 스테이지마다 이름·아이콘·설명·30분 웨이브가 있다', () => {
+  assert.equal(DEFAULT_STAGE, 'office');
+  assert.equal(STAGE_IDS[0], DEFAULT_STAGE, '통신 번호 0 은 첫 스테이지');
+  assert.equal(STAGES.office.waves, STAGE, '사무실은 예전 웨이브 그대로');
+  for (const id of STAGE_IDS) {
+    const s = STAGES[id];
+    assert.ok(s.name && s.icon && s.blurb, id);
+    assert.ok(s.blurb.length <= 20, `${id} 설명은 짧게 (${s.blurb})`);
+    assert.equal(s.waves.length, 30, `${id}: 0분~29분`);
+    assert.ok(s.hpMul >= 1 && s.hpMul <= 2, `${id} hpMul ${s.hpMul}`);
+    assert.ok(ENEMY_IDS.includes(s.swarm), `${id} swarm`);
+    for (const [m, w] of s.waves.entries()) {
+      assert.ok(w.types.length > 0 && w.min > 0 && w.interval > 0, `${id} ${m}분`);
+      for (const t of w.types) assert.ok(ENEMY_IDS.includes(t) && !ENEMIES[t].boss, `${id} ${m}분 ${t}`);
+      if (w.boss) assert.ok(ENEMY_IDS.includes(w.boss.type), `${id} ${m}분 보스`);
+    }
+  }
+  assert.equal(stageAt(0), 'office');
+  assert.equal(stageAt(1), 'basement');
+  assert.equal(stageAt(STAGE_IDS.length), undefined);
+  assert.equal(isStageId('basement'), true);
+  assert.equal(isStageId('toString'), false);
+  assert.equal(isStageId(1), false);
+});
+
+test('지하실: 새 적들만 나오고(첫 스테이지 적과 겹치지 않는 것이 대부분), 보스 둘이 있다', () => {
+  const office = new Set(STAGE.flatMap((w) => w.types));
+  const basement = new Set(STAGES.basement.waves.flatMap((w) => w.types));
+  const fresh = [...basement].filter((t) => !office.has(t));
+  assert.ok(fresh.length >= 6, `새 일반 적 ${fresh.length}종`);
+  const bosses = new Set(STAGES.basement.waves.flatMap((w) => (w.boss ? [w.boss.type] : [])));
+  assert.ok(bosses.has('mainframe') && bosses.has('y2k'), [...bosses].join(','));
+  assert.ok(ENEMY_IDS.length < 64, '적 번호는 6비트');
+});
+
+test('hello.stage 와 stage 메시지: 목록 안의 정수만 받는다', () => {
+  assert.equal(parseClientMsg(hello(''))?.t, 'hello');
+  assert.equal((parseClientMsg(hello('')) as { stage?: number }).stage, undefined, '없으면 없는 대로 (서버가 첫 스테이지로)');
+  assert.equal((parseClientMsg(hello(',"stage":1')) as { stage?: number }).stage, 1);
+  for (const bad of ['-1', '2', '1.5', '"basement"', 'null', 'true', '1e9']) assert.equal(parseClientMsg(hello(`,"stage":${bad}`)), null, bad);
+  assert.deepEqual(parseClientMsg('{"t":"stage","choice":1}'), { t: 'stage', choice: 1 });
+  assert.deepEqual(parseClientMsg('{"t":"stage","choice":0,"host":true}'), { t: 'stage', choice: 0 });
+  for (const bad of ['{"t":"stage"}', '{"t":"stage","choice":2}', '{"t":"stage","choice":-1}', '{"t":"stage","choice":"basement"}', '{"t":"stage","choice":0.5}'])
+    assert.equal(parseClientMsg(bad), null, bad);
+});
+
+test('순위표 이름: 첫 스테이지는 예전 이름(solo, coop) 그대로, 다른 스테이지는 뒤에 스테이지가 붙는다', () => {
+  assert.equal(boardFor('solo', 'office'), 'solo');
+  assert.equal(boardFor('coop', 'office'), 'coop');
+  assert.equal(boardFor('solo', 'basement'), 'solo-basement');
+  assert.equal(boardFor('coop', 'basement'), 'coop-basement');
+  assert.deepEqual(BOARD_IDS, ['solo', 'coop', 'solo-basement', 'coop-basement']);
+  for (const b of BOARD_IDS) {
+    assert.ok(isBoardId(b), b);
+    assert.equal(boardFor(boardKind(b), boardStage(b)), b, b);
+  }
+  for (const bad of ['solo-', 'solo-office', 'coop-nope', 'hacked', 'SOLO', '', 1, null]) assert.equal(isBoardId(bad), false, String(bad));
+});
+
+test('sim: 지하실에서는 지하실 웨이브의 적이 나오고, 체력이 사무실보다 높다', () => {
+  const spawned = (stage: 'office' | 'basement') => {
+    const w = createWorld(11);
+    w.stage = stage;
+    const p = addPlayer(w, 'a');
+    p.xpNext = 1e9;
+    p.cd.console_log = 1e9;
+    w.itemCd = 1e9;
+    w.magnetCd = 1e9;
+    setInput(w, p.id, 0, 0);
+    w.tick = Math.round(60 / DT); // 1분
+    w.time = w.tick * DT;
+    for (let i = 0; i < 40; i++) step(w, DT);
+    return w.enemies;
+  };
+  const office = spawned('office');
+  const basement = spawned('basement');
+  assert.ok(basement.length > 0);
+  const allowed = new Set([...STAGES.basement.waves[1]!.types, STAGES.basement.waves[1]!.boss?.type, STAGES.basement.swarm]);
+  for (const e of basement) assert.ok(allowed.has(e.type), e.type);
+  const officeTypes = new Set(STAGE[1]!.types);
+  assert.ok(basement.some((e) => !officeTypes.has(e.type)), '사무실 적과 다른 종류');
+  // 같은 종류라면 체력이 hpMul 배
+  const hpOf = (list: typeof office, t: string) => list.find((e) => e.type === t && !ENEMIES[e.type].boss)?.hp;
+  for (const t of STAGES.basement.waves[1]!.types) {
+    const h = hpOf(basement, t);
+    if (h !== undefined) assert.ok(Math.abs(h - ENEMIES[t].hp * STAGES.basement.hpMul) < 1e-6 || h > ENEMIES[t].hp, `${t} ${h}`);
+  }
+});

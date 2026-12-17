@@ -1,5 +1,5 @@
 import { randomFillSync } from 'node:crypto';
-import { createWorld, type Rand, type World } from '@friday-deploy/shared';
+import { DEFAULT_STAGE, createWorld, type Rand, type StageId, type World } from '@friday-deploy/shared';
 
 /**
  * 운영체제 CSPRNG 로 [0,1) 난수를 만드는 함수.
@@ -25,6 +25,8 @@ export function cryptoRand(): Rand {
  * - 보이는 난수(스폰, 재배치, 합류 위치, AI 에이전트 조준)와 비밀 난수(레벨업 선택지, 회복 아이템)는 버퍼도 따로 쓴다.
  * - 판마다, 방마다 새로 만든다 (서로 이어지는 값이 없다).
  */
-export function newWorld(): World {
-  return createWorld({ rng: cryptoRand(), secret: cryptoRand() });
+export function newWorld(stage: StageId = DEFAULT_STAGE): World {
+  const world = createWorld({ rng: cryptoRand(), secret: cryptoRand() });
+  world.stage = stage;
+  return world;
 }

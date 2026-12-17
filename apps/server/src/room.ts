@@ -23,8 +23,11 @@ import {
   setInput,
   step,
   upgradesOf,
+  boardFor,
+  stageAt,
   type BoardId,
   type GameMode,
+  type StageId,
   type RosterPlayer,
   type RunResult,
   type ServerMsg,
@@ -161,8 +164,10 @@ export class Room {
     readonly id: string = randomBytes(4).toString('hex'),
     /** 혼자 하는 판이 끝나 방이 닫힐 때의 결과. 끊겨 있던 사람이 돌아오면 전해 줄 수 있게 밖에서 잠시 보관한다 */
     private readonly onResult?: (key: string, over: OverMsg) => void,
+    /** 이 방의 스테이지. 페어 방은 대기실에서 방장이 바꿀 수 있다 (판 도중에는 바뀌지 않는다) */
+    private stageId: StageId = 'office',
   ) {
-    this.world = newWorld();
+    this.world = newWorld(stageId);
     this.started = mode === 'solo';
     this.timer = setInterval(() => {
       try {
@@ -173,6 +178,10 @@ export class Room {
         this.kick('server_error');
       }
     }, 1000 / TICK_RATE);
+  }
+
+  get stage(): StageId {
+    return this.stageId;
   }
 
   /** 코드로 참가할 수 있는 상태인지 (진행 중인 판에도 자리가 있으면 합류 가능) */
@@ -475,6 +484,21 @@ export class Room {
   }
 
   /**
+   * 대기실에서 스테이지를 바꾼다 (choice: STAGE_IDS 의 번호. 형식은 index.ts 가 이미 확인했다). 방장만 바꿀 수 있다.
+   * 방장이 아니거나 판이 시작된 뒤에 온 것은 조용히 무시한다 (방장이 막 바뀌었거나 시작 직전에 누른 것이 늦게 도착할 수 있다).
+   * 시작 무기 바꾸기와 같이 "활동"으로 세지 않고, 바뀔 때만 다음 틱에 사람 목록을 한 번 보낸다.
+   * 아직 아무도 움직이지 않은 대기실의 월드라 스테이지만 바꿔 끼우면 된다 (적은 판이 시작돼야 나온다)
+   */
+  onStage(conn: Conn, choice: number): void {
+    if (this.started || this.closed || this.conns.get(conn.pid) !== conn || conn.pid !== this.starter) return;
+    const stage = stageAt(choice);
+    if (!stage || stage === this.stageId) return;
+    this.stageId = stage;
+    this.world.stage = stage;
+    this.rosterDue = true;
+  }
+
+  /**
    * 일시정지. 혼자 하는 방에서만 월드를 멈춘다.
    * 페어 방에서는 한 사람이 다른 사람의 게임을 멈출 수 없어야 하므로 항상 거부하고, 그 사실을 알려준다.
    */
@@ -600,7 +624,7 @@ export class Room {
   private report(endedAt: number): { board: BoardId; rank: RunPlacement; crew: Set<Conn> } | null {
     if (!this.onRun) return null;
     const crew = [...this.conns.values()].filter((c) => c.joinedAt <= CREW_GRACE_SECONDS && this.world.players.get(c.pid)?.body === true);
-    const board: BoardId = this.peak >= 2 ? 'coop' : 'solo';
+    const board: BoardId = boardFor(this.peak >= 2 ? 'coop' : 'solo', this.stageId);
     // 처음부터 있던 사람이 아무도 남지 않았으면 기록하지 않는다 (남은 사람은 모두 도중 합류)
     if (crew.length === 0) return { board, rank: null, crew: new Set() };
     const players = crew.map((c) => this.world.players.get(c.pid)!);
@@ -676,7 +700,8 @@ export class Room {
   private resetToLobby(): void {
     const members = [...this.conns.values()];
     const host = this.conns.get(this.hostPid) ?? members[0];
-    this.world = newWorld();
+    // 스테이지는 다음 판에도 그대로 (대기실에서 방장이 다시 바꿀 수 있다)
+    this.world = newWorld(this.stageId);
     this.started = false;
     this.sealed = false;
     this.pauseUsed = 0;
@@ -709,7 +734,7 @@ export class Room {
       return { id: p.id, name: p.name, start: p.start, ...(c?.away ? { away: true } : c?.stalled ? { idle: true } : {}) };
     });
     const host = this.starter;
-    for (const c of this.conns.values()) this.send(c, { t: 'roster', players, host, started: this.started });
+    for (const c of this.conns.values()) this.send(c, { t: 'roster', players, host, started: this.started, stage: this.stageId });
   }
 
   private send(conn: Conn, msg: ServerMsg): void {
@@ -754,7 +779,7 @@ export class RoomManager {
   }
 
   /** 새 방. 솔로는 코드 없이, 페어는 겹치지 않는 코드를 붙여서 만든다. 서버가 가득 찼으면 null. */
-  create(mode: GameMode): Room | null {
+  create(mode: GameMode, stage: StageId = 'office'): Room | null {
     if (this.rooms.size >= MAX_ROOMS) return null;
     let code = '';
     if (mode === 'coop') {
@@ -775,6 +800,7 @@ export class RoomManager {
       this.onRun,
       id,
       (key, over) => this.keepResult(id, key, over),
+      stage,
     );
     this.rooms.add(room);
     this.byId.set(id, room);

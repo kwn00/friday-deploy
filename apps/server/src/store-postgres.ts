@@ -59,8 +59,8 @@ const IDLE_TIMEOUT_MS = 10_000;
  * 새 인덱스를 만들면 서버가 뜰 때 테이블 쓰기를 잠깐 막는다)
  */
 const ORDER = `LEAST(time, ${STAGE_TIME}) DESC, (CASE WHEN time >= ${STAGE_TIME} THEN kills ELSE 0 END) DESC, time DESC, kills DESC, level DESC, ended_at ASC, id COLLATE "C" ASC`;
-/** 같은 사람의 기록을 묶는 열쇠 (leaderboard.ts 의 playerKey 와 같다: 혼자 하기는 이름, 함께 하기는 이름 모음) */
-const PLAYER_KEY = `CASE WHEN board = 'solo' THEN names[1:1] ELSE (SELECT array_agg(n ORDER BY n COLLATE "C") FROM unnest(names) AS n) END`;
+/** 같은 사람의 기록을 묶는 열쇠 (leaderboard.ts 의 playerKey 와 같다: 혼자 하기('solo', 'solo-스테이지')는 이름, 함께 하기는 이름 모음) */
+const PLAYER_KEY = `CASE WHEN board LIKE 'solo%' THEN names[1:1] ELSE (SELECT array_agg(n ORDER BY n COLLATE "C") FROM unnest(names) AS n) END`;
 
 const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS leaderboard_runs (
     id             text    PRIMARY KEY,
