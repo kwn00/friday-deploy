@@ -53,21 +53,32 @@
             <p class="starter__desc" aria-live="polite"></p>
           </fieldset>
         </div>
-        <!-- 스테이지: 이름표 + 타일(아이콘과 이름) 한 줄. 타일(네이티브 radio)은 main.ts 가 목록(STAGE_IDS)으로 만든다.
-             새 방을 만들 때 쓴다 (함께 하기는 대기실에서 방장이 다시 바꿀 수 있다). 설명 줄은 세로가 넉넉한 화면에만 -->
-        <fieldset id="stage-title" class="starter starter--stage">
-          <legend class="starter__legend">스테이지</legend>
-          <span class="starter__label" aria-hidden="true">스테이지</span>
-          <div class="starter__tiles"></div>
-          <p class="starter__desc" aria-live="polite"></p>
-        </fieldset>
+        <!-- 캐릭터와 스테이지: 세로 화면은 위아래로, 낮은 가로 화면은 나란히 (style.css 의 .picks) -->
+        <div class="picks">
+          <!-- 캐릭터 (0.9.0): 이름표 + 타일(아이콘과 짧은 이름) 한 줄. 잠긴 캐릭터는 자물쇠 (업적으로 열린다). 설명 줄은 세로가 넉넉한 화면에만 -->
+          <fieldset id="char-title" class="starter starter--stage">
+            <legend class="starter__legend">캐릭터</legend>
+            <span class="starter__label" aria-hidden="true">캐릭터</span>
+            <div class="starter__tiles"></div>
+            <p class="starter__desc" aria-live="polite"></p>
+          </fieldset>
+          <!-- 스테이지: 이름표 + 타일(아이콘과 이름) 한 줄. 타일(네이티브 radio)은 main.ts 가 목록(STAGE_IDS)으로 만든다.
+               새 방을 만들 때 쓴다 (함께 하기는 대기실에서 방장이 다시 바꿀 수 있다). 설명 줄은 세로가 넉넉한 화면에만 -->
+          <fieldset id="stage-title" class="starter starter--stage">
+            <legend class="starter__legend">스테이지</legend>
+            <span class="starter__label" aria-hidden="true">스테이지</span>
+            <div class="starter__tiles"></div>
+            <p class="starter__desc" aria-live="polite"></p>
+          </fieldset>
+        </div>
         <div class="buttons">
           <button id="btn-solo" class="btn btn--primary" type="button">▶ npm run solo</button>
           <button id="btn-create" class="btn" type="button">👥 pair programming <small>방 만들기</small></button>
-          <!-- 리더보드와 도감은 한 줄에 (타이틀 패널이 더 길어지지 않게) -->
+          <!-- 리더보드와 도감, 업적은 한 줄에 (타이틀 패널이 더 길어지지 않게) -->
           <div class="buttons__pair">
             <button id="btn-board" class="btn btn--sm" type="button">🏆 git log --top <small>리더보드</small></button>
             <button id="btn-codex" class="btn btn--sm" type="button">📖 <small>도감</small></button>
+            <button id="btn-achv" class="btn btn--sm" type="button">🎖️ <small>업적</small></button>
           </div>
         </div>
         <div class="join">
@@ -101,6 +112,12 @@
             <div class="starter__tiles"></div>
           </fieldset>
         </div>
+        <!-- 내 캐릭터: 판이 시작되기 전까지 바꿀 수 있다. 사람 목록에는 각자의 캐릭터 아이콘이 붙는다 -->
+        <fieldset id="char-lobby" class="starter starter--lobby starter--stage">
+          <legend class="starter__legend">내 캐릭터</legend>
+          <span class="starter__label" aria-hidden="true">캐릭터</span>
+          <div class="starter__tiles"></div>
+        </fieldset>
         <!-- 스테이지: 방장만 바꿀 수 있다 (다른 사람에게는 방장이 고른 것이 보인다) -->
         <fieldset id="stage-lobby" class="starter starter--lobby starter--stage">
           <legend class="starter__legend">스테이지 (방장이 골라요)</legend>
@@ -162,6 +179,7 @@
         <dl id="result" class="result"></dl>
         <p id="result-place" class="place hidden"></p>
         <p id="result-hint" class="hint hint--result hidden"></p>
+        <p id="result-achv" class="hint hint--result hidden"></p>
         <div class="buttons">
           <button id="btn-retry" class="btn btn--primary" type="button">↻ git revert &amp;&amp; retry</button>
           <button id="btn-result-board" class="btn hidden" type="button">🏆 순위표 보기 <small>리더보드</small></button>
@@ -212,6 +230,21 @@
         <div id="codex-body" class="board__body codex__body" tabindex="0"></div>
         <div class="notes__foot">
           <button id="btn-codex-ok" class="btn btn--primary" type="button">확인</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 업적 (0.9.0): 이룬 것과 아직인 것, 업적으로 열리는 캐릭터·스테이지. 이 브라우저에만 남는다 (achievements.ts) -->
+    <section id="screen-achv" class="screen screen--board hidden" role="dialog" aria-modal="true" aria-labelledby="achv-title">
+      <div class="panel panel--board panel--codex">
+        <div class="board__head">
+          <h2 id="achv-title" class="panel__title board__title">🎖️ achievements <small>업적 <span id="achv-count"></span></small></h2>
+          <button id="btn-achv-close" class="board__close" type="button" aria-label="업적 닫기">✕</button>
+        </div>
+        <p class="board__note">이 기기의 브라우저에만 남아요. 업적을 이루면 새 캐릭터와 스테이지가 열려요.</p>
+        <ul id="achv-body" class="board__body achv__list" tabindex="0"></ul>
+        <div class="notes__foot">
+          <button id="btn-achv-ok" class="btn btn--primary" type="button">확인</button>
         </div>
       </div>
     </section>

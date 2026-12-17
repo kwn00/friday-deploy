@@ -72,6 +72,7 @@ import {
   type ZoneKind,
 } from './content';
 import { DEFAULT_STARTER, isStarter, type StarterId } from './content';
+import { DEFAULT_CHARACTER, isCharacter, type CharacterId } from './characters';
 import { Grid, auraRadius, duckState, hatchWatch, petPosition, runWeapons, updateShots, updateZones } from './combat';
 import { curseOf, effectiveStats, extraOfferChanceOf, growthOf, healAmountOf, hitDamage, luckOf, lv, maxHpOf, moveSpeedOf, pickupOf, recoveryOf } from './stats';
 import type { Offer, Snapshot } from './protocol';
@@ -179,6 +180,8 @@ export interface Player {
   tally: UpgradeTally;
   /** 이 판을 시작한 무기 (STARTER_WEAPONS 중 하나. 1단계로 받았다). 순위표 기록에 남긴다 */
   start: StarterId;
+  /** 캐릭터 (0.9.0. 판 도중에는 바뀌지 않는다). 능력치 배율은 stats.ts 가 이것으로 정한다. 순위표 기록에 남긴다 */
+  char: CharacterId;
 }
 
 export interface Enemy {
@@ -440,8 +443,15 @@ export const xpForLevel = (level: number): number => xpTotal(level) - xpTotal(le
  * spectator 가 true 면 캐릭터 없이 관전으로만 들어온다 (이번 판이 끝날 때까지 시점만 움직일 수 있다).
  * start: 시작 무기 (1단계로 받는다). 허용 목록 밖의 값이면 기본 무기로 시작한다 (검증은 서버의 Room 이 먼저 한다)
  */
-export function addPlayer(world: World, name: string, spectator = false, start: StarterId = DEFAULT_STARTER): Player {
+export function addPlayer(
+  world: World,
+  name: string,
+  spectator = false,
+  start: StarterId = DEFAULT_STARTER,
+  char: CharacterId = DEFAULT_CHARACTER,
+): Player {
   if (!isStarter(start)) start = DEFAULT_STARTER;
+  if (!isCharacter(char)) char = DEFAULT_CHARACTER;
   const id = world.nextId++;
   // 합류 시 기존 플레이어 근처에 스폰
   const anchor = [...world.players.values()].find((p) => p.alive);
@@ -458,7 +468,7 @@ export function addPlayer(world: World, name: string, spectator = false, start: 
     fx: 1,
     fy: 0,
     face: 1,
-    hp: spectator ? 0 : PLAYER_BASE_HP,
+    hp: spectator ? 0 : maxHpOf({ up: {}, char }),
     level: 1,
     xp: 0,
     xpNext: xpForLevel(1),
@@ -493,6 +503,7 @@ export function addPlayer(world: World, name: string, spectator = false, start: 
     rerolls: OFFER_REROLLS,
     tally: { ...newTally(), start: { [start]: 1 } },
     start,
+    char,
   };
   world.players.set(id, p);
   return p;
@@ -514,6 +525,18 @@ export function setStarter(world: World, id: number, start: StarterId): boolean 
   p.pets = {};
   p.watchPhase = 0;
   p.tally.start = { [start]: 1 };
+  return true;
+}
+
+/**
+ * 판이 시작되기 전(대기실)에 캐릭터를 바꾼다. 바꿨으면 true. 규칙은 setStarter 와 같다
+ * (판이 시작됐거나, 목록 밖의 값, 관전자, 같은 캐릭터면 바꾸지 않는다). 체력은 새 캐릭터의 최대 체력으로 채운다
+ */
+export function setCharacter(world: World, id: number, char: CharacterId): boolean {
+  const p = world.players.get(id);
+  if (!p || !p.body || world.tick !== 0 || !isCharacter(char) || p.char === char) return false;
+  p.char = char;
+  p.hp = maxHpOf(p);
   return true;
 }
 

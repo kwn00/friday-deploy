@@ -4,12 +4,13 @@
  * (새 방은 hello 의 번호, 함께 하기는 방장이 대기실에서 고른 것).
  * 브라우저에는 스테이지 id 로 기억한다 (목록의 순서가 바뀌어도 고른 스테이지가 바뀌지 않게).
  *
- * 잠금: 지금(0.8.0)은 모든 스테이지가 열려 있다. 해금(0.9.0)은 stageLocked 만 채우면
- * 타일이 잠긴 모양으로 바뀌고 고를 수 없게 된다 (잠긴 것을 기억하고 있었다면 첫 스테이지로 돌아간다).
+ * 잠금(0.9.0): 업적으로 열린다 (achievements.ts). 잠긴 스테이지는 타일이 잠긴 모양이고 고를 수 없다
+ * (잠긴 것을 기억하고 있었다면 첫 스테이지로 돌아간다). 진행을 넘기지 않으면 모두 열린 것으로 본다.
  *
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 화면에 넣는 것은 main.ts 가 textContent 로 한다.
  */
 import { DEFAULT_STAGE, STAGES, STAGE_IDS, isStageId, type StageId } from '@friday-deploy/shared';
+import { ACHIEVEMENTS, stageLockedBy, stageUnlockedBy, type Progress } from './achievements';
 
 /** 브라우저 저장소(localStorage)의 키 */
 export const STAGE_STORE = 'stage';
@@ -24,28 +25,30 @@ export interface StageOption {
   blurb: string;
   /** 아직 고를 수 없다 (해금 전) */
   locked: boolean;
+  /** 잠겼으면 여는 방법 ("🕒 반차 생존: 금요일 사무실에서 15분 버티기"), 아니면 빈 문자열 */
+  how: string;
 }
 
-/**
- * 아직 열리지 않은 스테이지인지. 지금은 모두 열려 있다.
- * 해금을 붙일 때 여기서 브라우저에 남은 기록(업적 등)을 보고 정한다. 첫 스테이지는 늘 열려 있어야 한다
- */
-export function stageLocked(id: StageId): boolean {
-  void id;
-  return false;
+/** 아직 열리지 않은 스테이지인지 (브라우저에 남은 업적으로 정한다). 첫 스테이지는 늘 열려 있다 */
+export function stageLocked(id: StageId, progress?: Progress): boolean {
+  if (id === DEFAULT_STAGE || !progress) return false;
+  return stageLockedBy(progress, id);
 }
 
 /** 고를 수 있는 스테이지들 (통신 번호 순서) */
-export function stageOptions(): StageOption[] {
+export function stageOptions(progress?: Progress): StageOption[] {
   return STAGE_IDS.map((id, index) => {
     const def = STAGES[id];
-    return { id, index, icon: def.icon, name: def.name, blurb: def.blurb, locked: stageLocked(id) };
+    const locked = stageLocked(id, progress);
+    const by = stageUnlockedBy(id);
+    const how = locked && by ? `${ACHIEVEMENTS[by].icon} ${ACHIEVEMENTS[by].name}: ${ACHIEVEMENTS[by].desc}` : '';
+    return { id, index, icon: def.icon, name: def.name, blurb: def.blurb, locked, how };
   });
 }
 
 /** 브라우저가 기억한 값 → 스테이지. 없거나 모르는 값이거나 잠긴 스테이지면 첫 스테이지 */
-export function readStage(raw: string | null | undefined): StageId {
-  return isStageId(raw) && !stageLocked(raw) ? raw : DEFAULT_STAGE;
+export function readStage(raw: string | null | undefined, progress?: Progress): StageId {
+  return isStageId(raw) && !stageLocked(raw, progress) ? raw : DEFAULT_STAGE;
 }
 
 /** 통신 번호 (hello.stage, stage 메시지) */

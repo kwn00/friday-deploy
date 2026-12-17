@@ -1,5 +1,6 @@
 export * from './constants';
 export * from './content';
+export * from './characters';
 export * from './protocol';
 export * from './sim';
 export * from './codec';

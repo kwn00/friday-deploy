@@ -1,4 +1,5 @@
 import { NAME_MAX_LEN, ROOM_CODE_ALPHABET, ROOM_CODE_LEN } from './constants';
+import { CHARACTER_IDS, type CharacterId } from './characters';
 import { DEFAULT_STAGE, STAGE_IDS, STARTER_WEAPONS, isStageId, type OwnedUpgrade, type StageId, type UpgradeId, type WeaponId } from './content';
 
 /* ───────────── Client → Server ─────────────
@@ -12,9 +13,10 @@ export type ClientMsg =
    * starter: 시작 무기의 번호 (STARTER_WEAPONS 의 순서). 없으면 0번(기본 무기). 무기 이름이나 단계를 보내는 것이 아니다:
    * 서버가 허용 목록에서 번호로 찾고, 단계는 늘 1이다.
    * stage: 스테이지의 번호 (STAGE_IDS 의 순서). 없으면 0번(첫 스테이지). 새 방을 만들 때만 쓴다:
-   * 있는 방에 들어갈 때는 그 방의 스테이지를 따른다
+   * 있는 방에 들어갈 때는 그 방의 스테이지를 따른다.
+   * char: 캐릭터의 번호 (CHARACTER_IDS 의 순서, 0.9.0). 없으면 0번(신입 개발자). 능력치를 보내는 것이 아니다: 서버가 목록에서 번호로 찾는다
    */
-  | { t: 'hello'; v: number; token: string; name: string; mode: GameMode; room?: string; starter?: number; stage?: number }
+  | { t: 'hello'; v: number; token: string; name: string; mode: GameMode; room?: string; starter?: number; stage?: number; char?: number }
   /**
    * 끊긴 연결을 이어받는다 (hello 대신 보내는 첫 메시지). key 는 서버가 welcome 에 실어 준 값 그대로다.
    * 서버가 그 자리를 아직 지키고 있으면 같은 캐릭터로 돌아간다. 상태를 실어 보내는 것이 아니다: 자리를 가리킬 뿐이다.
@@ -35,6 +37,8 @@ export type ClientMsg =
    * 게임 시작 메시지(start)와 다른 것이다
    */
   | { t: 'starter'; choice: number }
+  /** 대기실에서 내 캐릭터를 바꾼다 (choice: CHARACTER_IDS 의 번호). 판이 시작된 뒤에는 서버가 무시한다 */
+  | { t: 'char'; choice: number }
   /**
    * 페어 방의 방장이 대기실에서 스테이지를 바꾼다 (choice: STAGE_IDS 의 번호). 방장이 아니거나 판이 시작된 뒤에는 서버가 무시한다
    */
@@ -293,6 +297,8 @@ export interface RosterPlayer {
   idle?: boolean;
   /** 이 사람의 시작 무기 (대기실에서 각자 고른다) */
   start?: WeaponId;
+  /** 이 사람의 캐릭터 (대기실에서 각자 고른다. 0.9.0) */
+  char?: CharacterId;
 }
 
 export type ServerMsg =
@@ -426,6 +432,11 @@ export function parseClientMsg(raw: string): ClientMsg | null {
         if (!isInt(o.stage, 0, STAGE_IDS.length - 1)) return null;
         hello.stage = o.stage;
       }
+      if (o.char !== undefined) {
+        // 캐릭터도 목록의 번호만 받는다. 범위 밖이면 위반
+        if (!isInt(o.char, 0, CHARACTER_IDS.length - 1)) return null;
+        hello.char = o.char;
+      }
       return hello;
     }
     case 'resume': {
@@ -455,6 +466,10 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     case 'starter': {
       if (!isInt(o.choice, 0, STARTER_WEAPONS.length - 1)) return null;
       return { t: 'starter', choice: o.choice };
+    }
+    case 'char': {
+      if (!isInt(o.choice, 0, CHARACTER_IDS.length - 1)) return null;
+      return { t: 'char', choice: o.choice };
     }
     case 'stage': {
       if (!isInt(o.choice, 0, STAGE_IDS.length - 1)) return null;

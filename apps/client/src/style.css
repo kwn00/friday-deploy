@@ -1863,11 +1863,68 @@ body {
   color: var(--muted);
 }
 
-/* 타이틀의 리더보드·도감: 한 줄에 둘 (도감은 짧게) */
+/* 타이틀의 리더보드·도감·업적: 한 줄에 (도감과 업적은 짧게) */
 .buttons__pair {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 8px;
+}
+
+/* 업적 (0.9.0): 한 줄에 하나씩 (아이콘, 이름, 설명, 열리는 것). 아직 이루지 않은 것은 흐리게 */
+.achv__list {
+  margin: 0;
+  padding: 2px 12px 8px;
+  list-style: none;
+}
+.achv__item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: 6px;
+  padding: 6px 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+}
+.achv__item + .achv__item {
+  border-top: 1px solid rgba(var(--btn-rgb), 0.6);
+}
+.achv__icon {
+  grid-row: span 3;
+  text-align: center;
+}
+.achv__name {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.achv__text {
+  grid-column: 2;
+  color: var(--muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.achv__reward {
+  grid-column: 2;
+  color: var(--yellow);
+}
+.achv__item--todo .achv__icon {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+.achv__item--todo .achv__name {
+  color: var(--muted);
+}
+
+/* 캐릭터와 스테이지 (타이틀): 세로 화면은 위아래로. 낮은 가로 화면은 나란히 (캐릭터 4칸이 더 넓게) */
+.picks {
+  display: grid;
+  gap: 0;
+}
+@media (orientation: landscape) and (max-height: 720px) {
+  .picks {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    column-gap: 10px;
+    align-items: start;
+  }
 }
 
 /* 화면이 낮으면 타이틀 패널이 화면 구석까지 차지한다. 그때는 버전 표기를 패널 안쪽 구석에 붙인다 (패널 테두리에 걸치지 않게) */

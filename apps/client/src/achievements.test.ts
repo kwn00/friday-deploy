@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { CHARACTER_IDS, DEFAULT_CHARACTER, DEFAULT_STAGE, EVOLUTIONS, STAGE_IDS, WEAPON_IDS, WEAPON_SLOTS, isBaseWeapon, type CharacterId } from '@friday-deploy/shared';
+import {
+  ACHIEVEMENTS,
+  ACHIEVEMENT_IDS,
+  BASEMENT_ONLY,
+  achievementEntries,
+  achievementProgress,
+  achievementText,
+  charLocked,
+  charUnlockedBy,
+  emptyProgress,
+  grandfather,
+  parseProgress,
+  recordRun,
+  serializeProgress,
+  stageLockedBy,
+  stageUnlockedBy,
+  type RunFacts,
+} from './achievements';
+import { emptyCodex } from './codex';
+
+const MIN = 60;
+const run = (f: Partial<RunFacts> = {}): RunFacts => ({
+  stage: DEFAULT_STAGE,
+  coop: false,
+  char: DEFAULT_CHARACTER,
+  time: 0,
+  kills: 0,
+  level: 1,
+  up: {},
+  overtimePay: 0,
+  ended: false,
+  watched: false,
+  ...f,
+});
+
+test('업적: 처음에는 기본 캐릭터·첫 스테이지만 열려 있고, 나머지는 업적 하나로 열린다', () => {
+  const p = emptyProgress();
+  for (const c of CHARACTER_IDS) {
+    if (c === DEFAULT_CHARACTER) {
+      assert.equal(charUnlockedBy(c), undefined);
+      assert.equal(charLocked(p, c), false);
+    } else {
+      assert.ok(charUnlockedBy(c), c);
+      assert.equal(charLocked(p, c), true, c);
+    }
+  }
+  for (const s of STAGE_IDS) {
+    if (s === DEFAULT_STAGE) assert.equal(stageLockedBy(p, s), false);
+    else assert.equal(stageLockedBy(p, s), true, s);
+  }
+  // 하나의 업적은 하나만 연다
+  const opens = ACHIEVEMENT_IDS.filter((id) => (ACHIEVEMENTS[id] as { unlocks?: unknown }).unlocks);
+  assert.equal(opens.length, CHARACTER_IDS.length - 1 + STAGE_IDS.length - 1);
+});
+
+test('업적: 판의 사실로 이루고, 이미 이룬 것은 다시 돌려주지 않는다. 열린 것이 풀린다', () => {
+  const p = emptyProgress();
+  const codex = emptyCodex();
+  assert.deepEqual(recordRun(p, run({ time: 14 * MIN }), codex), []);
+  assert.deepEqual(recordRun(p, run({ time: 15 * MIN }), codex), ['office_15']);
+  assert.equal(stageLockedBy(p, 'basement'), false, '사무실 15분으로 지하실이 열린다');
+  assert.deepEqual(recordRun(p, run({ time: 16 * MIN }), codex), [], '두 번 주지 않는다');
+  assert.deepEqual(recordRun(p, run({ stage: 'basement', time: 30 * MIN, kills: 2000, ended: true }), codex).sort(), ['basement_10', 'basement_30', 'first_run', 'kills_2000', 'kills_500'].sort());
+  assert.equal(charLocked(p, 'startup'), false);
+  assert.equal(charLocked(p, 'senior'), true, '지하실 30분으로는 시니어가 열리지 않는다 (사무실 30분)');
+  assert.deepEqual(recordRun(p, run({ time: 30 * MIN }), codex), ['office_30']);
+  assert.equal(charLocked(p, 'senior'), false);
+  const evo = EVOLUTIONS[0]!.id;
+  assert.deepEqual(recordRun(p, run({ up: { [evo]: 1 } }), codex), ['first_evo']);
+  assert.equal(charLocked(p, 'devops'), false);
+});
+
+test('업적: 관전만 한 판은 세지 않는다. 판을 끝낸 캐릭터를 모으면 올스타', () => {
+  const p = emptyProgress();
+  const codex = emptyCodex();
+  assert.deepEqual(recordRun(p, run({ time: 30 * MIN, kills: 9000, ended: true, watched: true }), codex), []);
+  assert.equal(p.c.size, 0);
+  for (const [i, c] of CHARACTER_IDS.entries()) {
+    const fresh = recordRun(p, run({ char: c, ended: true }), codex);
+    assert.equal(fresh.includes('all_chars'), i === CHARACTER_IDS.length - 1, c);
+  }
+  // 판이 끝나기 전에는 캐릭터를 적지 않는다
+  const q = emptyProgress();
+  recordRun(q, run({ char: 'senior' }), codex);
+  assert.equal(q.c.size, 0);
+});
+
+test('업적: 함께 하기·무기 칸·레벨·야근 수당', () => {
+  const p = emptyProgress();
+  const codex = emptyCodex();
+  assert.deepEqual(recordRun(p, run({ coop: true, time: 10 * MIN }), codex), ['pair_10']);
+  const weapons = WEAPON_IDS.filter((w) => isBaseWeapon(w));
+  assert.deepEqual(recordRun(p, run({ up: Object.fromEntries(weapons.slice(0, WEAPON_SLOTS - 1).map((w) => [w, 1])) }), codex), []);
+  assert.deepEqual(recordRun(p, run({ up: Object.fromEntries(weapons.slice(0, WEAPON_SLOTS).map((w) => [w, 1])) }), codex), ['full_slots']);
+  assert.deepEqual(recordRun(p, run({ level: 30 }), codex), ['level_30']);
+  assert.deepEqual(recordRun(p, run({ overtimePay: 1 }), codex), ['overtime']);
+});
+
+test('업적: 저장 형식은 되읽을 수 있고, 망가졌거나 모르는 값은 버린다', () => {
+  const p = emptyProgress();
+  p.a.add('office_30').add('first_run');
+  p.c.add('senior');
+  p.b = true;
+  const raw = serializeProgress(p);
+  assert.deepEqual(JSON.parse(raw), { v: 1, a: ['first_run', 'office_30'], c: ['senior'], b: 1 });
+  const back = parseProgress(raw);
+  assert.deepEqual([[...back.a], [...back.c], back.b], [['first_run', 'office_30'], ['senior'], true]);
+  for (const bad of [null, '', '{', '[]', '"x"', '{"v":2,"a":["first_run"]}', 'null']) {
+    const q = parseProgress(bad);
+    assert.deepEqual([q.a.size, q.c.size, q.b], [0, 0, false], String(bad));
+  }
+  const odd = parseProgress('{"v":1,"a":["first_run","nope","__proto__",3],"c":["hacker","devops"],"b":true}');
+  assert.deepEqual([[...odd.a], [...odd.c], odd.b], [['first_run'], ['devops'], false], 'b 는 1 만');
+});
+
+test('업적: 0.9.0 전에 지하실을 해 본 브라우저는 지하실이 열려 있다', () => {
+  assert.ok(BASEMENT_ONLY.size > 0);
+  const p = emptyProgress();
+  assert.equal(grandfather(p, emptyCodex(), null), false);
+  assert.equal(stageLockedBy(p, 'basement'), true);
+  // 지하실을 골라 둔 채였다
+  const a = emptyProgress();
+  assert.equal(grandfather(a, emptyCodex(), 'basement'), true);
+  assert.equal(stageLockedBy(a, 'basement'), false);
+  assert.equal(grandfather(a, emptyCodex(), 'basement'), false, '한 번만');
+  // 도감에 지하실에만 나오는 버그가 있다
+  const b = emptyProgress();
+  const codex = emptyCodex();
+  codex.e.add([...BASEMENT_ONLY][0]!);
+  assert.equal(grandfather(b, codex, 'office'), true);
+  assert.equal(stageLockedBy(b, 'basement'), false);
+  // 캐릭터는 그대로 잠겨 있다
+  for (const c of CHARACTER_IDS) if (c !== DEFAULT_CHARACTER) assert.equal(charLocked(b, c), true, c);
+});
+
+test('업적: 알림 문구와 화면 목록', () => {
+  assert.equal(achievementText('first_run'), '🎖️ 업적: 🏁 첫 출근');
+  assert.equal(achievementText('office_30', '🧓 시니어 개발자'), '🎖️ 업적: 🌙 첫 퇴근 · 🧓 시니어 개발자가 열렸어요');
+  assert.equal(achievementText('office_15', '🕯️ 레거시 지하실'), '🎖️ 업적: 🕒 반차 생존 · 🕯️ 레거시 지하실이 열렸어요');
+  const p = emptyProgress();
+  p.a.add('office_30');
+  const name = (u: { char?: CharacterId; stage?: string }): string => u.char ?? u.stage ?? '';
+  const list = achievementEntries(p, name);
+  assert.deepEqual(list.map((x) => x.id), ACHIEVEMENT_IDS);
+  const senior = list.find((x) => x.id === 'office_30')!;
+  assert.deepEqual([senior.done, senior.reward], [true, 'senior 열림']);
+  assert.equal(list.find((x) => x.id === 'first_run')!.reward, '');
+  assert.deepEqual(achievementProgress(p), { done: 1, total: ACHIEVEMENT_IDS.length });
+  assert.equal(stageUnlockedBy('basement'), 'office_15');
+  for (const x of list) assert.ok(x.icon && x.name && x.desc && !/[<>&]/.test(x.name + x.desc), x.id);
+});

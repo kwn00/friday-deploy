@@ -1,5 +1,8 @@
 import {
+  DEFAULT_CHARACTER,
   DEFAULT_STAGE,
+  isCharacter,
+  type CharacterId,
   DT,
   ENEMIES,
   ENEMY_IDS,
@@ -269,6 +272,8 @@ export class Renderer {
   private hits = new Map<number, number>();
   private calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private names = new Map<number, string>();
+  /** 플레이어 id → 캐릭터 (사람 목록에서. 모르면 기본 캐릭터의 그림과 속도) */
+  private chars = new Map<number, CharacterId>();
   private idleCam = 0;
   /** 관전 중일 때 유령이 바라보는 방향 (마지막으로 움직인 좌우) */
   private ghostFace: 'l' | 'r' = 'r';
@@ -358,6 +363,12 @@ export class Renderer {
   /** 연결이 끊겼거나 화면을 떠난 사람(가만히 서 있다)은 이름 옆에 표시한다 */
   setRoster(players: RosterPlayer[]): void {
     this.names = new Map(players.map((p) => [p.id, p.away || p.idle ? `${p.name} 💤` : p.name]));
+    // 서버에서 온 값이라도 모양을 확인하고 쓴다
+    this.chars = new Map(players.map((p) => [p.id, isCharacter(p.char) ? p.char : DEFAULT_CHARACTER]));
+  }
+
+  private charOf(id: number): CharacterId {
+    return this.chars.get(id) ?? DEFAULT_CHARACTER;
   }
 
   reset(): void {
@@ -587,7 +598,7 @@ export class Renderer {
     // (누르자마자 움직인다). 다른 것들은 모두 서버가 보낸 대로 그린다.
     const newest = this.timeline.newest ?? curr;
     const mine = prev.me.alive && curr.me.alive && newest.me.alive;
-    const base = mine ? { x: newest.view[0], y: newest.view[1], ack: newest.ack, ackTicks: newest.ackTicks, ackPhase: newest.ackPhase, speed: moveSpeedOf(newest.me) } : null;
+    const base = mine ? { x: newest.view[0], y: newest.view[1], ack: newest.ack, ackTicks: newest.ackTicks, ackPhase: newest.ackPhase, speed: moveSpeedOf({ ...newest.me, char: this.charOf(newest.me.id) }) } : null;
     const [cx, cy] = this.predictor.place(base, mix(prev.view[0], curr.view[0]), mix(prev.view[1], curr.view[1]), real, newest.paused);
     /** 플레이어의 그릴 위치: 나는 예측한 자리, 다른 사람은 두 스냅샷 사이 */
     const spot = (p: Row, q: Row | undefined): [number, number] => (mine && p[0] === curr.me.id ? [cx, cy] : [mix(q?.[1], p[1]!), mix(q?.[2], p[2]!)]);
@@ -769,7 +780,7 @@ export class Renderer {
       // 동작 줄이기 설정에서는 반투명으로만
       if (p[7]) ctx.globalAlpha = this.calm ? 0.6 : Math.floor(now / 90) % 2 ? 0.35 : 0.9;
       else if (p[12]) ctx.globalAlpha = this.calm ? 0.6 : Math.floor(now / 50) % 2 ? 0.2 : 1;
-      const body = this.spr.dev[face < 0 ? 'l' : 'r'][frame];
+      const body = this.spr.dev[this.charOf(p[0])][face < 0 ? 'l' : 'r'][frame];
       blit(body, x, y);
       ctx.globalAlpha = 1;
       // 2단계 인증: 남은 방패 수만큼 색이 바뀌는 고리 (1 파랑, 2 초록, 3 노랑)
@@ -843,7 +854,7 @@ export class Renderer {
       if (Math.abs(drift) > 0.05) this.ghostFace = drift < 0 ? 'l' : 'r';
       const moving = Math.abs(drift) + Math.abs(curr.view[1] - prev.view[1]) > 0.2;
       ctx.globalAlpha = 0.45;
-      blit(this.spr.dev[this.ghostFace][moving && Math.floor(now / 140) % 2 ? 1 : 0], cx, cy + (this.calm ? 0 : Math.sin(now / 320) * 1.5));
+      blit(this.spr.dev[this.charOf(curr.me.id)][this.ghostFace][moving && Math.floor(now / 140) % 2 ? 1 : 0], cx, cy + (this.calm ? 0 : Math.sin(now / 320) * 1.5));
       ctx.globalAlpha = 1;
     }
 

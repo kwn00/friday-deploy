@@ -101,10 +101,18 @@ export class Net {
    * room: 페어 모드에서 참가할 방 코드. 없으면 새 방을 만든다.
    * starter: 시작 무기의 번호를 돌려주는 함수. hello 를 보내는 순간에 읽는다 (잠든 서버가 깨어나는 동안 바꾼 것도 들어가게).
    * stage: 스테이지의 번호를 돌려주는 함수 (starter 와 같이 보내는 순간에 읽는다). 새 방을 만들 때만 쓰인다
+   * char: 캐릭터의 번호를 돌려주는 함수 (starter 와 같이 보내는 순간에 읽는다)
    */
-  connect(name: string, mode: GameMode, room: string | undefined, starter: () => number, stage: () => number = () => 0): Promise<void> {
+  connect(
+    name: string,
+    mode: GameMode,
+    room: string | undefined,
+    starter: () => number,
+    stage: () => number = () => 0,
+    char: () => number = () => 0,
+  ): Promise<void> {
     return this.open((token) => {
-      const hello: ClientMsg = { t: 'hello', v: PROTOCOL_VERSION, token, name, mode, starter: starter() };
+      const hello: ClientMsg = { t: 'hello', v: PROTOCOL_VERSION, token, name, mode, starter: starter(), char: char() };
       // 남의 방에 들어갈 때는 그 방의 스테이지를 따르므로 보내지 않는다
       if (!room) hello.stage = stage();
       if (room) hello.room = room;
@@ -226,6 +234,11 @@ export class Net {
   /** 대기실에서 시작 무기를 바꾼다 (choice: 목록의 번호). 판이 시작된 뒤에는 서버가 무시한다 */
   sendStarter(choice: number): void {
     this.send({ t: 'starter', choice });
+  }
+
+  /** 대기실에서 캐릭터를 바꾼다 (choice: 목록의 번호). 판이 시작된 뒤에는 서버가 무시한다 */
+  sendChar(choice: number): void {
+    this.send({ t: 'char', choice });
   }
 
   /** 대기실에서 방장이 스테이지를 바꾼다 (choice: 목록의 번호). 방장이 아니거나 판이 시작된 뒤에는 서버가 무시한다 */
