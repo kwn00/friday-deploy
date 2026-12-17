@@ -1,0 +1,158 @@
+import {
+  ENEMIES,
+  ENEMY_IDS,
+  EVOLUTIONS,
+  PASSIVE_IDS,
+  UPGRADES,
+  UPGRADE_IDS,
+  WEAPON_IDS,
+  evolutionOf,
+  type EnemyId,
+  type UpgradeId,
+} from '@friday-deploy/shared';
+
+/**
+ * 도감 (0.6.0): 한 번이라도 가져 본 무기·진화·패시브와 마주친 버그를 모아 보는 곳.
+ * 이 브라우저(localStorage)에만 남는다. 서버로 보내지 않고, 판과 순위표에는 아무 영향이 없다
+ * (그래서 치트로 채워도 자기 화면만 바뀐다: docs/SECURITY.md).
+ * 무엇을 가졌는지는 서버가 보낸 내 스냅샷(me.up)에서, 어떤 버그를 봤는지는 스냅샷의 적 목록에서 읽는다.
+ */
+
+/** localStorage 의 열쇠. 값은 {"v":1,"u":[무기·패시브 id...],"e":[버그 id...]} */
+export const CODEX_KEY = 'codex';
+const FORMAT = 1;
+
+export interface Codex {
+  /** 가져 본 무기·진화·패시브 */
+  u: Set<UpgradeId>;
+  /** 마주친 버그 */
+  e: Set<EnemyId>;
+}
+
+export const emptyCodex = (): Codex => ({ u: new Set(), e: new Set() });
+
+const isUpgrade = (v: unknown): v is UpgradeId => typeof v === 'string' && (UPGRADE_IDS as readonly string[]).includes(v);
+const isEnemy = (v: unknown): v is EnemyId => typeof v === 'string' && (ENEMY_IDS as readonly string[]).includes(v);
+
+/**
+ * 저장된 문자열 → 도감. 망가졌거나 모르는 형식이면 빈 도감. 모르는 id(지운 아이템, 손으로 고친 값)는 버린다.
+ * 다른 탭이나 손으로 고친 값도 들어올 수 있어 모양을 하나씩 확인한다
+ */
+export function parseCodex(raw: string | null): Codex {
+  const codex = emptyCodex();
+  if (!raw) return codex;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return codex;
+  }
+  if (typeof data !== 'object' || data === null) return codex;
+  const { v, u, e } = data as { v?: unknown; u?: unknown; e?: unknown };
+  if (v !== FORMAT) return codex;
+  if (Array.isArray(u)) for (const id of u.slice(0, UPGRADE_IDS.length * 2)) if (isUpgrade(id)) codex.u.add(id);
+  if (Array.isArray(e)) for (const id of e.slice(0, ENEMY_IDS.length * 2)) if (isEnemy(id)) codex.e.add(id);
+  return codex;
+}
+
+/** 도감 → 저장할 문자열 (정의 순서로: 같은 도감이면 늘 같은 문자열) */
+export function serializeCodex(codex: Codex): string {
+  return JSON.stringify({
+    v: FORMAT,
+    u: UPGRADE_IDS.filter((id) => codex.u.has(id)),
+    e: ENEMY_IDS.filter((id) => codex.e.has(id)),
+  });
+}
+
+/** 내 강화 단계(스냅샷의 me.up)에서 가진 것을 적는다. 새로 적은 것이 있으면 true */
+export function recordUpgrades(codex: Codex, up: Partial<Record<UpgradeId, number>>): boolean {
+  let changed = false;
+  for (const id in up) {
+    if (!isUpgrade(id) || codex.u.has(id) || !((up[id] ?? 0) > 0)) continue;
+    codex.u.add(id);
+    changed = true;
+  }
+  return changed;
+}
+
+/** 스냅샷의 적 목록([id, 종류 번호, ...])에서 본 버그를 적는다. 새로 적은 것이 있으면 true */
+export function recordEnemies(codex: Codex, list: readonly (readonly number[])[]): boolean {
+  if (codex.e.size === ENEMY_IDS.length) return false;
+  let changed = false;
+  for (const row of list) {
+    const id = ENEMY_IDS[row[1]!];
+    if (id === undefined || codex.e.has(id)) continue;
+    codex.e.add(id);
+    changed = true;
+  }
+  return changed;
+}
+
+/** 도감 화면의 한 칸 */
+export interface CodexEntry {
+  id: string;
+  found: boolean;
+  /** 찾은 것은 아이콘, 아직이면 ❔ (버그는 아이콘이 없어 🐛) */
+  icon: string;
+  /** 찾은 것은 이름, 아직이면 ??? */
+  name: string;
+  /** 찾은 것은 설명. 아직이면 빈 문자열 (진화는 재료를 알려 준다) */
+  text: string;
+}
+
+export interface CodexSection {
+  title: string;
+  found: number;
+  total: number;
+  entries: CodexEntry[];
+}
+
+const label = (id: UpgradeId): string => `${UPGRADES[id].icon} ${UPGRADES[id].name}`;
+
+/** 진화의 재료: "✂️ Ctrl+X 최대 단계 + 📋 Stack Overflow", 합치기는 "🐤 카나리아 + 🦉 야근 부엉이 (둘 다 최대 단계)" */
+export function recipeText(id: UpgradeId): string {
+  const evo = evolutionOf(id);
+  if (!evo) return '';
+  if (evo.with === null) return `${evo.from.map(label).join(' + ')} (둘 다 최대 단계)`;
+  return `${evo.from.map(label).join(' + ')} 최대 단계 + ${label(evo.with)}`;
+}
+
+function upgradeEntry(codex: Codex, id: UpgradeId): CodexEntry {
+  const found = codex.u.has(id);
+  const evolved = evolutionOf(id) !== undefined;
+  if (found) {
+    const def = UPGRADES[id];
+    return { id, found, icon: def.icon, name: def.name, text: evolved ? `${def.desc} (재료: ${recipeText(id)})` : def.desc };
+  }
+  // 아직 만들지 못한 진화는 재료만 알려 준다 (레벨업 선택지에도 나오는 안내라 비밀이 아니다)
+  return { id, found, icon: '❔', name: '???', text: evolved ? `재료: ${recipeText(id)}` : '' };
+}
+
+function section(title: string, entries: CodexEntry[]): CodexSection {
+  return { title, found: entries.filter((x) => x.found).length, total: entries.length, entries };
+}
+
+/** 도감 화면에 그릴 묶음: 무기, 진화, 패시브, 버그 (정의 순서) */
+export function codexSections(codex: Codex): CodexSection[] {
+  const evolvedIds = EVOLUTIONS.map((e) => e.id);
+  const base = WEAPON_IDS.filter((id) => !evolutionOf(id));
+  return [
+    section('무기', base.map((id) => upgradeEntry(codex, id))),
+    section('진화', evolvedIds.map((id) => upgradeEntry(codex, id))),
+    section('패시브', PASSIVE_IDS.map((id) => upgradeEntry(codex, id))),
+    section(
+      '버그',
+      ENEMY_IDS.map((id): CodexEntry => {
+        const found = codex.e.has(id);
+        const def = ENEMIES[id];
+        return { id, found, icon: found ? (def.boss ? '👾' : '🐛') : '❔', name: found ? def.name : '???', text: found && def.boss ? '보스' : '' };
+      }),
+    ),
+  ];
+}
+
+/** 전체 진행: 찾은 수 / 모두 */
+export function codexProgress(codex: Codex): { found: number; total: number } {
+  const all = codexSections(codex);
+  return { found: all.reduce((s, x) => s + x.found, 0), total: all.reduce((s, x) => s + x.total, 0) };
+}
