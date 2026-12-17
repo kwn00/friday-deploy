@@ -157,7 +157,7 @@ test('rng: 난수 함수를 직접 넘기면 그것만 쓴다 (서버의 CSPRNG 
     step(world, DT);
     offered ||= !!p.offers;
   }
-  assert.ok(visible > before + 20, `스폰이 넘겨준 난수를 쓴다 (${visible - before}회)`);
+  assert.ok(visible > before + 10, `스폰이 넘겨준 난수를 쓴다 (${visible - before}회)`);
   assert.ok(offered, '레벨업 선택지가 나왔다');
   assert.ok(secret >= 1, `선택지는 넘겨준 비밀 난수에서 나온다 (${secret}회)`);
 });

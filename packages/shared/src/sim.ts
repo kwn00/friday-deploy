@@ -26,6 +26,8 @@ import {
   MAX_ENEMIES_ALL,
   MAX_ENEMIES_REGULAR,
   OFFER_COUNT,
+  OPENING_START,
+  OPENING_TIME,
   OFFER_REROLLS,
   OFFER_TIMEOUT,
   PLAYER_BASE_HP,
@@ -1012,10 +1014,12 @@ function spawnEnemies(world: World, alive: Player[], dt: number): void {
     }
   }
   world.spawnCd -= dt;
+  // 시작 직후에는 천천히 (OPENING_TIME)
+  const opening = world.time < OPENING_TIME ? OPENING_START + (1 - OPENING_START) * (world.time / OPENING_TIME) : 1;
   while (world.spawnCd <= 0) {
-    world.spawnCd += wave.interval / world.waveCurse;
+    world.spawnCd += wave.interval / world.waveCurse / opening;
     if (world.enemies.length >= capRegular) continue;
-    const quota = Math.round(wave.min * world.waveCurse * coop);
+    const quota = Math.round(wave.min * world.waveCurse * coop * opening);
     const pickType = (): EnemyId => wave.types[Math.floor(world.rng() * wave.types.length)]!;
     const anchorOf = (): Player => alive[Math.floor(world.rng() * alive.length)]!;
     if (world.enemies.length < quota) {
