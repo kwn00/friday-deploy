@@ -2,8 +2,11 @@
 export const GAME_TITLE = 'FRIDAY DEPLOY';
 export const GAME_TAGLINE = '금요일 저녁 배포에서 살아남기';
 
-/** 14 (0.4.0 에서 한 번): 새 영역·투사체 종류(물결 wave, 감시 새 watch), 시작 무기(hello.starter, 대기실의 starter 메시지, roster 의 start) */
-export const PROTOCOL_VERSION = 14;
+/**
+ * 14 (0.4.0 에서 한 번): 새 영역·투사체 종류(물결 wave, 감시 새 watch), 시작 무기(hello.starter, 대기실의 starter 메시지, roster 의 start)
+ * 15 (0.5.0): 야근 수당 (스냅샷의 me.overtime, refill 의 overtime), 순위표에 오르지 못한 까닭 notBest
+ */
+export const PROTOCOL_VERSION = 15;
 
 export const TICK_RATE = 20; // 서버 시뮬레이션 Hz
 export const DT = 1 / TICK_RATE;
@@ -61,6 +64,13 @@ export const PLAYER_BASE_PICKUP = 44;
  */
 export const OPENING_TIME = 30;
 export const OPENING_START = 0.35;
+
+/**
+ * 야근 수당: 강화를 모두 마친 뒤(올릴 것이 없을 때) 레벨업할 때마다 모든 무기의 피해량이 OVERTIME_MIGHT 씩 오른다 (OVERTIME_MAX 번까지).
+ * 0.4.0 까지는 체력만 채워서, 체력이 가득이면 레벨업해도 아무 일이 없었다. 체력은 지금도 함께 가득 채운다
+ */
+export const OVERTIME_MIGHT = 0.02;
+export const OVERTIME_MAX = 25;
 
 /**
  * 스프린트: 쉬지 않고 걸은 만큼 한 번 벨 때 더해지는 고정 피해의 상한 (단계 × 이 값).

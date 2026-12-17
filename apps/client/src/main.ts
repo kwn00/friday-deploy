@@ -157,6 +157,7 @@ let loadoutKey = '';
 let myUp: Partial<Record<UpgradeId, number>> = {};
 /** 마지막 스냅샷의 내 부활 수 (백업 + 스냅샷. 메뉴의 가진 아이템 목록에 쓴다) */
 let myRevives = 0;
+let myOvertime = 0;
 /** 지금 떠 있는 선택지 카드와 그 강화 (진화 안내를 새 스냅샷에 맞춰 다시 쓴다) */
 let offerCards: { id: UpgradeId; btn: HTMLElement }[] = [];
 /**
@@ -291,7 +292,8 @@ function updateHud(s: Snapshot): void {
   el.spectate.classList.toggle('hidden', me.alive || mode !== 'coop' || phase !== 'playing' || peerNote);
   myUp = me.up;
   myRevives = me.revives;
-  const key = `${JSON.stringify(me.up)}|${me.revives}`;
+  myOvertime = me.overtime;
+  const key = `${JSON.stringify(me.up)}|${me.revives}|${me.overtime}`;
   if (key !== loadoutKey) {
     loadoutKey = key;
     // 선택지가 스냅샷보다 먼저 왔을 수 있다 (새로 고친 뒤 이어하기, 같은 틱에 상자로 진화): 진화 안내를 지금 단계로 다시 쓴다
@@ -572,7 +574,7 @@ function hideMenu(): void {
  * 서버가 보낸 내 강화 단계를 보여 주기만 한다. 모든 문자열은 textContent 로 넣는다
  */
 function renderPauseItems(): void {
-  const lo = loadoutOf(myUp, myRevives);
+  const lo = loadoutOf(myUp, myRevives, myOvertime);
   const parts: HTMLElement[] = lo.groups.map((g) => {
     const group = node('section', `items__group items__group--${g.kind}`);
     group.append(node('h4', 'items__title', g.title));
@@ -586,6 +588,7 @@ function renderPauseItems(): void {
     return group;
   });
   if (lo.revives) parts.push(node('p', 'items__revive', lo.revives));
+  if (lo.overtime) parts.push(node('p', 'items__revive', lo.overtime));
   el.pauseItems.replaceChildren(...parts);
 }
 
@@ -861,6 +864,7 @@ function onMessage(msg: ServerMsg): void {
         resetItemNotices();
         myUp = {};
         myRevives = 0;
+        myOvertime = 0;
       }
       if (msg.resumed === true) {
         // 끊겨 있던 동안의 화면 상태(선택창, 메뉴)는 믿을 수 없다. 서버가 지금 상태를 바로 이어서 알려준다
@@ -926,9 +930,9 @@ function onMessage(msg: ServerMsg): void {
       }
       break;
     case 'refill':
-      // 강화를 모두 마친 뒤의 레벨업: 체력이 가득 찼다 (체력은 다음 스냅샷이 그린다)
+      // 강화를 모두 마친 뒤의 레벨업: 야근 수당을 받았고 체력이 가득 찼다 (체력과 수당 횟수는 다음 스냅샷이 그린다)
       if (phase === 'playing') {
-        toast(refillText(msg.hp), 'item', { minor: true });
+        toast(refillText(msg.hp, msg.overtime), 'item', { minor: true });
         sound.play('heal');
       }
       break;

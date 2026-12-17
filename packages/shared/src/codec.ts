@@ -16,7 +16,7 @@ import type { Snapshot } from './protocol';
  * 형식이 바뀌면 올린다. 9 (0.4.0): 내 강화 단계를 가진 것만 보낸다 (개수, 그다음 UPGRADE_IDS 의 번호와 단계 쌍).
  * 8 까지는 모든 아이템의 단계를 UPGRADE_IDS 순서로 1바이트씩(0.3.5 에 44개) 보내서, 아이템이 늘 때마다 모든 스냅샷이 커졌다
  */
-const VERSION = 9;
+const VERSION = 10;
 /** 상대 좌표 정밀도: 1/16 픽셀. i16 범위는 ±2047 픽셀로 관심 영역 반경(420)보다 충분히 넓다. */
 const Q = 16;
 /**
@@ -160,6 +160,7 @@ export function encodeSnapshot(s: Snapshot): Uint8Array {
   w.varuint(s.me.level);
   w.varuint(s.me.kills);
   w.u8(Math.max(0, Math.min(255, s.me.revives)));
+  w.u8(Math.max(0, Math.min(255, s.me.overtime)));
   // 내 강화 단계: 가진 것만. 보통 몇 개라 3~25바이트다 (칸이 무기 6 + 패시브 6). 받는 쪽에서 UPGRADE_IDS 순서로 풀린다
   let owned = 0;
   for (const id of UPGRADE_IDS) if ((s.me.up[id] ?? 0) > 0) owned++;
@@ -284,6 +285,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
     kills: r.varuint(),
     alive: (flags & 2) !== 0,
     revives: r.u8(),
+    overtime: r.u8(),
     up: {},
   };
   const owned = r.u8();

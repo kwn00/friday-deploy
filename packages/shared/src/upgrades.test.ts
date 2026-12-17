@@ -181,7 +181,7 @@ test('칸 제한: 무기 6칸·패시브 6칸이 차면 새 것은 선택지에 
     pickOffer(w, p.id, round % p.offers.length);
     for (const id of owned) assert.ok((p.up[id] ?? 0) <= UPGRADES[id].max, `${id} 단계 상한`);
   }
-  // 모두 최대가 되면(강화를 모두 마쳤다) 선택지 대신 체력을 가득 채운다 (0.3.5 부터. 예전에는 회복 아이템 하나만큼 30)
+  // 모두 최대가 되면(강화를 모두 마쳤다) 선택지 대신 체력을 가득 채운다 (0.3.5 부터. 예전에는 회복 아이템 하나만큼 30). 0.5.0 부터 야근 수당도
   for (const id of owned) p.up[id] = UPGRADES[id].max;
   p.hp = 10;
   p.xp = p.xpNext = 5;
@@ -193,8 +193,8 @@ test('칸 제한: 무기 6칸·패시브 6칸이 차면 새 것은 선택지에 
   const max = Math.ceil(maxHpOf(p));
   assert.deepEqual(
     w.events.filter((e) => e.type === 'refill'),
-    [{ type: 'refill', pid: p.id, hp: max - 10 }],
-    '찬 사람에게 찬 양을 알린다',
+    [{ type: 'refill', pid: p.id, hp: max - 10, overtime: 1 }],
+    '찬 사람에게 찬 양과 야근 수당 횟수를 알린다',
   );
   assert.ok(!w.events.some((e) => e.type === 'offers'), '선택지는 뜨지 않는다');
 });

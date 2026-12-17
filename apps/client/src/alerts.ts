@@ -1,4 +1,4 @@
-import { FIELD_ITEMS, sanitizeName, type FieldItemKind } from '@friday-deploy/shared';
+import { FIELD_ITEMS, OVERTIME_MAX, OVERTIME_MIGHT, sanitizeName, type FieldItemKind } from '@friday-deploy/shared';
 
 /**
  * 서버가 알려 준 자석·체력 채우기의 알림 문구. 숫자는 서버에서 온 값이라 모양을 확인하고 쓴다:
@@ -20,9 +20,18 @@ export function magnetText(gems: unknown): string {
   return n > 0 ? `${head} 경험치 ${n}개가 끌려와요` : `${head} 지금은 끌려올 경험치가 없어요`;
 }
 
-/** 강화를 모두 마친 뒤 레벨업해서 체력을 가득 채웠을 때. 예: "❤️ 레벨 업! 체력을 가득 채웠어요 (+42)" */
-export function refillText(hp: unknown): string {
+/**
+ * 강화를 모두 마친 뒤 레벨업했을 때.
+ * 야근 수당을 받았으면 예: "💼 야근 수당! 모든 무기 피해량 +2% (지금 +14%)", 체력도 찼으면 뒤에 " · 체력 +42"
+ * 수당을 다 받았으면 예: "❤️ 레벨 업! 체력을 가득 채웠어요 (+42)"
+ */
+export function refillText(hp: unknown, overtime?: unknown): string {
   const n = count(hp, MAX_HP_SHOWN);
+  const times = count(overtime, OVERTIME_MAX);
+  if (times !== null && times > 0) {
+    const total = Math.round(OVERTIME_MIGHT * 100 * times);
+    return `💼 야근 수당! 모든 무기 피해량 +${Math.round(OVERTIME_MIGHT * 100)}% (지금 +${total}%)${n !== null && n > 0 ? ` · 체력 +${n}` : ''}`;
+  }
   return `❤️ 레벨 업! 체력을 가득 채웠어요${n !== null && n > 0 ? ` (+${n})` : ''}`;
 }
 

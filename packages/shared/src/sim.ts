@@ -28,6 +28,7 @@ import {
   OFFER_COUNT,
   OPENING_START,
   OPENING_TIME,
+  OVERTIME_MAX,
   OFFER_REROLLS,
   OFFER_TIMEOUT,
   PLAYER_BASE_HP,
@@ -141,6 +142,8 @@ export interface Player {
   revives: number;
   /** 그중 주운 백업의 수 (백업은 하나까지만 가질 수 있다. 스냅샷으로 받은 부활과 따로 센다) */
   backups: number;
+  /** 야근 수당을 받은 횟수: 강화를 모두 마친 뒤 레벨업할 때마다 하나씩 (OVERTIME_MAX 까지). 모든 무기의 피해량이 오른다 (stats.ts 의 mightOf) */
+  overtime: number;
   /** 피해를 받지 않는 남은 시간(초). 되살아난 직후에만 0 보다 크다 */
   shield: number;
   /** 한 대 맞은 뒤(또는 레벨업 선택·상자·방패 직후) 피해를 받지 않는 남은 시간(초) */
@@ -300,7 +303,7 @@ export type WorldEvent =
   /** 자석을 주웠다: 이번에 끌어당기기 시작한 경험치의 수 (이미 내게 끌려오던 것은 세지 않는다) */
   | { type: 'magnet'; pid: number; gems: number }
   /** 더 올릴 것이 없는 레벨업이라 체력을 가득 채웠다: 찬 양 (올림. 이미 가득이었으면 이벤트가 없다) */
-  | { type: 'refill'; pid: number; hp: number };
+  | { type: 'refill'; pid: number; hp: number; overtime?: number };
 
 /** 예약된 맵 이벤트 (버그 떼, 깨지는 테스트 포위) */
 interface PendingEvent {
@@ -448,6 +451,7 @@ export function addPlayer(world: World, name: string, spectator = false, start: 
     preY: 0,
     revives: 0,
     backups: 0,
+    overtime: 0,
     shield: 0,
     iframe: 0,
     charges: 0,
@@ -796,7 +800,7 @@ function revive(world: World, p: Player): void {
  * - 가진 것은 최대 단계 전까지, 새 것은 칸이 남아 있을 때만 (무기 6칸, 패시브 6칸)
  * - 칸이 다 차지 않았으면 먼저 두 번, 확률 1 + 0.3x - 1/운 (x: 짝수 레벨 2, 홀수 레벨 1) 으로 가진 것 하나씩을 넣는다
  * - 나머지는 rarity 를 무게로 겹치지 않게 뽑는다. 3개, 확률 1 - 1/운 으로 4개
- * - 올릴 것이 하나도 없으면(강화를 모두 마쳤다) 선택지 대신 체력을 가득 채운다 (뱀서는 금화나 닭고기를 준다. 우리 규칙)
+ * - 올릴 것이 하나도 없으면(강화를 모두 마쳤다) 선택지 대신 야근 수당(피해량 +2%)을 주고 체력을 가득 채운다 (뱀서는 금화나 닭고기를 준다. 우리 규칙)
  * 모두 비밀 난수로 정한다: 보이는 스폰을 관찰해도 다음 선택지를 알 수 없게
  */
 function checkLevelUp(world: World, p: Player): void {
@@ -820,15 +824,19 @@ function checkLevelUp(world: World, p: Player): void {
 }
 
 /**
- * 강화를 모두 마친 뒤의 레벨업: 체력을 가득 채운다. 화면에 보이는 체력(올림)이 이미 가득이면 아무것도 하지 않는다 (알림도 없다).
+ * 강화를 모두 마친 뒤의 레벨업: 야근 수당을 하나 더 받고(OVERTIME_MAX 까지) 체력을 가득 채운다.
+ * 수당을 다 받았고 화면에 보이는 체력(올림)도 이미 가득이면 아무것도 하지 않는다 (알림도 없다).
  * 쓰러진 사람에게는 오지 않는다 (경험치는 살아 있는 사람만 줍는다)
  */
 function refill(world: World, p: Player): void {
+  if (!p.alive) return;
   const max = maxHpOf(p);
-  if (!p.alive || Math.ceil(p.hp) >= Math.ceil(max)) return;
-  const before = p.hp;
-  p.hp = max;
-  world.events.push({ type: 'refill', pid: p.id, hp: Math.ceil(max) - Math.ceil(before) });
+  const paid = p.overtime < OVERTIME_MAX;
+  const hp = Math.max(0, Math.ceil(max) - Math.ceil(p.hp));
+  if (!paid && hp === 0) return;
+  if (paid) p.overtime++;
+  p.hp = Math.max(p.hp, max);
+  world.events.push(paid ? { type: 'refill', pid: p.id, hp, overtime: p.overtime } : { type: 'refill', pid: p.id, hp });
 }
 
 /** 선택지에 나올 수 있는 것: 가진 것은 최대 단계 전까지(한 번만 고르는 것은 가진 뒤에는 나오지 않는다), 새 것은 칸이 남아 있을 때만 */
@@ -1411,6 +1419,7 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
       kills: me.kills,
       alive: me.alive,
       revives: me.revives,
+      overtime: me.overtime,
       up: me.up,
     },
     p: [],

@@ -564,7 +564,7 @@ export class Room {
       } else if (ev.type === 'refill') {
         // 강화를 모두 마친 뒤의 레벨업으로 체력이 가득 찬 사람에게만 (화면의 알림용. 체력은 스냅샷이 보낸다)
         const conn = this.conns.get(ev.pid);
-        if (conn) this.send(conn, { t: 'refill', hp: ev.hp });
+        if (conn) this.send(conn, ev.overtime !== undefined ? { t: 'refill', hp: ev.hp, overtime: ev.overtime } : { t: 'refill', hp: ev.hp });
       } else if (ev.type === 'over') {
         this.finish();
         return true;

@@ -15,6 +15,12 @@ test('alerts: 체력 채우기 알림은 찬 양을 덧붙이고, 모양이 이�
   for (const bad of [0, -3, 2.5, Number.NaN, '42', null, undefined]) assert.equal(refillText(bad), '❤️ 레벨 업! 체력을 가득 채웠어요', String(bad));
 });
 
+test('alerts: 야근 수당을 받으면 이번 몫과 지금까지의 합을 알리고, 이상한 횟수는 체력 알림으로 돌아간다 (0.5.0)', () => {
+  assert.equal(refillText(42, 7), '💼 야근 수당! 모든 무기 피해량 +2% (지금 +14%) · 체력 +42');
+  assert.equal(refillText(0, 1), '💼 야근 수당! 모든 무기 피해량 +2% (지금 +2%)');
+  for (const bad of [0, 26, 2.5, '3', null]) assert.equal(refillText(42, bad), '❤️ 레벨 업! 체력을 가득 채웠어요 (+42)', String(bad));
+});
+
 test('alerts: 동료가 자석을 주우면 이름을 정제해서 알리고, 이름을 모르면 동료라고 한다', () => {
   assert.equal(magnetPeerText('kim'), '🧲 kim 님이 자석을 주웠어요! 경험치가 모두 그쪽으로 끌려가요');
   assert.equal(magnetPeerText('<b>x</b>'), '🧲 bxb 님이 자석을 주웠어요! 경험치가 모두 그쪽으로 끌려가요', '모양을 다시 거른다');
