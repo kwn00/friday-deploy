@@ -28,7 +28,7 @@ import {
   OFFER_COUNT,
   OPENING_START,
   OPENING_TIME,
-  OVERTIME_MAX,
+  OVERTIME_PAY_MAX,
   OFFER_REROLLS,
   OFFER_TIMEOUT,
   PLAYER_BASE_HP,
@@ -142,8 +142,8 @@ export interface Player {
   revives: number;
   /** 그중 주운 백업의 수 (백업은 하나까지만 가질 수 있다. 스냅샷으로 받은 부활과 따로 센다) */
   backups: number;
-  /** 야근 수당을 받은 횟수: 강화를 모두 마친 뒤 레벨업할 때마다 하나씩 (OVERTIME_MAX 까지). 모든 무기의 피해량이 오른다 (stats.ts 의 mightOf) */
-  overtime: number;
+  /** 야근 수당을 받은 횟수: 강화를 모두 마친 뒤 레벨업할 때마다 하나씩 (OVERTIME_PAY_MAX 까지). 모든 무기의 피해량이 오른다 (stats.ts 의 mightOf) */
+  overtimePay: number;
   /** 피해를 받지 않는 남은 시간(초). 되살아난 직후에만 0 보다 크다 */
   shield: number;
   /** 한 대 맞은 뒤(또는 레벨업 선택·상자·방패 직후) 피해를 받지 않는 남은 시간(초) */
@@ -303,7 +303,7 @@ export type WorldEvent =
   /** 자석을 주웠다: 이번에 끌어당기기 시작한 경험치의 수 (이미 내게 끌려오던 것은 세지 않는다) */
   | { type: 'magnet'; pid: number; gems: number }
   /** 더 올릴 것이 없는 레벨업이라 체력을 가득 채웠다: 찬 양 (올림. 이미 가득이었으면 이벤트가 없다) */
-  | { type: 'refill'; pid: number; hp: number; overtime?: number };
+  | { type: 'refill'; pid: number; hp: number; overtimePay?: number };
 
 /** 예약된 맵 이벤트 (버그 떼, 깨지는 테스트 포위) */
 interface PendingEvent {
@@ -451,7 +451,7 @@ export function addPlayer(world: World, name: string, spectator = false, start: 
     preY: 0,
     revives: 0,
     backups: 0,
-    overtime: 0,
+    overtimePay: 0,
     shield: 0,
     iframe: 0,
     charges: 0,
@@ -824,19 +824,19 @@ function checkLevelUp(world: World, p: Player): void {
 }
 
 /**
- * 강화를 모두 마친 뒤의 레벨업: 야근 수당을 하나 더 받고(OVERTIME_MAX 까지) 체력을 가득 채운다.
+ * 강화를 모두 마친 뒤의 레벨업: 야근 수당을 하나 더 받고(OVERTIME_PAY_MAX 까지) 체력을 가득 채운다.
  * 수당을 다 받았고 화면에 보이는 체력(올림)도 이미 가득이면 아무것도 하지 않는다 (알림도 없다).
  * 쓰러진 사람에게는 오지 않는다 (경험치는 살아 있는 사람만 줍는다)
  */
 function refill(world: World, p: Player): void {
   if (!p.alive) return;
   const max = maxHpOf(p);
-  const paid = p.overtime < OVERTIME_MAX;
+  const paid = p.overtimePay < OVERTIME_PAY_MAX;
   const hp = Math.max(0, Math.ceil(max) - Math.ceil(p.hp));
   if (!paid && hp === 0) return;
-  if (paid) p.overtime++;
+  if (paid) p.overtimePay++;
   p.hp = Math.max(p.hp, max);
-  world.events.push(paid ? { type: 'refill', pid: p.id, hp, overtime: p.overtime } : { type: 'refill', pid: p.id, hp });
+  world.events.push(paid ? { type: 'refill', pid: p.id, hp, overtimePay: p.overtimePay } : { type: 'refill', pid: p.id, hp });
 }
 
 /** 선택지에 나올 수 있는 것: 가진 것은 최대 단계 전까지(한 번만 고르는 것은 가진 뒤에는 나오지 않는다), 새 것은 칸이 남아 있을 때만 */
@@ -1419,7 +1419,7 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
       kills: me.kills,
       alive: me.alive,
       revives: me.revives,
-      overtime: me.overtime,
+      overtimePay: me.overtimePay,
       up: me.up,
     },
     p: [],

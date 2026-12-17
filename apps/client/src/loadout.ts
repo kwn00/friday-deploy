@@ -9,8 +9,8 @@
  */
 import {
   FIELD_ITEMS,
-  OVERTIME_MAX,
-  OVERTIME_MIGHT,
+  OVERTIME_PAY_MAX,
+  OVERTIME_PAY_MIGHT,
   PASSIVE_IDS,
   PASSIVE_SLOTS,
   PICK_ONCE,
@@ -35,7 +35,7 @@ import {
   maxHpOf,
   mightOf,
   moveSpeedOf,
-  overtimeOf,
+  overtimePayOf,
   pickupOf,
   recoveryOf,
   speedMultOf,
@@ -103,7 +103,7 @@ export interface Loadout {
   /** 되살아날 수 있는 횟수 줄 (게임 화면의 💾 칩과 같은 뜻). 없으면 null */
   revives: string | null;
   /** 야근 수당 줄 (강화를 모두 마친 뒤의 레벨업). 받은 적이 없으면 null */
-  overtime: string | null;
+  overtimePay: string | null;
 }
 
 /* ───────────── 숫자 쓰기 ───────────── */
@@ -249,9 +249,9 @@ function duckEffects(up: Levels): Effect[] {
  * 기본값이 0 이라 쓰지 않는 것도 뺀다. 범위·속도는 px 이 뜻이 없으니 그 무기 1단계·패시브 없음 대비로, 늘지 않았으면 뺀다.
  * 순서는 레벨업 선택지 문구(upgradeText)와 같다.
  */
-function weaponEffects(id: WeaponId, up: Levels, overtime: number): Effect[] {
+function weaponEffects(id: WeaponId, up: Levels, overtimePay: number): Effect[] {
   const def = UPGRADES[id] as WeaponDef;
-  const me: HasUpgrades = { up, overtime };
+  const me: HasUpgrades = { up, overtimePay };
   const s = effectiveStats(me, id);
   const first = weaponStats(id, 1);
   const ignores: readonly StatKind[] = def.ignores ?? [];
@@ -289,7 +289,7 @@ function weaponEffects(id: WeaponId, up: Levels, overtime: number): Effect[] {
 
 const label = (id: UpgradeId): string => `${UPGRADES[id].icon} ${UPGRADES[id].name}`;
 
-function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>, revives: number, overtime: number): LoadoutItem {
+function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>, revives: number, overtimePay: number): LoadoutItem {
   const def = UPGRADES[id];
   const evo = evolutionOf(id);
   const evolved = evo !== undefined;
@@ -316,7 +316,7 @@ function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>,
     evolved,
     ready: ready.has(id),
     desc: def.desc,
-    now: def.kind === 'weapon' ? weaponEffects(id as WeaponId, up, overtime) : passiveEffects(id as PassiveId, level, revives),
+    now: def.kind === 'weapon' ? weaponEffects(id as WeaponId, up, overtimePay) : passiveEffects(id as PassiveId, level, revives),
     next: evolved || maxed || once ? null : { tag: `다음 Lv.${level + 1}`, text: upgradeText(id, level + 1) },
     evo: lines,
   };
@@ -324,15 +324,15 @@ function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>,
 
 /**
  * 메뉴에 보여 줄 가진 아이템. 순서는 게임 화면의 칩과 같다 (무기 먼저, 각각 UPGRADE_IDS 순).
- * up: 서버가 스냅샷에 실어 보낸 내 강화 단계 / revives: 되살아날 수 있는 횟수 (백업 + 스냅샷) / overtime: 야근 수당을 받은 횟수
+ * up: 서버가 스냅샷에 실어 보낸 내 강화 단계 / revives: 되살아날 수 있는 횟수 (백업 + 스냅샷) / overtimePay: 야근 수당을 받은 횟수
  */
-export function loadoutOf(up: Levels, revives: number, overtime = 0): Loadout {
+export function loadoutOf(up: Levels, revives: number, overtimePay = 0): Loadout {
   const ready = readyMaterials(up);
   const n = Number.isInteger(revives) && revives > 0 ? revives : 0;
-  const ot = overtimeOf({ up, overtime: Number.isInteger(overtime) ? overtime : 0 });
-  const me: HasUpgrades = { up, overtime: ot };
+  const pay = overtimePayOf({ up, overtimePay: Number.isInteger(overtimePay) ? overtimePay : 0 });
+  const me: HasUpgrades = { up, overtimePay: pay };
   const items = (ids: readonly UpgradeId[]): LoadoutItem[] =>
-    ids.filter((id) => lv(me, id) > 0).map((id) => itemOf(id, lv(me, id), up, ready, n, ot));
+    ids.filter((id) => lv(me, id) > 0).map((id) => itemOf(id, lv(me, id), up, ready, n, pay));
   const weapons = items(WEAPON_IDS);
   const passives = items(PASSIVE_IDS);
   return {
@@ -341,9 +341,9 @@ export function loadoutOf(up: Levels, revives: number, overtime = 0): Loadout {
       { kind: 'passive', title: `패시브 ${passives.length}/${PASSIVE_SLOTS}`, items: passives, empty: '아직 가진 패시브가 없어요. 레벨업할 때 고를 수 있어요.' },
     ],
     revives: n > 0 ? `${FIELD_ITEMS.revive.icon} 되살아날 수 있는 횟수 ${n}번 (백업·스냅샷)` : null,
-    overtime:
-      ot > 0
-        ? `💼 야근 수당 ${ot}번: 모든 무기 피해량 +${Math.round(OVERTIME_MIGHT * 100 * ot)}% (강화를 모두 마친 뒤 레벨업할 때마다, ${OVERTIME_MAX}번까지)`
+    overtimePay:
+      pay > 0
+        ? `💼 야근 수당 ${pay}번: 모든 무기 피해량 +${Math.round(OVERTIME_PAY_MIGHT * 100 * pay)}% (강화를 모두 마친 뒤 레벨업할 때마다, ${OVERTIME_PAY_MAX}번까지)`
         : null,
   };
 }

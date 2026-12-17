@@ -193,7 +193,7 @@ test('칸 제한: 무기 6칸·패시브 6칸이 차면 새 것은 선택지에 
   const max = Math.ceil(maxHpOf(p));
   assert.deepEqual(
     w.events.filter((e) => e.type === 'refill'),
-    [{ type: 'refill', pid: p.id, hp: max - 10, overtime: 1 }],
+    [{ type: 'refill', pid: p.id, hp: max - 10, overtimePay: 1 }],
     '찬 사람에게 찬 양과 야근 수당 횟수를 알린다',
   );
   assert.ok(!w.events.some((e) => e.type === 'offers'), '선택지는 뜨지 않는다');

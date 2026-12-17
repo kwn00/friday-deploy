@@ -160,7 +160,7 @@ export function encodeSnapshot(s: Snapshot): Uint8Array {
   w.varuint(s.me.level);
   w.varuint(s.me.kills);
   w.u8(Math.max(0, Math.min(255, s.me.revives)));
-  w.u8(Math.max(0, Math.min(255, s.me.overtime)));
+  w.u8(Math.max(0, Math.min(255, s.me.overtimePay)));
   // 내 강화 단계: 가진 것만. 보통 몇 개라 3~25바이트다 (칸이 무기 6 + 패시브 6). 받는 쪽에서 UPGRADE_IDS 순서로 풀린다
   let owned = 0;
   for (const id of UPGRADE_IDS) if ((s.me.up[id] ?? 0) > 0) owned++;
@@ -285,7 +285,7 @@ export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
     kills: r.varuint(),
     alive: (flags & 2) !== 0,
     revives: r.u8(),
-    overtime: r.u8(),
+    overtimePay: r.u8(),
     up: {},
   };
   const owned = r.u8();

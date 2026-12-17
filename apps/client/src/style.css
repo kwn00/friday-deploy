@@ -186,6 +186,12 @@ body {
   gap: 2px;
   font-size: 14px;
   text-shadow: 2px 2px 0 var(--line);
+  /* 버그가 몰려 와도 시간·처치 수가 묻히지 않게 반투명 바탕을 깐다 (0.5.0. 전에는 글자만 있어서 뒤로 지나가는 적과 섞여 보였다).
+     화면 가장자리 아이템 표시는 이 상자(HUD)를 피해 놓인다 (edge.ts) */
+  padding: 2px 6px;
+  background: rgba(var(--glass-rgb), 0.7);
+  border: var(--px) solid var(--line);
+  font-variant-numeric: tabular-nums;
 }
 .hud__stats span:first-child {
   color: var(--yellow);
