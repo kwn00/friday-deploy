@@ -21,6 +21,9 @@ import {
   decodeSnapshot,
   encodeSnapshot,
   maxHpOf,
+  mightOf,
+  OVERTIME_PAY_MAX,
+  OVERTIME_PAY_MIGHT,
   pickOffer,
   sfc32,
   step,
@@ -320,11 +323,12 @@ function maxOut(p: Player): void {
   for (const u of [...weapons, ...passives]) p.up[u] = UPGRADES[u].max;
 }
 
-test('강화를 모두 마친 뒤의 레벨업: 선택지 대신 체력이 가득 찬다. 이미 가득이면 알리지 않고, 여러 번 올라도 한 번만 알린다', () => {
+test('강화를 모두 마친 뒤의 레벨업: 선택지 대신 야근 수당(피해량 +2%)을 받고 체력이 가득 찬다. 수당을 다 받으면 예전처럼 체력만 (0.5.0)', () => {
   const { w, ps } = quiet(57);
   const p = ps[0]!;
   maxOut(p);
   const max = Math.ceil(maxHpOf(p));
+  const might0 = mightOf(p);
   // LGTM 으로 한 레벨
   p.hp = 12.4;
   p.xpNext = 50;
@@ -336,23 +340,42 @@ test('강화를 모두 마친 뒤의 레벨업: 선택지 대신 체력이 가�
   assert.equal(p.level, level + 1);
   assert.equal(p.offers, null, '선택지는 뜨지 않는다');
   assert.equal(p.hp, maxHpOf(p), '체력이 가득 찬다');
-  assert.deepEqual(w.events.filter((e) => e.type === 'refill'), [{ type: 'refill', pid: p.id, hp: max - 13 }], '화면에 보이는 체력(올림) 기준으로 찬 양');
-  // 이미 가득이면 알리지 않는다
+  assert.equal(p.overtimePay, 1);
+  assert.ok(Math.abs(mightOf(p) - might0 - OVERTIME_PAY_MIGHT) < 1e-9, '피해량 +2%');
+  assert.deepEqual(w.events.filter((e) => e.type === 'refill'), [{ type: 'refill', pid: p.id, hp: max - 13, overtimePay: 1 }], '화면에 보이는 체력(올림) 기준으로 찬 양');
+  // 체력이 이미 가득이어도 수당은 받는다
   w.events.length = 0;
   w.items.push({ id: w.nextId++, kind: 'levelup', x: p.x + 5, y: p.y, ttl: 60 });
   quietStep(w);
   assert.equal(p.level, level + 2);
-  assert.ok(!w.events.some((e) => e.type === 'refill'));
-  // 한 번에 여러 레벨이 올라도(자석으로 많이 먹었다) 처음 한 번만 채우고 알린다
+  assert.deepEqual(w.events.filter((e) => e.type === 'refill'), [{ type: 'refill', pid: p.id, hp: 0, overtimePay: 2 }]);
+  // 한 번에 여러 레벨이 올라도(자석으로 많이 먹었다) 레벨마다 수당을 받는다 (체력은 처음 한 번에 찬다)
   p.hp = 1;
   p.xp = 0;
   p.xpNext = 5;
   w.events.length = 0;
   w.gems.push({ id: w.nextId++, x: p.x + 2, y: p.y, v: 1e6 });
   quietStep(w);
-  assert.ok(p.level > level + 4, `여러 레벨 (${p.level})`);
+  const gained = p.level - (level + 2);
+  assert.ok(gained > 2, `여러 레벨 (${gained})`);
   assert.equal(p.hp, maxHpOf(p));
-  assert.equal(w.events.filter((e) => e.type === 'refill').length, 1);
+  assert.equal(p.overtimePay, Math.min(OVERTIME_PAY_MAX, 2 + gained));
+  const refills = w.events.filter((e) => e.type === 'refill');
+  assert.equal(refills.filter((e) => e.type === 'refill' && e.hp > 0).length, 1, '체력은 한 번');
+  // 수당을 다 받으면: 체력이 가득이면 알리지 않고, 아니면 예전처럼 체력만 채운다
+  p.overtimePay = OVERTIME_PAY_MAX;
+  w.events.length = 0;
+  w.items.push({ id: w.nextId++, kind: 'levelup', x: p.x + 5, y: p.y, ttl: 60 });
+  quietStep(w);
+  assert.equal(p.overtimePay, OVERTIME_PAY_MAX);
+  assert.ok(!w.events.some((e) => e.type === 'refill'));
+  p.hp = 13;
+  w.items.push({ id: w.nextId++, kind: 'levelup', x: p.x + 5, y: p.y, ttl: 60 });
+  quietStep(w);
+  assert.deepEqual(w.events.filter((e) => e.type === 'refill'), [{ type: 'refill', pid: p.id, hp: max - 13 }]);
+  assert.ok(Math.abs(mightOf(p) - might0 - OVERTIME_PAY_MIGHT * OVERTIME_PAY_MAX) < 1e-9, `최대 +${OVERTIME_PAY_MIGHT * OVERTIME_PAY_MAX * 100}%`);
+  // 받은 횟수는 스냅샷으로 간다 (메뉴의 무기 수치가 수당까지 합친다)
+  assert.equal(decodeSnapshot(encodeSnapshot(buildSnapshot(w, p.id)!)).me.overtimePay, OVERTIME_PAY_MAX);
 });
 
 test('강화가 남아 있으면 레벨업해도 체력은 그대로다 (선택지가 뜬다)', () => {

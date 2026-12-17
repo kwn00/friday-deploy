@@ -564,7 +564,7 @@ export class Room {
       } else if (ev.type === 'refill') {
         // 강화를 모두 마친 뒤의 레벨업으로 체력이 가득 찬 사람에게만 (화면의 알림용. 체력은 스냅샷이 보낸다)
         const conn = this.conns.get(ev.pid);
-        if (conn) this.send(conn, { t: 'refill', hp: ev.hp });
+        if (conn) this.send(conn, ev.overtimePay !== undefined ? { t: 'refill', hp: ev.hp, overtimePay: ev.overtimePay } : { t: 'refill', hp: ev.hp });
       } else if (ev.type === 'over') {
         this.finish();
         return true;
@@ -658,7 +658,7 @@ export class Room {
         else if (!p.body) over.unranked = 'watched';
         else if (this.world.time < LEADERBOARD_MIN_SECONDS) over.unranked = 'short';
         else if (!named) over.unranked = 'late';
-        else over.unranked = ranked.rank === 'pending' ? 'pending' : 'outside';
+        else over.unranked = ranked.rank === 'pending' || ranked.rank === 'notBest' ? ranked.rank : 'outside';
       }
       // 지금 통신이 막혀 있는 사람도 있을 수 있다(서버는 아직 모른다). 돌아오면 다시 전해 줄 수 있게 남겨 둔다
       conn.lastOver = over;

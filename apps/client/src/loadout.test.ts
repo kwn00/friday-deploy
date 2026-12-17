@@ -70,7 +70,7 @@ test('가진 아이템: 패시브의 지금 효과는 그 패시브 단계까지
   assert.deepEqual(nowText({ test_coverage: 2 }, 'test_coverage'), ['한 대 맞을 때 피해 -2', '피해량 +6%']);
   assert.deepEqual(nowText({ work_life: 3 }, 'work_life'), ['1초에 체력 +1.5', '회복 아이템 30 → 48', '피해량 +7%']);
   assert.deepEqual(nowText({ side_project: 1 }, 'side_project'), ['얻는 경험치 +15%', '피해량 +5%']);
-  assert.deepEqual(nowText({ deploy_prayer: 3 }, 'deploy_prayer'), ['운 +30%', '선택지 4개 나올 확률 23%', '받은 새로고침 +3번', '피해량 +7%']);
+  assert.deepEqual(nowText({ deploy_prayer: 3 }, 'deploy_prayer'), ['운 +45%', '선택지 4개 나올 확률 31%', '받은 새로고침 +3번', '피해량 +7%']);
   assert.deepEqual(nowText({ git_fork: 2 }, 'git_fork'), ['개수 +2']);
   assert.deepEqual(nowText({ stack_overflow: 5 }, 'stack_overflow'), ['피해량 +50%']);
   assert.deepEqual(nowText({ snapshot: 1 }, 'snapshot', 2), ['남은 부활(백업 포함) 2번'], '스냅샷에는 피해량 보너스가 없다');
@@ -175,14 +175,14 @@ test('가진 아이템: 무기의 지금 수치는 패시브까지 적용한 eff
   assert.equal(value({ brick_book: 1 }, 'brick_book', '관통'), '2');
   assert.equal(value({ console_log: 1 }, 'console_log', '관통'), undefined);
   // 이름을 바꿔 부르는 확률 (git clean: 운이 곱해진다). 늘 걸리는 확률(rm -rf node_modules)은 없다
-  assert.equal(value({ git_clean: 1, deploy_prayer: 5 }, 'git_clean', '아이템과 경험치를 남길 확률'), '38%', '0.25 × 운 1.5 = 37.5%');
+  assert.equal(value({ git_clean: 1, deploy_prayer: 5 }, 'git_clean', '아이템과 경험치를 남길 확률'), '70%', '0.4 × 운 1.75 = 70%');
   assert.equal(value({ rm_rf: 1, deploy_prayer: 5 }, 'rm_rf', '확률'), undefined);
   // 치명타: 확률에 운이 곱해진다
   assert.equal(value({ sprint: 1 }, 'sprint', '치명타'), '5% ×2');
-  assert.equal(value({ sprint: 1, deploy_prayer: 3 }, 'sprint', '치명타'), '6.5% ×2');
-  // git reset --hard: 짝인 배포 기도가 늘 있다 (1단계면 25% × 1.1 = 27.5%, 5단계면 37.5%)
-  assert.equal(value({ git_reset: 1, deploy_prayer: 1 }, 'git_reset', '치명타'), '28% ×2');
-  assert.equal(value({ git_reset: 1, deploy_prayer: 5 }, 'git_reset', '치명타'), '38% ×2');
+  assert.equal(value({ sprint: 1, deploy_prayer: 3 }, 'sprint', '치명타'), '7.2% ×2');
+  // git reset --hard: 짝인 배포 기도가 늘 있다 (1단계면 25% × 1.15 = 28.75%, 5단계면 43.75%)
+  assert.equal(value({ git_reset: 1, deploy_prayer: 1 }, 'git_reset', '치명타'), '29% ×2');
+  assert.equal(value({ git_reset: 1, deploy_prayer: 5 }, 'git_reset', '치명타'), '44% ×2');
   assert.equal(value({ git_reset: 1 }, 'git_reset', '관통'), '무한');
   assert.equal(value({ agi: 1 }, 'agi', '관통'), '4');
   assert.equal(value({ grep_r: 1 }, 'grep_r', '관통'), '3');

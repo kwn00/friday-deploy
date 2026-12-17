@@ -421,8 +421,9 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     { dmg: 15, cd: 4.5, amount: 2, area: 14, speed: 0, dur: 0.25, pierce: 0 },
     [{ amount: 1 }, { area: 1.0, dmg: 10 }, { amount: 1 }, { area: 1.0, dmg: 20 }, { amount: 1 }, { area: 1.0, dmg: 20 }, { amount: 1 }],
     { rarity: 80, kb: 1, ignores: ['speed', 'dur'] }),
-  git_clean: W('git clean -fd', '🧹', '가끔 화면의 버그를 보스까지 통째로 지운다. 경험치는 자주 같이 지워지지만 보물상자는 남는다.',
-    { dmg: 0, cd: 90, amount: 1, area: 0, speed: 0, dur: 1.0, pierce: 0, chance: 0.25 },
+  // 0.5.0: 남길 확률 0.25 → 0.4 (경험치까지 지워 버리는 게 싫어서 거의 고르지 않았다. 0.4.0 통계로 고른 비율 14%)
+  git_clean: W('git clean -fd', '🧹', '가끔 화면의 버그를 보스까지 통째로 지운다. 경험치는 가끔 같이 지워지지만 보물상자는 남는다.',
+    { dmg: 0, cd: 90, amount: 1, area: 0, speed: 0, dur: 1.0, pierce: 0, chance: 0.4 },
     [{ cd: -10 }, { chance: 0.15 }, { cd: -10 }, { chance: 0.2 }, { cd: -5 }, { chance: 0.2 }, { cd: -5 }],
     { rarity: 60, kb: 0, ignores: ['might', 'amount', 'area', 'speed', 'dur'], labels: { chance: '아이템과 경험치를 남길 확률' } }),
   canary: W('카나리아', '🐤', '내 주위를 시계 방향으로 돌며 4초 동안 폭탄을 퍼붓는다. 배포 전에 먼저 날려 보낸다.', ...BIRD,
@@ -441,10 +442,12 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     { dmg: 10, cd: 2.0, amount: 1, area: 22, speed: 0, dur: 0.5, pierce: 0 },
     [{ area: 1.0 }, { dur: 0.5, cd: 0.75 }, { area: 0.25, dmg: 5 }, { dur: 0.5, cd: 0.75 }, { area: 0.25, dmg: 5 }, { dur: 0.5, cd: 0.75 }, { area: 0.25, dmg: 5 }],
     { rarity: 50, kb: 1, rehit: 0.5, ignores: ['amount', 'speed'] }),
+  // 0.5.0: 피해 10 → 15, 발자국이 남는 시간 1.0 → 1.5, 같은 버그를 다시 다치게 하는 간격 2.0 → 1.0
+  // (0.4.0 통계로 39번 나와 한 번도 고르지 않았다)
   commit_history: W('커밋 히스토리', '👣', '걸으면 발자국이 남고, 밟은 버그가 다친다. 멈추면 발자국을 앞으로 날린다.',
-    { dmg: 10, cd: 6.0, amount: 1, area: 10, speed: 0, dur: 1.0, pierce: 0 },
+    { dmg: 15, cd: 6.0, amount: 1, area: 10, speed: 0, dur: 1.5, pierce: 0 },
     [{ amount: 1 }, { dmg: 5 }, { dur: 0.25 }, { dmg: 5 }, { dur: 0.25 }, { dmg: 5 }, { dur: 0.25 }],
-    { rarity: 50, kb: 1, rehit: 2.0 }),
+    { rarity: 50, kb: 1, rehit: 1.0 }),
   code_freeze: W('코드 프리즈', '🧊', '시곗바늘처럼 돌아가며 광선을 쏜다. 맞은 버그는 조금 다치고 잠깐 얼어붙는다.',
     { dmg: 5, cd: 1.5, amount: 1, area: 110, speed: 0, dur: 2.0, pierce: 999 },
     [{ dur: 1 }, { cd: -0.5 }, { dur: 1 }, { dur: 1 }, { cd: -0.5 }, { dur: 1 }],
@@ -457,8 +460,9 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     { dmg: 5, cd: 2.0, amount: 4, area: 56, speed: 0, dur: 0.4, pierce: 0 },
     [{ dmg: 2 }, { amount: 1, area: 0.2 / 1.4 }, { dmg: 2 }, { amount: 1, area: 0.2 / 1.4 }, { dmg: 2 }, { amount: 1, area: 0.2 / 1.4 }, { dmg: 2 }],
     { rarity: 50, kb: 0.1, crit: { chance: 0.05, mult: 2 }, ignores: ['dur'] }),
+  // 0.5.0: 피해 10 → 15, 쿨다운 1.4 → 1.2 (0.4.0 통계로 고른 비율 5.5%. 사거리는 그대로)
   logic_bomb: W('멀티스레드', '🧵', '무작위 버그 하나에게 스레드 여러 개를 한꺼번에 보낸다.',
-    { dmg: 10, cd: 1.4, amount: 3, area: 22, speed: 350, dur: 0.6, pierce: 0 },
+    { dmg: 15, cd: 1.2, amount: 3, area: 22, speed: 350, dur: 0.6, pierce: 0 },
     [{ dmg: 10 }, { pierce: 1 }, { amount: 1, area: 0.1 / 0.9 }, { pierce: 1 }, { dmg: 10 }],
     { rarity: 60, kb: 1 }),
 
@@ -520,7 +524,7 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
   cdn: P('CDN', '🚀', '날아가거나 도는 것이 빨라지고, 더 멀리서 겨눈다.', '속도 +10%', 100),
   keep_alive: P('keep-alive', '⏳', '남는 공격이 더 오래 남는다.', '지속 시간 +10%', 100),
   git_fork: P('git fork', '🍴', '쏘거나 던지거나 부르는 것이 하나씩 늘어난다.', '개수 +1', 50, 2),
-  deploy_prayer: P('배포 기도', '🙏', '운이 좋아지고, 레벨업 새로고침이 늘어난다.', withMight('운 +10%, 새로고침 +1'), 100),
+  deploy_prayer: P('배포 기도', '🙏', '운이 좋아지고, 레벨업 새로고침이 늘어난다.', withMight('운 +15%, 새로고침 +1'), 100),
   side_project: P('사이드 프로젝트', '📚', '같은 일을 해도 더 많이 배운다.', withMight('얻는 경험치 +15%'), 70),
   prod_hotfix: P('운영 서버 직접 수정', '☠️', '버그가 더 많이, 더 세게, 더 빨리 몰려온다. 한 번만 고른다.', '버그 체력·속도·수·빈도 +10%', 40),
   snapshot: P('스냅샷', '📸', '쓰러져도 그 자리에서 되살아난다. 다 쓰면 칸이 비어 다시 얻을 수 있다.', '부활 +1', 40, 2),

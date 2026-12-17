@@ -186,6 +186,12 @@ body {
   gap: 2px;
   font-size: 14px;
   text-shadow: 2px 2px 0 var(--line);
+  /* 버그가 몰려 와도 시간·처치 수가 묻히지 않게 반투명 바탕을 깐다 (0.5.0. 전에는 글자만 있어서 뒤로 지나가는 적과 섞여 보였다).
+     화면 가장자리 아이템 표시는 이 상자(HUD)를 피해 놓인다 (edge.ts) */
+  padding: 2px 6px;
+  background: rgba(var(--glass-rgb), 0.7);
+  border: var(--px) solid var(--line);
+  font-variant-numeric: tabular-nums;
 }
 .hud__stats span:first-child {
   color: var(--yellow);
@@ -208,6 +214,25 @@ body {
   color: var(--yellow);
   background: rgba(var(--shade-rgb), 0.8);
   border: var(--px) solid var(--line);
+}
+
+/* 첫 판 안내: 캐릭터 위쪽 가운데에 한 줄씩. 아래쪽 알림·조이스틱과 겹치지 않게 위에 둔다 */
+.hud__guide {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 26%;
+  width: fit-content;
+  max-width: min(calc(100% - 24px), 420px);
+  margin: 0 auto;
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  word-break: keep-all;
+  color: var(--text);
+  background: rgba(var(--shade-rgb), 0.85);
+  border: var(--px) solid var(--yellow);
 }
 
 /* 아이템 알림: 같은 자리에 잠깐 떴다 사라진다. 긴 문구는 줄을 바꾼다 */

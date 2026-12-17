@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import net from 'node:net';
 import { describe, it } from 'node:test';
 import pg from 'pg';
-import { Leaderboard, compareRuns, type RunRecord } from './leaderboard';
+import { STAGE_TIME } from '@friday-deploy/shared';
+import { Leaderboard, bestPerPlayer, compareRuns, type RunRecord } from './leaderboard';
 import { createPostgresStore } from './store-postgres';
 
 /**
@@ -24,7 +25,9 @@ const newSeason = () => 1_000 + Math.floor(Math.random() * 2_000_000_000);
 
 let counter = 0;
 function run(season: number, over: Partial<RunRecord> = {}): RunRecord {
-  return { id: `t${Date.now()}-${counter++}-${Math.random().toString(36).slice(2, 8)}`, board: 'solo', season, names: ['가나다'], time: 100, kills: 5, level: 3, pausedSeconds: 0, endedAt: 1_700_000_000_000, ...over };
+  // 이름은 기록마다 다르게: 불러오기는 같은 이름의 가장 좋은 기록 하나만 돌려준다 (같은 이름을 쓰는 테스트는 따로 적는다)
+  const n = counter++;
+  return { id: `t${Date.now()}-${n}-${Math.random().toString(36).slice(2, 8)}`, board: 'solo', season, names: [`가나다${n}`], time: 100, kills: 5, level: 3, pausedSeconds: 0, endedAt: 1_700_000_000_000, ...over };
 }
 
 function randomRuns(season: number, n: number): RunRecord[] {
@@ -127,6 +130,46 @@ describe('PostgreSQL 저장소', { skip: skipAll }, () => {
       for (const r of runs) await store.save(r);
       const got = await store.load('solo', season, 1000);
       assert.deepEqual(got, [...runs].sort(compareRuns));
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('클리어(30분) 앞뒤가 섞여도, 같은 사람의 기록이 많아도 compareRuns + bestPerPlayer 와 같다 (0.5.0)', async () => {
+    const store = await createPostgresStore(URL!);
+    try {
+      const season = newSeason();
+      const names = ['가', '나', '다', 'a', 'B', '😀'];
+      const pick = () => names[Math.floor(Math.random() * names.length)]!;
+      const runs: RunRecord[] = [];
+      for (let i = 0; i < 300; i++) {
+        const coop = i % 3 === 0;
+        runs.push(
+          run(season, {
+            board: coop ? 'coop' : 'solo',
+            names: coop ? [pick(), pick()] : [pick()],
+            time: STAGE_TIME - 3 + Math.floor(Math.random() * 8),
+            kills: Math.floor(Math.random() * 4),
+            level: 1 + Math.floor(Math.random() * 2),
+            endedAt: 1_700_000_000_000 + Math.floor(Math.random() * 3),
+          }),
+        );
+      }
+      for (const r of runs) await store.save(r);
+      for (const board of ['solo', 'coop'] as const) {
+        const mine = runs.filter((r) => r.board === board).sort(compareRuns);
+        assert.deepEqual(await store.load(board, season, 1000), bestPerPlayer(mine));
+        assert.deepEqual(await store.load(board, season, 3), bestPerPlayer(mine).slice(0, 3));
+      }
+      // 기록은 하나도 지우지 않는다
+      const admin = new pg.Client({ connectionString: URL! });
+      await admin.connect();
+      try {
+        const { rows } = await admin.query<{ n: string }>('SELECT count(*) AS n FROM leaderboard_runs WHERE season = $1', [season]);
+        assert.equal(Number(rows[0]!.n), runs.length);
+      } finally {
+        await admin.end();
+      }
     } finally {
       await store.close();
     }

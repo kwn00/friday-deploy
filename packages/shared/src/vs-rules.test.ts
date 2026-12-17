@@ -10,6 +10,8 @@ import {
   MAX_ENEMIES_ALL,
   MAX_ENEMIES_REGULAR,
   MAX_GEMS,
+  OPENING_START,
+  OPENING_TIME,
   STAGE,
   STAGE_TIME,
   UPGRADES,
@@ -57,6 +59,11 @@ function quiet(seed: number): { w: World; p: Player } {
   w.itemCd = 1e9;
   w.magnetCd = 1e9;
   return { w, p };
+}
+/** 시작 직후의 느린 스폰(OPENING_TIME)이 끝난 0분으로 */
+function pastOpening(w: World): void {
+  w.tick = Math.round(OPENING_TIME / DT);
+  w.time = w.tick * DT;
 }
 /** 웨이브가 적을 내지 않게 한 채로 한 틱 */
 function still(w: World): void {
@@ -160,6 +167,7 @@ test('웨이브 (뱀서): 최소보다 적으면 한꺼번에 채우고, 많으�
   const { w, p } = quiet(6);
   p.hp = 1e9;
   setInput(w, p.id, 0, 0);
+  pastOpening(w);
   step(w, DT);
   assert.equal(w.enemies.length, STAGE[0]!.min, `0분: 바로 최소(${STAGE[0]!.min})까지`);
   // 간격(1초)마다 최소보다 많으면 종류(버그 1종)마다 1마리
@@ -179,8 +187,26 @@ test('함께 하면 최소 수가 늘지만, 적 수의 상한은 같다 (무료
   a.xpNext = b.xpNext = 1e9;
   w.itemCd = 1e9;
   w.magnetCd = 1e9;
+  pastOpening(w);
   step(w, DT);
   assert.equal(w.enemies.length, Math.round(STAGE[0]!.min * 1.4), '두 명: 최소 × 1.4');
+});
+
+test('시작 직후에는 적이 천천히 늘어난다: 처음에는 최소의 35% 만 나오고, 30초에 걸쳐 원래대로 (0.5.0)', () => {
+  const { w, p } = quiet(9);
+  p.hp = 1e9;
+  setInput(w, p.id, 0, 0);
+  step(w, DT);
+  assert.equal(w.enemies.length, Math.round(STAGE[0]!.min * OPENING_START), '첫 틱: 12 × 0.35 = 4 마리');
+  // 6초 뒤(예전에 둘러싸이던 때)에도 0.4.0 의 최소(12)보다 적다
+  for (let i = 1; i < 6 / DT; i++) step(w, DT);
+  assert.ok(w.enemies.length < STAGE[0]!.min, `6초: ${w.enemies.length} 마리`);
+  // 30초가 지나면 원래 규칙대로 최소까지 채운다
+  w.enemies = [];
+  pastOpening(w);
+  w.spawnCd = 0;
+  step(w, DT);
+  assert.equal(w.enemies.length, STAGE[0]!.min);
 });
 
 test('30분이 되면 화면의 적이 모두 경험치 없이 사라지고, 1분마다 월요일 아침(사신)이 온다', () => {
@@ -489,6 +515,7 @@ test('커밋 히스토리: 멈추면 커밋이 날아가고, 화면에서도 지
 test('저주 (뱀서 Curse): 체력은 바로, 속도·수·빈도는 다음 분부터', () => {
   const { w, p } = quiet(17);
   p.hp = 1e9;
+  pastOpening(w);
   step(w, DT);
   const n0 = w.enemies.length;
   p.up.prod_hotfix = 5;

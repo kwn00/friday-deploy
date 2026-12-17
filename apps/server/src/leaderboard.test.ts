@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LEADERBOARD_MIN_SECONDS, LEADERBOARD_SIZE } from '@friday-deploy/shared';
+import { LEADERBOARD_MIN_SECONDS, LEADERBOARD_SIZE, STAGE_TIME } from '@friday-deploy/shared';
 import { Leaderboard, MemoryStore, compareRuns, emptyStats, type LeaderboardStore, type RunRecord, type RunReport } from './leaderboard';
 
 /** 아이템 통계를 쓰지 않는 가짜 저장소에 붙이는 빈 구현 */
@@ -8,7 +8,8 @@ const noStats = { seasons: async () => [], loadStats: async () => ({}), addStats
 
 let seq = 0;
 const run = (over: Partial<RunReport> = {}): RunReport => ({
-  id: `r${++seq}`, board: 'solo', names: ['dev'], time: 120, kills: 10, level: 3, pausedSeconds: 0, endedAt: 1_700_000_000_000 + seq, ...over,
+  // 이름은 판마다 다르게: 순위표는 같은 이름의 가장 좋은 기록 하나만 보여준다 (같은 이름을 쓰는 테스트는 따로 적는다)
+  id: `r${++seq}`, board: 'solo', names: [`dev${seq}`], time: 120, kills: 10, level: 3, pausedSeconds: 0, endedAt: 1_700_000_000_000 + seq, ...over,
 });
 const tick = (): Promise<void> => new Promise((r) => setImmediate(r));
 
@@ -22,6 +23,54 @@ test('순위: 오래 버틴 순, 같으면 많이 잡은 순, 그다음 레벨, 
   assert.deepEqual(lb.top('solo').map((e) => e.names[0]), ['a', 'd', 'e', 'c', 'b']);
   assert.deepEqual(lb.top('solo').map((e) => e.rank), [1, 2, 3, 4, 5]);
   assert.deepEqual(lb.top('coop'), [], '순위표는 종류별로 따로');
+});
+
+test('순위 (0.5.0): 30분을 버틴(클리어한) 판이 위, 클리어한 판끼리는 많이 잡은 순', () => {
+  const lb = new Leaderboard(new MemoryStore());
+  lb.record(run({ names: ['long'], time: STAGE_TIME + 14, kills: 3000 }));
+  lb.record(run({ names: ['many'], time: STAGE_TIME + 2, kills: 5000 }));
+  lb.record(run({ names: ['just'], time: STAGE_TIME, kills: 100 }));
+  lb.record(run({ names: ['almost'], time: STAGE_TIME - 1, kills: 9000 }));
+  lb.record(run({ names: ['short'], time: 600, kills: 9999 }));
+  lb.record(run({ names: ['short2'], time: 600, kills: 10 }));
+  assert.deepEqual(lb.top('solo').map((e) => e.names[0]), ['many', 'long', 'just', 'almost', 'short', 'short2']);
+  // 클리어한 판끼리 처치 수가 같으면 오래 버틴 순
+  assert.equal(lb.record(run({ names: ['tie'], time: STAGE_TIME + 20, kills: 5000 })), 1);
+});
+
+test('순위표에는 같은 이름의 가장 좋은 기록 하나만 (나머지도 기록은 남는다)', async () => {
+  const store = new MemoryStore();
+  const lb = new Leaderboard(store);
+  await lb.init();
+  assert.equal(lb.record(run({ names: ['kim'], time: 300 })), 1);
+  assert.equal(lb.record(run({ names: ['lee'], time: 200 })), 2);
+  assert.equal(lb.record(run({ names: ['kim'], time: 250 })), 'notBest', '더 좋은 내 기록이 이미 있다');
+  assert.equal(lb.record(run({ names: ['lee'], time: 400 })), 1, '내 기록을 넘으면 그 자리로');
+  assert.deepEqual(lb.top('solo').map((e) => [e.rank, e.names[0], e.time]), [[1, 'lee', 400], [2, 'kim', 300]]);
+  // 순위가 내 아래 기록 때문에 밀리지 않는다: 위에 있는 다른 사람 수로 센다
+  assert.equal(lb.record(run({ names: ['park'], time: 280 })), 3);
+  // 함께 하기는 같은 사람들(순서 상관없이)이 한 줄
+  assert.equal(lb.record(run({ board: 'coop', names: ['a', 'b'], killsBy: [5, 1], time: 300 })), 1);
+  assert.equal(lb.record(run({ board: 'coop', names: ['b', 'a'], killsBy: [9, 1], time: 200 })), 'notBest');
+  assert.equal(lb.record(run({ board: 'coop', names: ['a', 'c'], time: 100 })), 2, '한 사람만 같으면 다른 팀');
+  assert.equal(lb.top('coop').length, 2);
+  // 저장소에는 모든 기록이 남는다 (지우지 않는다). 다시 불러와도 같은 순위표
+  await tick();
+  assert.equal(lb.unsaved, 0);
+  const again = new Leaderboard(store);
+  await again.init();
+  assert.deepEqual(again.top('solo'), lb.top('solo'));
+  assert.deepEqual(again.top('coop'), lb.top('coop'));
+  assert.equal((await store.load('solo', lb.season, 100)).length, 3, '불러올 때도 사람마다 하나');
+});
+
+test('같은 이름이 아무리 많이 쌓여도 순위표는 다른 사람들로 채워진다', () => {
+  const lb = new Leaderboard(new MemoryStore());
+  for (let i = 0; i < 30; i++) lb.record(run({ names: [`p${i}`], time: 100 + i }));
+  for (let i = 0; i < 30; i++) lb.record(run({ names: ['grinder'], time: 1000 + i }));
+  const top = lb.top('solo');
+  assert.equal(top.length, 31);
+  assert.deepEqual(top.slice(0, 2).map((e) => [e.rank, e.names[0], e.time]), [[1, 'grinder', 1029], [2, 'p29', 129]]);
 });
 
 test('기록하지 않는 것: 너무 짧은 판, 같은 판의 중복, 이름 없는 기록, 알 수 없는 순위표', () => {
@@ -120,7 +169,7 @@ test('불러오기 전에 받은 기록은 불러온 기록과 합쳐지고, 순
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(console, 'error', () => {});
   let down = true;
-  const old: RunRecord[] = [500, 450, 420].map((time, i) => ({ id: `old${i}`, board: 'solo', season: 1, names: ['old'], time, kills: 1, level: 1, pausedSeconds: 0, endedAt: 1000 + i }));
+  const old: RunRecord[] = [500, 450, 420].map((time, i) => ({ id: `old${i}`, board: 'solo', season: 1, names: [`old${i}`], time, kills: 1, level: 1, pausedSeconds: 0, endedAt: 1000 + i }));
   const store: LeaderboardStore = {
     ...noStats,
     persistent: true,
@@ -136,7 +185,7 @@ test('불러오기 전에 받은 기록은 불러온 기록과 합쳐지고, 순
   await tick();
   await tick();
   assert.equal(lb.ready, true);
-  assert.deepEqual(lb.top('solo').map((e) => [e.rank, e.names[0], e.time]), [[1, 'old', 500], [2, 'old', 450], [3, 'new', 430], [4, 'old', 420]]);
+  assert.deepEqual(lb.top('solo').map((e) => [e.rank, e.names[0], e.time]), [[1, 'old0', 500], [2, 'old1', 450], [3, 'new', 430], [4, 'old2', 420]]);
 });
 
 test('메모리 저장소는 불러올 것이 없으므로 init 을 기다리지 않아도 순위를 알려준다', () => {
@@ -234,8 +283,8 @@ test('함께 한 판: 이름은 기여도(개인 처치 수)가 큰 사람부터
   // 값은 서버 쪽에서도 다듬는다: 음수·소수·숫자가 아닌 값
   lb.record(run({ board: 'coop', names: ['a', 'b'], killsBy: [-5, Number.NaN] as number[], time: 190 }));
   assert.deepEqual(lb.top('coop')[1]!.killsBy, [0, 0]);
-  lb.record(run({ board: 'coop', names: ['a', 'b'], killsBy: [2.9, 7.2], time: 180 }));
-  assert.deepEqual([lb.top('coop')[2]!.names, lb.top('coop')[2]!.killsBy], [['b', 'a'], [7, 2]]);
+  lb.record(run({ board: 'coop', names: ['c', 'd'], killsBy: [2.9, 7.2], time: 180 }));
+  assert.deepEqual([lb.top('coop')[2]!.names, lb.top('coop')[2]!.killsBy], [['d', 'c'], [7, 2]]);
 
   // 개수가 이름과 맞지 않거나 없으면 기여도 없이 넘겨받은 순서 그대로 (예전 방식의 기록)
   lb.record(run({ board: 'coop', names: ['x', 'y'], killsBy: [9], time: 170 }));

@@ -2,8 +2,11 @@
 export const GAME_TITLE = 'FRIDAY DEPLOY';
 export const GAME_TAGLINE = '금요일 저녁 배포에서 살아남기';
 
-/** 14 (0.4.0 에서 한 번): 새 영역·투사체 종류(물결 wave, 감시 새 watch), 시작 무기(hello.starter, 대기실의 starter 메시지, roster 의 start) */
-export const PROTOCOL_VERSION = 14;
+/**
+ * 14 (0.4.0 에서 한 번): 새 영역·투사체 종류(물결 wave, 감시 새 watch), 시작 무기(hello.starter, 대기실의 starter 메시지, roster 의 start)
+ * 15 (0.5.0): 야근 수당 (스냅샷의 me.overtimePay, refill 의 overtimePay), 순위표에 오르지 못한 까닭 notBest
+ */
+export const PROTOCOL_VERSION = 15;
 
 export const TICK_RATE = 20; // 서버 시뮬레이션 Hz
 export const DT = 1 / TICK_RATE;
@@ -52,7 +55,22 @@ export const ENEMY_VIEW_RADIUS = 304;
 export const PLAYER_RADIUS = 6;
 export const PLAYER_BASE_SPEED = 70;
 export const PLAYER_BASE_HP = 100;
-export const PLAYER_BASE_PICKUP = 36;
+/** 경험치를 줍는 기본 반경. 0.5.0 에서 36 → 44 (멀리 떨어진 경험치를 일일이 밟지 않아도 되게) */
+export const PLAYER_BASE_PICKUP = 44;
+
+/**
+ * 판을 막 시작한 뒤 OPENING_TIME 초 동안은 적의 최소 수와 나오는 빈도를 OPENING_START 배에서 1배까지 천천히 올린다.
+ * 0.4.0 에서는 시작하자마자 버그 12마리가 한꺼번에 나와 6초쯤 둘러쌌다 (처음 하는 사람이 움직이는 법을 익힐 틈이 없었다)
+ */
+export const OPENING_TIME = 30;
+export const OPENING_START = 0.35;
+
+/**
+ * 야근 수당: 강화를 모두 마친 뒤(올릴 것이 없을 때) 레벨업할 때마다 모든 무기의 피해량이 OVERTIME_PAY_MIGHT 씩 오른다 (OVERTIME_PAY_MAX 번까지).
+ * 0.4.0 까지는 체력만 채워서, 체력이 가득이면 레벨업해도 아무 일이 없었다. 체력은 지금도 함께 가득 채운다
+ */
+export const OVERTIME_PAY_MIGHT = 0.02;
+export const OVERTIME_PAY_MAX = 25;
 
 /**
  * 스프린트: 쉬지 않고 걸은 만큼 한 번 벨 때 더해지는 고정 피해의 상한 (단계 × 이 값).

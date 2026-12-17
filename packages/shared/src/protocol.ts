@@ -170,9 +170,10 @@ export interface UpgradeStatsResponse {
 /**
  * 끝난 판에 순위가 없는 이유.
  * watched: 캐릭터 없이 관전만 한 사람 / short: 너무 짧은 판 / late: 도중에 합류한 사람 / outside: 순위표 밖 /
- * pending: 저장된 기록을 아직 불러오지 못해 순위를 말할 수 없다 (기록 자체는 남는다)
+ * pending: 저장된 기록을 아직 불러오지 못해 순위를 말할 수 없다 (기록 자체는 남는다) /
+ * notBest: 같은 이름(함께 한 판은 같은 사람들)의 더 좋은 기록이 이미 순위표에 있다 (이번 기록도 남는다. 0.5.0 부터)
  */
-export type UnrankedReason = 'watched' | 'short' | 'late' | 'outside' | 'pending';
+export type UnrankedReason = 'watched' | 'short' | 'late' | 'outside' | 'pending' | 'notBest';
 
 export interface Snapshot {
   t: 'snap';
@@ -207,6 +208,8 @@ export interface Snapshot {
     alive: boolean;
     /** 가지고 있는 부활(백업) 수 */
     revives: number;
+    /** 야근 수당을 받은 횟수 (강화를 모두 마친 뒤의 레벨업. 모든 무기의 피해량이 오른다) */
+    overtimePay: number;
     up: Partial<Record<UpgradeId, number>>;
   };
   /**
@@ -282,8 +285,11 @@ export type ServerMsg =
    * 화면의 알림용이다: 끌어당기는 것은 서버가 한다
    */
   | { t: 'magnet'; by: number; gems: number }
-  /** 강화를 모두 마친 뒤 레벨업해서 체력을 가득 채웠다: 찬 양 (화면의 알림용. 체력은 스냅샷이 보낸다) */
-  | { t: 'refill'; hp: number }
+  /**
+   * 강화를 모두 마친 뒤 레벨업했다: 체력을 가득 채운 양(hp)과, 이번에 야근 수당을 받았으면 지금까지 받은 횟수(overtimePay).
+   * 화면의 알림용이다 (체력과 수당 횟수는 스냅샷이 보낸다)
+   */
+  | { t: 'refill'; hp: number; overtimePay?: number }
   /** place: 이번 판이 순위표에 올랐을 때의 순위 (오르지 못했으면 없음) */
   | { t: 'over'; result: RunResult; sig: string; place?: { board: BoardId; rank: number }; unranked?: UnrankedReason }
   | { t: 'pong'; ts: number }

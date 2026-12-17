@@ -1,4 +1,4 @@
-import { LEADERBOARD_SIZE, UPGRADES, evolutionOf, type BoardId, type LeaderboardItem, type LeaderboardResponse, type WeaponId } from '@friday-deploy/shared';
+import { LEADERBOARD_SIZE, STAGE_TIME, UPGRADES, evolutionOf, type BoardId, type LeaderboardItem, type LeaderboardResponse, type WeaponId } from '@friday-deploy/shared';
 import { LeaderboardError, fetchLeaderboard } from './net';
 import { findMine, type MyPlace } from './mine';
 import { sharesOf } from './shares';
@@ -246,6 +246,9 @@ export class Leaderboard {
     }
     this.body.replaceChildren(list);
     const legend = [
+      // 줄 세우는 법 (0.5.0 부터). 서버의 compareRuns·playerKey 와 같은 말
+      `${STAGE_TIME / 60}분을 버틴 판은 처치 수로, 나머지는 버틴 시간으로 줄을 세워요`,
+      data.board === 'solo' ? '이름마다 가장 좋은 기록 하나만 보여요' : '같은 사람들끼리 한 판은 가장 좋은 기록 하나만 보여요',
       hasStarts ? '이름 앞 아이콘은 시작 무기예요' : '',
       hasShares ? '이름 옆 % 는 처치 기여도예요 (기여도가 큰 사람부터)' : '',
       hasItems ? '아이콘은 끝날 때 가진 무기·패시브, 숫자는 단계예요' : '',

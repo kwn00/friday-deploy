@@ -41,6 +41,7 @@ import { Input } from './input';
 import { sendInvite, takeInvite } from './invite';
 import { Leaderboard } from './leaderboard';
 import { loadoutOf, type LoadoutItem } from './loadout';
+import { GUIDE_DONE_KEY, Guide } from './guide';
 import { ReleaseNotes } from './notes';
 import { Minimap } from './minimap';
 import { CLOSE_TIMEOUT, ConnectError, Net } from './net';
@@ -91,6 +92,7 @@ const el = {
   levelupScreen: $('screen-levelup'),
   spectate: $('spectate-text'),
   toast: $('toast-text'),
+  guide: $('guide-text'),
   version: $('btn-version'),
   offers: $('offers'),
   offerTimer: $('offer-timer'),
@@ -157,6 +159,7 @@ let loadoutKey = '';
 let myUp: Partial<Record<UpgradeId, number>> = {};
 /** 마지막 스냅샷의 내 부활 수 (백업 + 스냅샷. 메뉴의 가진 아이템 목록에 쓴다) */
 let myRevives = 0;
+let myOvertimePay = 0;
 /** 지금 떠 있는 선택지 카드와 그 강화 (진화 안내를 새 스냅샷에 맞춰 다시 쓴다) */
 let offerCards: { id: UpgradeId; btn: HTMLElement }[] = [];
 /**
@@ -275,8 +278,41 @@ function setPhase(next: Phase): void {
 
 /* ───────────── HUD ───────────── */
 
+/**
+ * 첫 판 안내 (guide.ts). 다 본 적이 없으면 새 판마다 처음부터 보여 주고, 다 보면 브라우저에 기억한다.
+ * 선택창·메뉴로 멈춰 있거나 쓰러져 있는 동안은 흐르지 않는다. 문구는 textContent 로만 넣는다
+ */
+let guide = new Guide(true);
+let myLevel = 1;
+let myXp = 0;
+let myAlive = true;
+function startGuide(): void {
+  guide = new Guide(store.get(GUIDE_DONE_KEY) === '1');
+  myLevel = 1;
+  myXp = 0;
+  myAlive = true;
+  el.guide.classList.add('hidden');
+}
+function stepGuide(real: number): void {
+  const running = phase === 'playing' && myAlive && !menuOpen && pausedSince === 0 && el.levelup.classList.contains('hidden');
+  if (!guide.done && phase === 'playing') {
+    const moving = !menuOpen && (input.dx !== 0 || input.dy !== 0);
+    if (guide.update({ dt: running ? real : 0, moving, level: myLevel, xp: myXp })) store.set(GUIDE_DONE_KEY, '1');
+  }
+  const text = phase === 'playing' && myAlive ? guide.text : null;
+  if (text === null) {
+    if (!el.guide.classList.contains('hidden')) el.guide.classList.add('hidden');
+    return;
+  }
+  if (el.guide.textContent !== text) el.guide.textContent = text;
+  el.guide.classList.toggle('hidden', !running);
+}
+
 function updateHud(s: Snapshot): void {
   const me = s.me;
+  myLevel = me.level;
+  myXp = me.xp;
+  myAlive = me.alive;
   el.hpFill.style.width = `${Math.max(0, (me.hp / me.maxHp) * 100)}%`;
   el.hpText.textContent = `HP ${me.hp}/${me.maxHp}`;
   el.xpFill.style.width = `${Math.min(100, (me.xp / me.xpNext) * 100)}%`;
@@ -291,7 +327,8 @@ function updateHud(s: Snapshot): void {
   el.spectate.classList.toggle('hidden', me.alive || mode !== 'coop' || phase !== 'playing' || peerNote);
   myUp = me.up;
   myRevives = me.revives;
-  const key = `${JSON.stringify(me.up)}|${me.revives}`;
+  myOvertimePay = me.overtimePay;
+  const key = `${JSON.stringify(me.up)}|${me.revives}|${me.overtimePay}`;
   if (key !== loadoutKey) {
     loadoutKey = key;
     // 선택지가 스냅샷보다 먼저 왔을 수 있다 (새로 고친 뒤 이어하기, 같은 틱에 상자로 진화): 진화 안내를 지금 단계로 다시 쓴다
@@ -572,7 +609,7 @@ function hideMenu(): void {
  * 서버가 보낸 내 강화 단계를 보여 주기만 한다. 모든 문자열은 textContent 로 넣는다
  */
 function renderPauseItems(): void {
-  const lo = loadoutOf(myUp, myRevives);
+  const lo = loadoutOf(myUp, myRevives, myOvertimePay);
   const parts: HTMLElement[] = lo.groups.map((g) => {
     const group = node('section', `items__group items__group--${g.kind}`);
     group.append(node('h4', 'items__title', g.title));
@@ -586,6 +623,7 @@ function renderPauseItems(): void {
     return group;
   });
   if (lo.revives) parts.push(node('p', 'items__revive', lo.revives));
+  if (lo.overtimePay) parts.push(node('p', 'items__revive', lo.overtimePay));
   el.pauseItems.replaceChildren(...parts);
 }
 
@@ -833,6 +871,7 @@ const UNRANKED_HINT: Record<UnrankedReason, string> = {
   late: '도중에 합류한 판이라 순위표에는 이름이 오르지 않아요.',
   outside: `아쉽게도 순위표 ${LEADERBOARD_SIZE}위 안에는 들지 못했어요.`,
   pending: '서버가 저장된 기록을 불러오는 중이라 순위를 아직 알 수 없어요. 잠시 뒤 순위표에서 확인해 주세요.',
+  notBest: '순위표에는 같은 이름의 더 좋은 기록이 이미 올라 있어요.',
 };
 
 /* ───────────── 서버 메시지 ───────────── */
@@ -858,8 +897,10 @@ function onMessage(msg: ServerMsg): void {
       // 새 판이면 지난 판의 강화도 잊는다 (첫 스냅샷이 오기 전에 메뉴를 열어도 지난 판의 목록이 보이지 않게)
       if (!sameRun) {
         resetItemNotices();
+        startGuide();
         myUp = {};
         myRevives = 0;
+        myOvertimePay = 0;
       }
       if (msg.resumed === true) {
         // 끊겨 있던 동안의 화면 상태(선택창, 메뉴)는 믿을 수 없다. 서버가 지금 상태를 바로 이어서 알려준다
@@ -925,9 +966,9 @@ function onMessage(msg: ServerMsg): void {
       }
       break;
     case 'refill':
-      // 강화를 모두 마친 뒤의 레벨업: 체력이 가득 찼다 (체력은 다음 스냅샷이 그린다)
+      // 강화를 모두 마친 뒤의 레벨업: 야근 수당을 받았고 체력이 가득 찼다 (체력과 수당 횟수는 다음 스냅샷이 그린다)
       if (phase === 'playing') {
-        toast(refillText(msg.hp), 'item', { minor: true });
+        toast(refillText(msg.hp, msg.overtimePay), 'item', { minor: true });
         sound.play('heal');
       }
       break;
@@ -1463,6 +1504,7 @@ function frame(now: number): void {
   if (renderer.predictor.advance(real, canMove(now))) lastSent.at = 0;
   pumpInput(now);
   if (phase === 'playing' || phase === 'over') measureHud(now);
+  stepGuide(real);
   renderer.draw(now, dt, real);
   // 메뉴나 선택창이 열려 있으면 음악을 줄인다
   sound.duck(menuOpen || !el.levelup.classList.contains('hidden'));

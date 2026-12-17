@@ -1,12 +1,14 @@
 /**
  * 플레이어 능력치: 패시브 단계 → 실제 값. 서버 시뮬레이션만 쓴다 (클라이언트는 서버가 보낸 결과를 그릴 뿐이다).
  */
-import { PLAYER_BASE_HP, PLAYER_BASE_PICKUP, PLAYER_BASE_SPEED } from './constants';
+import { OVERTIME_PAY_MAX, OVERTIME_PAY_MIGHT, PLAYER_BASE_HP, PLAYER_BASE_PICKUP, PLAYER_BASE_SPEED } from './constants';
 import { SUPPORT_PASSIVES, UPGRADES, supportMight, weaponStats, type StatKind, type UpgradeId, type WeaponDef, type WeaponId, type WeaponStats } from './content';
 
 /** 능력치 계산에 필요한 것만 (sim.ts 의 Player 와 순환 참조하지 않게) */
 export interface HasUpgrades {
   up: Partial<Record<UpgradeId, number>>;
+  /** 야근 수당을 받은 횟수 (강화를 모두 마친 뒤의 레벨업. OVERTIME_PAY_MIGHT) */
+  overtimePay?: number;
 }
 
 export const lv = (p: HasUpgrades, id: UpgradeId): number => Math.max(0, Math.min(UPGRADES[id].max, p.up[id] ?? 0));
@@ -17,9 +19,17 @@ const MAGNET_STEPS = [1.5, 1.33, 1.25, 1.2, 1.33];
 /** 최대 체력: 다크 모드 단계마다 1.2 배 (곱한다. 뱀서 Hollow Heart: 5단계 2.488 배) */
 export const maxHpOf = (p: HasUpgrades): number => PLAYER_BASE_HP * 1.2 ** lv(p, 'dark_mode');
 export const moveSpeedOf = (p: HasUpgrades): number => PLAYER_BASE_SPEED * (1 + 0.1 * lv(p, 'coffee'));
-/** 피해량: Stack Overflow 단계마다 +10%, 생존·편의 패시브 7종이 저마다 1단계 +5%·그 뒤 +1%씩 (content.ts 의 SUPPORT_PASSIVES) */
+/** 야근 수당 횟수 (0 ~ OVERTIME_PAY_MAX) */
+export const overtimePayOf = (p: HasUpgrades): number => Math.max(0, Math.min(OVERTIME_PAY_MAX, Math.floor(p.overtimePay ?? 0)));
+/**
+ * 피해량: Stack Overflow 단계마다 +10%, 생존·편의 패시브 7종이 저마다 1단계 +5%·그 뒤 +1%씩 (content.ts 의 SUPPORT_PASSIVES),
+ * 야근 수당마다 +2% (OVERTIME_PAY_MIGHT)
+ */
 export const mightOf = (p: HasUpgrades): number =>
-  1 + 0.1 * lv(p, 'stack_overflow') + SUPPORT_PASSIVES.reduce((sum, id) => sum + supportMight(lv(p, id)), 0);
+  1 +
+  0.1 * lv(p, 'stack_overflow') +
+  SUPPORT_PASSIVES.reduce((sum, id) => sum + supportMight(lv(p, id)), 0) +
+  OVERTIME_PAY_MIGHT * overtimePayOf(p);
 export const cooldownMultOf = (p: HasUpgrades): number => 1 - 0.08 * lv(p, 'mech_keyboard');
 export const areaMultOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'dual_monitor');
 export const speedMultOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'cdn');
@@ -42,8 +52,8 @@ export const recoveryOf = (p: HasUpgrades): number => 0.5 * lv(p, 'work_life');
  */
 export const HEAL_AMOUNT = 30;
 export const healAmountOf = (p: HasUpgrades): number => HEAL_AMOUNT * (1 + 0.2 * lv(p, 'work_life'));
-/** 운: 기본 1, 배포 기도 단계마다 +0.1 (뱀서 Clover) */
-export const luckOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'deploy_prayer');
+/** 운: 배포 기도 단계마다 +15% (0.5.0. 그 전에는 +10%: 0.4.0 통계로 고른 비율 10%) */
+export const luckOf = (p: HasUpgrades): number => 1 + 0.15 * lv(p, 'deploy_prayer');
 /** 레벨업 선택지가 하나 더(4개) 나올 확률: 1 - 1/운 (뱀서) */
 export const extraOfferChanceOf = (p: HasUpgrades): number => 1 - 1 / luckOf(p);
 /**
