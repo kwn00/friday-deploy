@@ -76,7 +76,7 @@ function openChestHere(w: World, p: Player, odds: ChestOdds = [1, 0, 0, 0]): Upg
 const maxOf = (id: UpgradeId): number => UPGRADES[id].max;
 
 test('진화 목록: 재료는 진화하지 않은 무기(최대 단계가 있는 것), 짝은 패시브, 재료가 겹치지 않는다', () => {
-  assert.equal(EVOLUTIONS.length, 9);
+  assert.equal(EVOLUTIONS.length, 16);
   const used = new Set<UpgradeId>();
   for (const e of EVOLUTIONS) {
     assert.ok(isWeapon(e.id) && evolutionOf(e.id) === e, e.id);
@@ -102,7 +102,24 @@ test('진화 목록: 재료는 진화하지 않은 무기(최대 단계가 있�
   assert.deepEqual(evolutionsUsing('side_project').map((e) => e.id), ['agi']);
   const pairs = EVOLUTIONS.flatMap((e) => (e.with ? [e.with] : []));
   assert.equal(new Set(pairs).size, pairs.length, '짝 패시브는 진화 하나에만 쓰인다');
-  assert.deepEqual(evolutionsUsing('ctrl_x'), [], '아직 진화가 없는 무기');
+  // 0.6.0 에 더한 진화: 짝은 어느 진화에도 쓰이지 않던 패시브다
+  const pairs060: [string, string, string][] = [
+    ['copy_paste', 'ctrl_x', 'stack_overflow'],
+    ['taocp', 'brick_book', 'dark_mode'],
+    ['hmr', 'hot_reload', 'mech_keyboard'],
+    ['wfh', 'keyboard_cat', 'work_life'],
+    ['doomscroll', 'infinite_scroll', 'dual_monitor'],
+    ['absolute_zero', 'code_freeze', 'coffee'],
+    ['fork_bomb', 'logic_bomb', 'git_fork'],
+  ];
+  for (const [id, from, pair] of pairs060) {
+    assert.deepEqual(evolutionsUsing(from as UpgradeId).map((e) => e.id), [id], from);
+    assert.deepEqual(evolutionsUsing(pair as UpgradeId).map((e) => e.id), [id], pair);
+  }
+  // 아직 진화가 없는 무기 (상태를 따로 들고 있는 무기와 스프린트), 아직 짝이 아닌 패시브
+  for (const id of ['rubber_duck', 'firewall', 'commit_history', 'two_factor', 'sprint', 'snapshot'] as const) {
+    assert.deepEqual(evolutionsUsing(id), [], id);
+  }
 });
 
 test('진화 조건: 재료 무기가 모두 최대 단계이고 짝 패시브가 있어야 하며, 한 번만 진화한다', () => {
@@ -122,6 +139,15 @@ test('진화 조건: 재료 무기가 모두 최대 단계이고 짝 패시브�
   assert.deepEqual(ready({ rollback: 7, deploy_prayer: 5, regex: 7, cdn: 5, ai_agent: 7, side_project: 5 }), [], '최대 단계 전');
   assert.deepEqual(ready({ rollback: 8, regex: 8, ai_agent: 8, stack_overflow: 5, keep_alive: 5 }), [], '짝이 아닌 패시브');
   assert.deepEqual(ready({ git_reset: 1, rollback: 8, deploy_prayer: 1 }), [], '이미 진화했다');
+  // 0.6.0 에 더한 진화: 멀티스레드는 6단계, 코드 프리즈는 7단계가 최대다
+  assert.deepEqual(ready({ ctrl_x: 8, stack_overflow: 1 }), ['copy_paste']);
+  assert.deepEqual(ready({ brick_book: 8, dark_mode: 1 }), ['taocp']);
+  assert.deepEqual(ready({ hot_reload: 8, mech_keyboard: 1 }), ['hmr']);
+  assert.deepEqual(ready({ keyboard_cat: 8, work_life: 1 }), ['wfh']);
+  assert.deepEqual(ready({ infinite_scroll: 8, dual_monitor: 1 }), ['doomscroll']);
+  assert.deepEqual(ready({ code_freeze: 7, coffee: 1 }), ['absolute_zero']);
+  assert.deepEqual(ready({ logic_bomb: 6, git_fork: 1 }), ['fork_bomb']);
+  assert.deepEqual(ready({ code_freeze: 6, coffee: 5, logic_bomb: 5, git_fork: 2 }), [], '최대 단계 전');
   assert.ok(evolvedAway({ grep_r: 1 }, 'regex') && evolvedAway({ agi: 1 }, 'ai_agent') && evolvedAway({ git_reset: 1 }, 'rollback'));
   assert.ok(!evolvedAway({ grep_r: 1 }, 'cdn'), '짝 패시브는 남는다');
   assert.ok(evolvedAway({ debugger: 1 }, 'console_log'));
@@ -796,4 +822,120 @@ test('순위표에 남기는 아이템: 진화한 무기도 1단계로 남고 �
   // 진화한 무기의 단계는 1 뿐이다
   assert.deepEqual(ownedUpgrades([{ id: 'debugger', level: 2 }]), []);
   assert.ok(UPGRADE_IDS.every((id) => UPGRADES[id].max >= 1));
+});
+
+/* ───────────── 0.6.0 에 더한 진화 일곱 ───────────── */
+
+const EVOLUTIONS_060: [UpgradeId, UpgradeId, UpgradeId][] = [
+  ['copy_paste', 'ctrl_x', 'stack_overflow'],
+  ['taocp', 'brick_book', 'dark_mode'],
+  ['hmr', 'hot_reload', 'mech_keyboard'],
+  ['wfh', 'keyboard_cat', 'work_life'],
+  ['doomscroll', 'infinite_scroll', 'dual_monitor'],
+  ['absolute_zero', 'code_freeze', 'coffee'],
+  ['fork_bomb', 'logic_bomb', 'git_fork'],
+];
+
+test('0.6.0 진화: 재료 무기 최대 단계 + 짝 패시브로 보물상자를 열면 바뀐다. 재료는 빠지고 짝 패시브는 남는다', () => {
+  for (const [k, [id, from, pair]] of EVOLUTIONS_060.entries()) {
+    const { w, p } = quietWorld(340 + k);
+    p.up = { [from]: maxOf(from), [pair]: 1 };
+    const items = openChestHere(w, p);
+    assert.deepEqual(items, [id], id);
+    assert.equal(p.up[id], 1, id);
+    assert.equal(p.up[from] ?? 0, 0, `${id}: 재료 ${from} 는 빠진다`);
+    assert.equal(p.up[pair], 1, `${id}: 짝 ${pair} 는 남는다`);
+    assert.ok(evolvedAway(p.up, from), `${from} 는 그 판에서 다시 나오지 않는다`);
+  }
+});
+
+test('0.6.0 진화: 재료 무기의 그림을 그대로 쓴다 (새 투사체·영역 종류가 없다)', () => {
+  const kinds: Partial<Record<UpgradeId, string>> = { taocp: 'book', wfh: 'cat', fork_bomb: 'bomb' };
+  for (const [k, [id]] of EVOLUTIONS_060.entries()) {
+    const want = kinds[id];
+    if (!want) continue;
+    const { w, p } = quietWorld(350 + k);
+    p.up = { [id]: 1 };
+    const bug = enemy(9800 + k, p.x + 40, p.y);
+    tickAt(w, p, [bug], [[bug.x, bug.y]]);
+    const shots = w.shots.filter((s) => s.w === id);
+    assert.ok(shots.length > 0 && shots.every((s) => s.kind === want), `${id}: ${shots.map((s) => s.kind).join(',')}`);
+  }
+  const zoneKind = (id: UpgradeId, want: string, seed: number): void => {
+    const { w, p } = quietWorld(seed);
+    p.up = { [id]: 1 };
+    const bug = enemy(9810, p.x + 40, p.y);
+    tickAt(w, p, [bug], [[bug.x, bug.y]]);
+    assert.ok(w.zones.some((z) => z.kind === want), `${id}: ${w.zones.map((z) => z.kind).join(',')}`);
+  };
+  zoneKind('copy_paste', 'slash', 360);
+  zoneKind('hmr', 'bolt', 361);
+  zoneKind('doomscroll', 'band', 362);
+  zoneKind('absolute_zero', 'beam', 363);
+});
+
+test('복붙 코딩: Ctrl+X 처럼 양옆을 자르되 네 줄로, 길이 96 까지 닿는다', () => {
+  const { w, p } = quietWorld(364);
+  p.up = { copy_paste: 1 };
+  const right = enemy(9820, p.x + 90, p.y);
+  const left = enemy(9821, p.x - 90, p.y);
+  const far = enemy(9822, p.x + 130, p.y);
+  tickAt(w, p, [right, left, far], [[right.x, right.y], [left.x, left.y], [far.x, far.y]]);
+  assert.ok(right.hp < 1e9 && left.hp < 1e9, '양옆');
+  assert.equal(far.hp, 1e9, '길이 밖');
+  assert.equal(w.zones.filter((z) => z.kind === 'slash').length, 4, '네 줄');
+});
+
+test('둠스크롤링: 무한 스크롤보다 띠가 길다 (위아래 180 까지. 무한 스크롤은 120)', () => {
+  for (const [id, hits] of [['doomscroll', true], ['infinite_scroll', false]] as const) {
+    const { w, p } = quietWorld(id === 'doomscroll' ? 365 : 366);
+    p.up = { [id]: id === 'doomscroll' ? 1 : 8 };
+    const bug = enemy(9830, p.x, p.y - 160);
+    tickAt(w, p, [bug], [[bug.x, bug.y]]);
+    const band = w.zones.find((z) => z.kind === 'band')!;
+    assert.equal(band.aux, id === 'doomscroll' ? 90 : 60, '화면에 보내는 높이/4');
+    assert.equal(bug.hp < 1e9, hits, `${id}: 160 위의 버그`);
+  }
+});
+
+test('절대 영도: 코드 프리즈처럼 시곗바늘로 돌되 광선 셋이 120도씩 벌어져 함께 돈다. 닿는 버그는 다치고 언다', () => {
+  for (const [id, frozen] of [['absolute_zero', 3], ['code_freeze', 1]] as const) {
+    const { w, p } = quietWorld(id === 'absolute_zero' ? 367 : 368);
+    p.up = { [id]: id === 'absolute_zero' ? 1 : 7 };
+    // 첫 광선은 12시에서 30도 돈 1시 방향(-60도). 셋이면 5시(60도)와 9시(180도)도
+    const at: [number, number][] = [-60, 60, 180].map((deg) => {
+      const a = (deg * Math.PI) / 180;
+      return [p.x + Math.cos(a) * 80, p.y + Math.sin(a) * 80];
+    });
+    const bugs = at.map(([x, y], k) => enemy(9840 + k, x, y));
+    tickAt(w, p, bugs, at);
+    assert.equal(bugs.filter((e) => e.frozen > 0).length, frozen, `${id}: 언 버그`);
+    assert.equal(bugs.filter((e) => e.hp < 1e9).length, frozen, `${id}: 다친 버그`);
+    assert.equal(w.zones.filter((z) => z.kind === 'beam').length, frozen, `${id}: 광선 그림`);
+  }
+});
+
+test('포크 폭탄: 멀티스레드처럼 쏘되 스레드마다 무작위 버그를 따로 골라, 여러 쪽으로 쏟아낸다', () => {
+  const spread = (id: 'fork_bomb' | 'logic_bomb', seed: number): number => {
+    const { w, p } = quietWorld(seed);
+    p.up = { [id]: id === 'fork_bomb' ? 1 : 6 };
+    // 여덟 방향에 버그 하나씩
+    const at: [number, number][] = Array.from({ length: 8 }, (_, k) => [p.x + Math.cos((k * Math.PI) / 4) * 90, p.y + Math.sin((k * Math.PI) / 4) * 90]);
+    const bugs = at.map(([x, y], k) => enemy(9850 + k, x, y));
+    tickAt(w, p, bugs, at);
+    const dirs = new Set(w.shots.filter((s) => s.w === id).map((s) => Math.round(Math.atan2(s.vy, s.vx) * 4)));
+    return dirs.size;
+  };
+  assert.ok(spread('fork_bomb', 369) >= 3, '여러 쪽으로');
+  assert.ok(spread('logic_bomb', 370) <= 2, '멀티스레드는 한 버그 쪽으로만');
+});
+
+test('통신: 0.6.0 의 진화 무기와 그 뒤로 밀린 패시브의 단계가 이진 스냅샷을 오간다', () => {
+  const { w, p } = quietWorld(371);
+  p.up = { copy_paste: 1, taocp: 1, hmr: 1, wfh: 1, doomscroll: 1, absolute_zero: 1, coffee: 3, snapshot: 2 };
+  tick(w, []);
+  const snap = buildSnapshot(w, p.id)!;
+  const back = decodeSnapshot(encodeSnapshot(snap));
+  assert.deepEqual(back.me.up, snap.me.up);
+  assert.deepEqual([back.me.up.copy_paste, back.me.up.absolute_zero, back.me.up.coffee, back.me.up.snapshot], [1, 1, 3, 2]);
 });

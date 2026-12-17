@@ -214,6 +214,14 @@ export const WEAPON_IDS = [
   'git_reset',
   'grep_r',
   'agi',
+  // 0.6.0 에 더한 진화 (뒤에만 붙인다)
+  'copy_paste',
+  'taocp',
+  'hmr',
+  'wfh',
+  'doomscroll',
+  'absolute_zero',
+  'fork_bomb',
 ] as const;
 export type WeaponId = (typeof WEAPON_IDS)[number];
 
@@ -510,6 +518,37 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
   agi: W('AGI', '🧠', '스스로 생각하기 시작했다. 크고 느린 답이 버그를 여럿 꿰뚫는다.',
     { dmg: 150, cd: 2.0, amount: 3, area: 8, speed: 160, dur: 2.0, pierce: 4 }, [],
     { rarity: 0, kb: 1, ignores: ['dur'] }),
+  // 0.6.0 에 더한 진화 일곱: 진화가 없던 무기 가운데 동작이 단순한 것들. 0.4.0 처럼 재료 무기의 동작 갈래와 그림을 그대로 쓴다.
+  // 짝은 아직 어느 진화에도 쓰이지 않던 패시브다 (스냅샷만 남는다). 세기는 재료 최대 단계의 2.5~3배쯤
+  // (버그 100마리를 둘레에 세워 둔 30초 측정. 0.4.0 의 진화는 같은 측정으로 1.6~3.1배다). 절대 영도는 피해보다 얼리는 것이 몫이다
+  // 복붙 코딩 (Ctrl+X + Stack Overflow): Ctrl+X 처럼 양옆을 자르되 네 줄로, 더 넓게, 더 자주
+  copy_paste: W('복붙 코딩', '📑', '잘라 낸 것을 그대로 붙여 넣는다. 양옆을 여러 줄로 크게 벤다.',
+    { dmg: 45, cd: 1.0, amount: 4, area: 96, speed: 0, dur: 0.15, pierce: 0 }, [],
+    { rarity: 0, kb: 1, ignores: ['speed', 'dur'] }),
+  // TAOCP (벽돌책 + 다크 모드): 벽돌책처럼 위로 던졌다 떨어지는 책이 네 권이고, 관통 제한이 없다
+  taocp: W('TAOCP', '📕', '밤새 읽어도 끝나지 않는 전집. 네 권이 쏟아져 버그를 모두 짓누른다.',
+    { dmg: 70, cd: 2.5, amount: 4, area: 10, speed: 280, dur: 3.0, pierce: 999 }, [],
+    { rarity: 0, kb: 1, ignores: ['dur'] }),
+  // HMR (핫 리로드 + 기계식 키보드): 핫 리로드처럼 주변 버그에게 내리치되, 더 많이·더 넓게·더 자주
+  hmr: W('HMR', '🌩️', '저장할 때마다 번쩍. 더 많은 버그에게 더 넓게 내리친다.',
+    { dmg: 70, cd: 3.0, amount: 8, area: 64, speed: 0, dur: 0.25, pierce: 0 }, [],
+    { rarity: 0, kb: 1, ignores: ['speed', 'dur'] }),
+  // 재택근무 (키보드 고양이 + 워라밸): 고양이가 넷이고, 더 오래 더 빨리 돌아다닌다
+  wfh: W('재택근무', '🏡', '집에 사람이 있으니 고양이들이 신났다. 여럿이 오래 돌아다니며 할퀸다.',
+    { dmg: 50, cd: 4.0, amount: 4, area: 10, speed: 160, dur: 10, pierce: 999 }, [],
+    { rarity: 0, kb: 0.1, rehit: 1.0 }),
+  // 둠스크롤링 (무한 스크롤 + 듀얼 모니터): 무한 스크롤의 띠가 더 길고(DOOMSCROLL_HEIGHT) 넓고 오래 남는다
+  doomscroll: W('둠스크롤링', '📱', '멈출 수가 없다. 더 길고 넓은 띠가 쉬지 않고 쓸어내린다.',
+    { dmg: 30, cd: 3.0, amount: 1, area: 66, speed: 0, dur: 2.5, pierce: 0 }, [],
+    { rarity: 0, kb: 1, rehit: 0.5, ignores: ['amount', 'speed'] }),
+  // 절대 영도 (코드 프리즈 + 아이스 아메리카노): 광선 셋이 120도씩 벌어져 함께 돈다. 더 멀리 닿는다
+  absolute_zero: W('절대 영도', '❄️', '아이스 아메리카노를 쏟았다. 광선 셋이 함께 돌며 닿는 버그를 얼린다.',
+    { dmg: 10, cd: 0.5, amount: 1, area: 130, speed: 0, dur: 6, pierce: 999 }, [],
+    { rarity: 0, kb: 0, ignores: ['amount', 'speed', 'area'], labels: { dur: '얼리는 시간' } }),
+  // 포크 폭탄 (멀티스레드 + git fork): 스레드마다 무작위 버그를 따로 골라 쏜다 (멀티스레드는 한 버그에게 모두)
+  fork_bomb: W('포크 폭탄', '💣', '스레드가 끝없이 갈라진다. 여러 버그에게 한꺼번에 쏟아낸다.',
+    { dmg: 45, cd: 1.0, amount: 6, area: 26, speed: 380, dur: 0.6, pierce: 3 }, [],
+    { rarity: 0, kb: 1 }),
 
   /* ── 패시브 (뱀서의 Wings, Empty Tome, Spinach, Attractorb, Hollow Heart, Candelabrador, Armor, Pummarola, Bracer,
    *    Spellbinder, Duplicator, Clover, Crown, Skull O'Maniac, Tiragisu 순서) ── */
@@ -558,6 +597,14 @@ export const EVOLUTIONS: readonly Evolution[] = [
   { id: 'git_reset', from: ['rollback'], with: 'deploy_prayer' },
   { id: 'grep_r', from: ['regex'], with: 'cdn' },
   { id: 'agi', from: ['ai_agent'], with: 'side_project' },
+  // 0.6.0
+  { id: 'copy_paste', from: ['ctrl_x'], with: 'stack_overflow' },
+  { id: 'taocp', from: ['brick_book'], with: 'dark_mode' },
+  { id: 'hmr', from: ['hot_reload'], with: 'mech_keyboard' },
+  { id: 'wfh', from: ['keyboard_cat'], with: 'work_life' },
+  { id: 'doomscroll', from: ['infinite_scroll'], with: 'dual_monitor' },
+  { id: 'absolute_zero', from: ['code_freeze'], with: 'coffee' },
+  { id: 'fork_bomb', from: ['logic_bomb'], with: 'git_fork' },
 ];
 
 const EVOLVED = new Map<UpgradeId, Evolution>(EVOLUTIONS.map((e) => [e.id, e]));

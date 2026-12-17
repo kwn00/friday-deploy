@@ -339,6 +339,9 @@ const BOUNCE_Y = 120;
 const GRAVITY = 420;
 /** 고양이가 방향을 바꾸는 간격(초) */
 const CAT_TURN = 0.6;
+/** 무한 스크롤 띠의 높이 (px). 둠스크롤링(0.6.0)은 더 길다. 화면에 보내는 값은 4로 나눈 바이트라 1020 까지 */
+const SCROLL_HEIGHT = 240;
+const DOOMSCROLL_HEIGHT = 360;
 
 export function updateShots(world: World, grid: Grid, dt: number): void {
   for (const s of world.shots) {
@@ -809,7 +812,8 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       }
       return true;
     }
-    case 'ctrl_x': {
+    case 'ctrl_x':
+    case 'copy_paste': {
       // 좌우로만 자른다: 첫 번째는 바라보는 쪽, 두 번째는 반대쪽, 그다음은 조금씩 위아래로 비켜서
       for (let i = 0; i < n; i++) {
         const side = i % 2 === 0 ? p.face : -p.face;
@@ -819,7 +823,8 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       }
       return true;
     }
-    case 'brick_book': {
+    case 'brick_book':
+    case 'taocp': {
       for (let i = 0; i < n; i++) {
         const vx = (world.rng() * 2 - 1) * 70;
         const shot = fire(world, p, { kind: 'book', w, x: p.x, y: p.y, ang: -Math.PI / 2, speed: st.speed, ttl: st.dur, dmg: st.dmg, pierce: st.pierce, r: st.area });
@@ -886,7 +891,8 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       }
       return true;
     }
-    case 'hot_reload': {
+    case 'hot_reload':
+    case 'hmr': {
       const near = grid.within(p.x, p.y, AIM * 1.2);
       if (near.length === 0) return false;
       for (let i = 0; i < n && near.length > 0; i++) {
@@ -961,17 +967,20 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       addZone(world, { kind: 'wave', w, owner: p.id, x: p.x, y: p.y, r: reach, aux: Math.min(255, n), ttl: st.dur + DT, dmg: st.dmg * n, every: 0, band: st.area });
       return true;
     }
-    case 'keyboard_cat': {
+    case 'keyboard_cat':
+    case 'wfh': {
       for (let i = 0; i < n; i++) {
         const shot = fire(world, p, { kind: 'cat', w, x: p.x, y: p.y, ang: world.rng() * Math.PI * 2, speed: st.speed, ttl: st.dur, dmg: st.dmg, pierce: 999, r: st.area, rehit: rehitOf(w) });
         if (shot) shot.turn = CAT_TURN;
       }
       return true;
     }
-    case 'infinite_scroll': {
+    case 'infinite_scroll':
+    case 'doomscroll': {
       // 세로 띠가 지속 시간 동안 남아, 같은 적을 0.5초에 한 번 다치게 한다 (뱀서 Song of Mana 는 1초. 0.4.0: 지속 1초인 띠가
       // 두 번째로 맞히는 틱에 사라져, 지속이 느는 3·7단계에서 오히려 약해졌다)
-      const height = 240;
+      // 둠스크롤링은 더 길다
+      const height = w === 'doomscroll' ? DOOMSCROLL_HEIGHT : SCROLL_HEIGHT;
       addZone(world, { kind: 'band', w, owner: p.id, x: p.x, y: p.y, r: st.area, aux: Math.min(255, Math.round(height / 4)), ttl: st.dur, dmg: st.dmg, every: rehitOf(w) });
       return true;
     }
@@ -995,21 +1004,26 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       p.trailY = p.y;
       return true;
     }
-    case 'code_freeze': {
+    case 'code_freeze':
+    case 'absolute_zero': {
       // 시곗바늘처럼 쏠 때마다 30도씩 돈다 (뱀서 Clock Lancet). 빙결 저항이 1 보다 큰 적(스파게티 코드, God Class, 월요일 아침)은 얼지 않는다.
       // 스파게티 코드·God Class 는 방화벽에 맞아 저항이 1 까지 내려가면 언다. 월요일 아침은 방화벽의 약화를 받지 않아 끝까지 얼지 않는다
+      // 절대 영도는 광선 셋이 120도씩 벌어져 함께 돈다 (0.6.0)
       p.freezeDir = (p.freezeDir + 1) % 12;
-      const a = -Math.PI / 2 + (p.freezeDir * Math.PI) / 6;
-      const ax = Math.cos(a);
-      const ay = Math.sin(a);
-      // 0.4.0: 폭 10 → 16, 맞은 버그는 조금 다친다 (얼지 않는 적도 다친다)
-      strip(grid, p.x, p.y, ax, ay, st.area, FREEZE_BEAM_WIDTH, (e) => {
-        // 광선이 나가는 쪽(앞)에 있는 적만: 바로 옆에 붙은 적이 방향과 상관없이 늘 얼지 않게
-        if ((e.x - p.x) * ax + (e.y - p.y) * ay < 0) return;
-        hit(world, e, st.dmg, p, w);
-        if (e.hp > 0 && e.resFreeze <= 1) e.frozen = Math.max(e.frozen, st.dur);
-      });
-      flash(world, p, 'beam', p.x, p.y, st.area, angleByte(a), 0.25);
+      const beams = w === 'absolute_zero' ? 3 : 1;
+      for (let b = 0; b < beams; b++) {
+        const a = -Math.PI / 2 + ((p.freezeDir + b * 4) * Math.PI) / 6;
+        const ax = Math.cos(a);
+        const ay = Math.sin(a);
+        // 0.4.0: 폭 10 → 16, 맞은 버그는 조금 다친다 (얼지 않는 적도 다친다)
+        strip(grid, p.x, p.y, ax, ay, st.area, FREEZE_BEAM_WIDTH, (e) => {
+          // 광선이 나가는 쪽(앞)에 있는 적만: 바로 옆에 붙은 적이 방향과 상관없이 늘 얼지 않게
+          if ((e.x - p.x) * ax + (e.y - p.y) * ay < 0) return;
+          hit(world, e, st.dmg, p, w);
+          if (e.hp > 0 && e.resFreeze <= 1) e.frozen = Math.max(e.frozen, st.dur);
+        });
+        flash(world, p, 'beam', p.x, p.y, st.area, angleByte(a), 0.25);
+      }
       return true;
     }
     case 'two_factor': {
@@ -1030,14 +1044,23 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       }
       return true;
     }
-    case 'logic_bomb': {
-      // 멀티스레드 (뱀서 Bracelet): 무작위 적 하나에게 여러 발을 한꺼번에. 지속 시간만큼만 날아간다
+    case 'logic_bomb':
+    case 'fork_bomb': {
+      // 멀티스레드 (뱀서 Bracelet): 무작위 적 하나에게 여러 발을 한꺼번에. 지속 시간만큼만 날아간다.
+      // 포크 폭탄 (0.6.0) 은 스레드마다 무작위 적을 따로 고른다
       const t = randomTarget(world, grid, p, aimOf(p));
       if (!t) return false;
       const base = Math.atan2(t.y - p.y, t.x - p.x);
-      // 부채꼴 0.06rad (0.4.0: 0.15 는 77px 너머에서 옆 스레드가 빗나갔다)
       for (let i = 0; i < n; i++) {
-        fire(world, p, { kind: 'bomb', w, x: p.x, y: p.y, ang: base + (i - (n - 1) / 2) * 0.06, speed: st.speed, ttl: st.dur, dmg: st.dmg, pierce: st.pierce, r: Math.max(3, st.area / 4) });
+        let ang: number;
+        if (w === 'fork_bomb') {
+          const u = i === 0 ? t : randomTarget(world, grid, p, aimOf(p))!;
+          ang = Math.atan2(u.y - p.y, u.x - p.x);
+        } else {
+          // 부채꼴 0.06rad (0.4.0: 0.15 는 77px 너머에서 옆 스레드가 빗나갔다)
+          ang = base + (i - (n - 1) / 2) * 0.06;
+        }
+        fire(world, p, { kind: 'bomb', w, x: p.x, y: p.y, ang, speed: st.speed, ttl: st.dur, dmg: st.dmg, pierce: st.pierce, r: Math.max(3, st.area / 4) });
       }
       return true;
     }

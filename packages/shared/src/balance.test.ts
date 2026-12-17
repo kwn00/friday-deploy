@@ -18,6 +18,7 @@ import {
   createWorld,
   duckOffset,
   effectiveStats,
+  evolutionsUsing,
   evolutionOf,
   mightOf,
   pickOffer,
@@ -94,7 +95,9 @@ test('운영 서버 직접 수정(저주): 가진 뒤에는 레벨업 선택지�
   }
   // 칸을 모두 채우고 저주만 최대 단계 아래로 남긴다: 선택지 대신 체력을 가득 채운다 (강화를 모두 마쳤다)
   const weapons = WEAPON_IDS.filter((u) => !evolutionOf(u)).slice(0, WEAPON_SLOTS);
-  const passives = [...PASSIVE_IDS.filter((u) => u !== 'prod_hotfix').slice(0, PASSIVE_SLOTS - 1), 'prod_hotfix' as const];
+  // 고른 무기의 짝 패시브는 뺀다 (0.6.0: 진화가 늘어 보물상자가 진화를 먼저 한다. 이 테스트는 진화를 보지 않는다)
+  const unpaired = (u: (typeof PASSIVE_IDS)[number]): boolean => !evolutionsUsing(u).some((e) => e.from.some((f) => weapons.includes(f)));
+  const passives = [...PASSIVE_IDS.filter((u) => u !== 'prod_hotfix' && unpaired(u)).slice(0, PASSIVE_SLOTS - 1), 'prod_hotfix' as const];
   const full = (): void => {
     p.up = {};
     for (const id of [...weapons, ...passives]) p.up[id] = UPGRADES[id].max;
