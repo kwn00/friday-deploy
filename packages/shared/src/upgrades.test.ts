@@ -102,7 +102,7 @@ test('강화 정의: 개수, 최대 단계, 단계별 증가분이 맞고, 통�
   assert.equal(upgradeText('regex', 3), '피해 +5, 개수 +1');
   assert.equal(upgradeText('coffee', 1), '이동 속도가 빨라진다. (이동 속도 +10%, 피해량 +5%)');
   assert.equal(upgradeText('npm_install', 2), '끌어당기는 범위 +33%, 피해량 +1%');
-  assert.equal(upgradeText('deploy_prayer', 3), '운 +10%, 새로고침 +1, 피해량 +1%');
+  assert.equal(upgradeText('deploy_prayer', 3), '운 +15%, 새로고침 +1, 피해량 +1%');
   assert.equal(upgradeText('stack_overflow', 2), '피해량 +10%', '무기를 세게 하는 패시브에는 덤이 없다');
   assert.equal(upgradeText('infinite_scroll', 3), '쿨다운 +0.75초, 지속 +0.5초', '쿨다운이 느는 단계는 + 로 보인다');
   assert.equal(upgradeText('two_factor', 4), '방패 +1');
@@ -124,18 +124,18 @@ test('우리 수치: 무기의 1단계·최대 단계 수치와 무게(rarity)�
     ['hotfix', 10, 4.5, 40, 4.5, 4, 0, 3.0, 100], // Santa Water 그대로
     ['ping_pong', 15, 3.0, 30, 3.0, 3, 999, 3.25, 80], // Runetracer. 1단계 10 → 15 (최대 30 그대로)
     ['hot_reload', 15, 4.5, 65, 4.5, 6, 0, 0.25, 80], // Lightning Ring 그대로
-    ['git_clean', 0, 90, 0, 60, 1, 0, 1.0, 60], // Pentagram 그대로 (남길 확률 0.1 → 0.25: 아래)
+    ['git_clean', 0, 90, 0, 60, 1, 0, 1.0, 60], // Pentagram 그대로 (남길 확률 0.1 → 0.4: 아래)
     ['canary', 15, 1.0, 30, 0.5, 11, 0, 4.0, 50], // Peachone. 1단계 10 → 15 (최대 30 그대로)
     ['night_owl', 15, 1.0, 30, 0.5, 11, 0, 4.0, 50], // Ebony Wings. 카나리아와 같다
     ['broadcast', 5, 1.4, 15, 1.4, 3, 6, 0.9, 50], // Phiera. 7단계 속도 +50% → +25%
     ['multicast', 5, 1.4, 15, 1.4, 3, 6, 0.9, 50], // Eight The Sparrow. 브로드캐스트와 같다
     ['keyboard_cat', 15, 5.0, 35, 5.0, 3, 999, 8.0, 50], // Gatti Amari 10 / 10. 1단계 15, 2·4단계 +5, 7단계 +10
     ['infinite_scroll', 10, 2.0, 25, 4.25, 1, 0, 2.0, 50], // Song of Mana 40. 4·6·8단계 +10 → +5, 다시 맞히기 1 → 0.5초
-    ['commit_history', 10, 6.0, 25, 6.0, 2, 0, 1.75, 50], // Shadow Pinion 그대로 (쿨다운 중에도 발자국: combat.ts)
+    ['commit_history', 15, 6.0, 30, 6.0, 2, 0, 2.25, 50], // Shadow Pinion 보다 세고 오래 (0.5.0) (쿨다운 중에도 발자국: combat.ts)
     ['code_freeze', 5, 1.5, 5, 0.5, 1, 999, 6.0, 70], // Clock Lancet 0 / 2 → 1. 피해 5, 쿨 -0.5 (광선 폭 10 → 16)
     ['two_factor', 10, 8, 10, 6, 3, 0, 1.04, 60], // Laurel 10 → 8. 쿨 -2, 반격 피해 10 (방패가 막으면 둘레 48)
     ['sprint', 5, 2.0, 13, 2.0, 7, 0, 0.4, 50], // Vento Sacro 2 / 6. 1단계 5, 단계마다 +2 (양옆 번갈아)
-    ['logic_bomb', 10, 1.4, 30, 1.4, 4, 2, 0.6, 60], // Bracelet. 지속 0.4 → 0.6, 속도 500 → 350, 무게 40 → 60
+    ['logic_bomb', 15, 1.2, 35, 1.2, 4, 2, 0.6, 60], // Bracelet. 피해 10 → 15, 쿨다운 1.4 → 1.2 (0.5.0), 지속 0.4 → 0.6, 속도 500 → 350, 무게 40 → 60
   ];
   assert.deepEqual(table.map((r) => r[0]), WEAPON_IDS.filter((id) => !evolutionOf(id)), '레벨업으로 얻는 무기를 모두 적었다');
   const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-9;
@@ -150,7 +150,7 @@ test('우리 수치: 무기의 1단계·최대 단계 수치와 무게(rarity)�
   }
   // 그 밖에 고친 것
   assert.equal(weaponStats('hotfix', 2).area, weaponStats('hotfix', 1).area * 1.2, 'Santa Water 2단계 범위 +20%');
-  assert.deepEqual([weaponStats('git_clean', 1).chance, weaponStats('git_clean', 8).chance], [0.25, 0.8], 'git clean 남길 확률 (뱀서 0.1 → 0.65)');
+  assert.deepEqual([weaponStats('git_clean', 1).chance, weaponStats('git_clean', 8).chance], [0.4, 0.95], 'git clean 남길 확률 (뱀서 0.1 → 0.65, 0.5.0 에서 +0.15)');
   assert.deepEqual([weaponStats('regex', 1).speed * weaponStats('regex', 1).dur, weaponStats('logic_bomb', 1).speed * weaponStats('logic_bomb', 1).dur], [240, 210], '사거리');
   assert.equal(weaponStats('broadcast', 8).speed, 260 * 1.25, '7단계부터 +25%');
   assert.deepEqual([weaponStats('ctrl_x', 1).area, weaponStats('sprint', 1).area], [64, 56]);
@@ -452,7 +452,7 @@ test('패시브: 배포 기도가 있으면 가끔 선택지가 4개, 없으면 
   };
   assert.ok(count(0).every((n) => n === 3));
   const lucky = count(5).filter((n) => n === 4).length / 200;
-  assert.ok(lucky > 0.22 && lucky < 0.45, `5단계: 운 1.5 → 1 - 1/1.5 = 약 33% (${lucky})`);
+  assert.ok(lucky > 0.32 && lucky < 0.54, `5단계: 운 1.75 → 1 - 1/1.75 = 약 43% (${lucky})`);
 });
 
 test('패시브: 운영 서버 직접 수정은 내 주변에 나오는 적을 더 세고 빠르게, 더 자주 나오게 한다', () => {

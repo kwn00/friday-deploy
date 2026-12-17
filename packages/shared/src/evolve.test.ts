@@ -683,9 +683,9 @@ test('git reset --hard: 치명타는 25% × 2배이고, 확률에 운(배포 기
   };
   assert.equal(dmgWith(0, 0.24), st.dmg * 2, '25% 안: 두 배');
   assert.equal(dmgWith(0, 0.3), st.dmg, '25% 밖: 그대로');
-  // 배포 기도 5단계: 운 ×1.5 → 37.5%
-  assert.equal(dmgWith(5, 0.3), st.dmg * 2, '배포 기도로 치명타가 잦아진다');
-  assert.equal(dmgWith(5, 0.38), st.dmg);
+  // 배포 기도 5단계: 운 ×1.75 → 43.75%
+  assert.equal(dmgWith(5, 0.43), st.dmg * 2, '배포 기도로 치명타가 잦아진다');
+  assert.equal(dmgWith(5, 0.45), st.dmg);
   // 재료인 롤백에는 치명타가 없다
   const e = enemy(9611, p.x + 50, p.y);
   w.rng = () => 0;

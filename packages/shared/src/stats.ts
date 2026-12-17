@@ -42,8 +42,8 @@ export const recoveryOf = (p: HasUpgrades): number => 0.5 * lv(p, 'work_life');
  */
 export const HEAL_AMOUNT = 30;
 export const healAmountOf = (p: HasUpgrades): number => HEAL_AMOUNT * (1 + 0.2 * lv(p, 'work_life'));
-/** 운: 기본 1, 배포 기도 단계마다 +0.1 (뱀서 Clover) */
-export const luckOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'deploy_prayer');
+/** 운: 배포 기도 단계마다 +15% (0.5.0. 그 전에는 +10%: 0.4.0 통계로 고른 비율 10%) */
+export const luckOf = (p: HasUpgrades): number => 1 + 0.15 * lv(p, 'deploy_prayer');
 /** 레벨업 선택지가 하나 더(4개) 나올 확률: 1 - 1/운 (뱀서) */
 export const extraOfferChanceOf = (p: HasUpgrades): number => 1 - 1 / luckOf(p);
 /**
