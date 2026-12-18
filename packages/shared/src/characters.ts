@@ -43,9 +43,9 @@ export interface CharacterDef {
 
 export const CHARACTERS: Record<CharacterId, CharacterDef> = {
   junior: { name: '신입 개발자', short: '신입', icon: '🧑‍💻', blurb: '무난하다. 처음이라면 이 사람', mods: {} },
-  senior: { name: '시니어 개발자', short: '시니어', icon: '🧓', blurb: '체력 +30%, 방어 +1 / 이동 -15%', mods: { hp: 1.3, armor: 1, speed: 0.85 } },
-  startup: { name: '스타트업 개발자', short: '스타트업', icon: '🏃', blurb: '이동 +15%, 쿨다운 -10% / 체력 -30%', mods: { speed: 1.15, cd: 0.9, hp: 0.7 } },
-  devops: { name: '데브옵스 엔지니어', short: '데브옵스', icon: '🛠️', blurb: '줍기 +50%, 경험치 +10% / 피해 -10%', mods: { pickup: 1.5, growth: 1.1, might: 0.9 } },
+  senior: { name: '시니어 개발자', short: '시니어', icon: '🧓', blurb: '체력 +40%, 방어 +1 / 이동 -7%', mods: { hp: 1.4, armor: 1, speed: 0.93 } },
+  startup: { name: '스타트업 개발자', short: '스타트업', icon: '🏃', blurb: '이동 +7%, 쿨다운 -10% / 체력 -30%', mods: { speed: 1.07, cd: 0.9, hp: 0.7 } },
+  devops: { name: '데브옵스 엔지니어', short: '데브옵스', icon: '🛠️', blurb: '줍기 +50%, 경험치 +15% / 피해 -5%', mods: { pickup: 1.5, growth: 1.15, might: 0.95 } },
 };
 
 export const isCharacter = (v: unknown): v is CharacterId => typeof v === 'string' && (CHARACTER_IDS as readonly string[]).includes(v);

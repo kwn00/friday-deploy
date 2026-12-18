@@ -39,45 +39,140 @@ export const PAL: Record<string, string> = {
   Q: '#5e3a24',
   x: '#1c1220', // 월요일 아침의 몸 (거의 검정)
   X: '#3d2a44',
+  // 1.0.0 그림 다시 그리기: 재질마다 중간·그늘 톤
+  a: '#d99a7a', // 피부 그늘
+  C: '#4a68a8', // 청바지
+  D: '#2f4478', // 청바지 그늘
+  H: '#3b2a22', // 갈색 머리 그늘
+  v: '#e8e1d0', // 흰 셔츠
+  V: '#a89a86', // 셔츠·머리 그늘 (회갈색)
+  F: '#c4673a', // 주황 그늘
+  K: '#2b2b3d', // 짙은 회색 (헤드폰·헤드셋)
+  L: '#e6e9f2', // 흰머리 밝은 곳
+  M: '#7b5a3c', // 카디건 그늘
+  Z: '#1f5f3a', // 짙은 초록 (비니)
+  W: '#ffffff',
 };
 
-/** 후드티 + 헤드폰 + 노트북을 든 개발자 (2프레임 걷기) */
-export const DEV_A = [
-  '....kkkkkk....',
-  '...khhhhhhk...',
-  '..kdhhhhhhdk..',
-  '..kdssssssdk..',
-  '..kdskssksdk..',
-  '...kssssssk...',
-  '..kkbssssbkk..',
-  '.kbbbbbbbbbbk.',
-  '.kbbkllllkbbk.',
-  '.ksbklgglkbsk.',
-  '..kkkllllkkk..',
-  '...kBBkkBBk...',
-  '...kBBk.kBBk..',
-  '...kkk..kkk...',
-];
-export const DEV_B = [...DEV_A.slice(0, 11), '...kBBkkBBk...', '..kBBk..kBBk..', '..kkk...kkk...'];
+/** 캐릭터 그림의 크기 (1.0.0): 폭 14, 높이 16. 오른쪽을 본다 (왼쪽으로 갈 때는 뒤집어 그린다) */
+export const DEV_W = 14;
+export const DEV_H = 16;
+/** 걷는 그림 장수 */
+export const DEV_FRAMES = 4;
 
-/**
- * 캐릭터별 색 (0.9.0): 개발자 그림의 글자(색)를 바꾼다. 신입 개발자는 그대로 (0.9.0 전과 같은 그림).
- * 바꾸는 것은 머리(h)와 후드티(b)뿐이라 테마의 장식(크리스마스 모자 등)은 그대로 얹힌다. 음영은 구울 때 똑같이 들어간다 (shade.ts)
+/*
+ * 캐릭터 (1.0.0 다시 그림): 머리 8줄 + 몸 5줄 + 다리 3줄. 걷기는 4장이다:
+ * 0 왼발 앞 · 1 지나가기(몸이 한 칸 내려온다) · 2 오른발 앞 · 3 지나가기. 서 있을 때는 0번.
  */
-export const CHARACTER_COLORS: Record<CharacterId, Record<string, string>> = {
-  junior: {},
-  // 흰머리 + 갈색 카디건
-  senior: { h: 'l', b: 'q' },
-  // 주황 후드티
-  startup: { b: 'o' },
-  // 짙은 머리 + 초록 후드티
-  devops: { h: 'X', b: 'g' },
-};
+type Parts = { head: string[]; torso: string[] };
+const LEGS_CONTACT_A = ['...kCCkkCDk...', '..kCDk..kCDk..', '..kWwk...kWwk.'];
+const LEGS_CONTACT_B = ['...kCDkkCCk...', '...kCDkkCDk...', '..kWwkk.kWwk..'];
+const LEGS_PASS_A = ['...kCDkCDk....', '...kWwkWwk....'];
+const LEGS_PASS_B = ['....kCDkCDk...', '....kWwkWwk...'];
+const BLANK = '.'.repeat(14);
 
-/** 캐릭터의 개발자 그림 (테마의 그림에서 색만 바꾼다) */
-export function devArt(rows: readonly string[], char: CharacterId): string[] {
-  return recolor(rows, CHARACTER_COLORS[char]);
+function frames(p: Parts): string[][] {
+  const up = [...p.head, ...p.torso];
+  return [
+    [...up, ...LEGS_CONTACT_A],
+    [BLANK, ...up, ...LEGS_PASS_A],
+    [...up, ...LEGS_CONTACT_B],
+    [BLANK, ...up, ...LEGS_PASS_B],
+  ];
 }
+
+// 신입: 헤드폰, 갈색 머리, 파란 후드티(끈), 노트북
+const JUNIOR = frames({
+  head: [
+    '....kKKKKk....',
+    '...kkhhhhkk...',
+    '..khhhhhhhhk..',
+    '.kKhhHhhhhhhk.',
+    '.kKhHsssssshk.',
+    '.kKHssskssksk.',
+    '.kKasssssssk..',
+    '..kkasssssk...',
+  ],
+  torso: [
+    '..kBbbbbbbbk..',
+    '.kBbbwbbwbbbk.',
+    '.kBslllllllsk.',
+    '..kknnnnnnnk..',
+    '...kBbbbbBk...',
+  ],
+});
+
+// 시니어: 흰머리(옆만), 안경, 갈색 카디건 + 흰 셔츠, 커피 머그
+const SENIOR = frames({
+  head: [
+    '..............',
+    '....kkkkkk....',
+    '...kLLLLLLkk..',
+    '..kLlllllLLLk.',
+    '..klllsssssk..',
+    '..klsKwKKwKsk.',
+    '..kVasLllLsk..',
+    '...kkalllk....',
+  ],
+  torso: [
+    '..kqqvvvvqqk..',
+    '.kqqqvvvvqqqk.',
+    '.kMqqqvvqkwwk.',
+    '.kMsqqvvqkwwkk',
+    '..kMqqvvqMkk..',
+  ],
+});
+
+// 스타트업: 거꾸로 쓴 주황 모자, 주황 후드티, 에너지 드링크
+const STARTUP = frames({
+  head: [
+    '...kkkkk......',
+    '..kOoooookk...',
+    '.kOooooooook..',
+    'kkkkhhhhhhhk..',
+    '..khhssssshk..',
+    '..khssksskssk.',
+    '..kasssssssk..',
+    '...kkasssak...',
+  ],
+  torso: [
+    '..kOoooooook..',
+    '.kOooyoooyook.',
+    '.kOosoooookgk.',
+    '..kFoooooookk.',
+    '...kFoooooFk..',
+  ],
+});
+
+// 데브옵스: 비니, 헤드셋 마이크, 초록 후드티, 무전기
+const DEVOPS = frames({
+  head: [
+    '.....kkk......',
+    '...kkZZZkk....',
+    '..kZGZGZGZk...',
+    '.kZGZGZGZGZk..',
+    '.kKXXssssXXk..',
+    '.kKXssksskssk.',
+    '.kKassssssk...',
+    '..kkKKKKnk....',
+  ],
+  torso: [
+    '..kGgggggggk..',
+    '.kGggwgggwggk.',
+    '.kGgggggggkdk.',
+    '..kGggggggkck.',
+    '...kGggggGkk..',
+  ],
+});
+
+
+/** 캐릭터별 걷는 그림 4장 */
+export const CHARACTER_ART: Record<CharacterId, string[][]> = {
+  junior: JUNIOR,
+  senior: SENIOR,
+  startup: STARTUP,
+  devops: DEVOPS,
+};
 
 /** 같은 그림을 글자(색)만 바꿔서 */
 function recolor(rows: readonly string[], map: Record<string, string>): string[] {
@@ -140,21 +235,86 @@ class Pixels {
 
 /* ───────────── 적 ───────────── */
 
-const BUG = ['.k......k.', '..k.kk.k..', '..kRrrRk..', '.krkrrkrk.', 'kkrrkkrrkk', '.krkrrkrk.', 'k.kRrrRk.k', '...kkkk...'];
+/** 버그: 동그란 무당벌레 (1.0.0 다시 그림). 다리가 번갈아 움직인다 */
+const BUG = [
+    '.k......k.',
+    '..k.kk.k..',
+    '..kRrrRk..',
+    '.kRrrrrrk.',
+    'kWkrRRrkWk',
+    'kkrrrrrrkk',
+    '.krrRRrrk.',
+    'k.kRrrRk.k',
+    '...kkkk...',
+];
+const BUG_ALT = [
+    '..k....k..',
+    '..k.kk.k..',
+    '..kRrrRk..',
+    'kkRrrrrrkk',
+    '.WkrRRrkW.',
+    '.krrrrrrk.',
+    'kkrrRRrrkk',
+    '..kRrrRk..',
+    '...kkkk...',
+];
 
+/** NullPointerException: 떠다니는 유령 (아래 자락이 번갈아 흔들린다) */
+const NULL_PTR = [
+    '..kkkkkk..',
+    '.kWwwwwwk.',
+    'kWwwwwwwlk',
+    'kwkkwwkklk',
+    'kwkWwwkWlk',
+    'kwwwwwwwlk',
+    'kwwwkkwwlk',
+    'klwwwwwwlk',
+    'klwlwwlwlk',
+    'kl.klk.klk',
+    '.k..k...k.',
+];
+const NULL_PTR_ALT = [
+    '..kkkkkk..',
+    '.kWwwwwwk.',
+    'kWwwwwwwlk',
+    'kwkkwwkklk',
+    'kwkWwwkWlk',
+    'kwwwwwwwlk',
+    'kwwwkkwwlk',
+    'klwwwwwwlk',
+    'kllwwlwwlk',
+    'k.klk.klk.',
+    '..k...k...',
+];
+
+/** Merge Conflict: 빨강/초록 반쪽 덩어리 (1.0.0: 몸을 움츠리며 눈을 깜빡인다) */
 const MERGE_CONFLICT = [
-  '...kkkkkkkk...',
-  '..krrrrggggk..',
-  '.krrrrrgggggk.',
-  'krrwwrrggwwggk',
-  'krrwkrrggkwggk',
-  'krrrrrrggggggk',
-  'krrkrrkkggkggk',
-  'kRrrkkrggkkgGk',
-  'kRRrrrrggggGGk',
-  '.kRRrrrgggGGk.',
-  '..kRRRRGGGGk..',
-  '...kkkkkkkk...',
+    '...kkkkkkkk...',
+    '..krrrrggggk..',
+    '.krrrrrgggggk.',
+    'krrWwrrggWwggk',
+    'krrwkrrggkwggk',
+    'krrrrrrggggggk',
+    'krrkrrkkggkggk',
+    'kRrrkkrggkkgGk',
+    'kRRrrrrggggGGk',
+    '.kRRrrrgggGGk.',
+    '..kRRRRGGGGk..',
+    '...kkkkkkkk...',
+];
+const MERGE_CONFLICT_ALT = [
+    '..............',
+    '...kkkkkkkk...',
+    '..krrrrggggk..',
+    '.krrrrrgggggk.',
+    'krrkkrrggkkggk',
+    'krrrrrrggggggk',
+    'krrkrrkkggkggk',
+    'kRrrkkrggkkgGk',
+    'kRRrrrrggggGGk',
+    'kRRRrrrgggGGGk',
+    '.kRRRRRGGGGGk.',
+    '..kkkkkkkkkk..',
 ];
 
 /** 왕버그: 왕관을 쓴 큰 버그 (보스) */
@@ -210,8 +370,8 @@ const TYPO = [
 ];
 
 /** 머지 지옥: 더 크고 어두운 Merge Conflict 에 뿔 */
-function mergeHell(): string[] {
-  const body = recolor(MERGE_CONFLICT, { r: 'e', R: 'E', g: 'G', G: 'z', w: 'y' });
+function mergeHell(rows: readonly string[] = MERGE_CONFLICT): string[] {
+  const body = recolor(rows, { r: 'e', R: 'E', g: 'G', G: 'z', w: 'y', W: 'y' });
   const p = new Pixels(16, 15);
   p.stamp(1, 3, body);
   p.stamp(2, 0, ['k..........k', 'okk......kko', '.ook....koo.', '..o......o..']);
@@ -380,12 +540,13 @@ const COMMENTED_OUT = [
 ];
 
 /** 매직 넘버: 몸에 42 가 박힌 보라색 구슬 */
-function magicNumber(): string[] {
+function magicNumber(shine = 0): string[] {
   const p = new Pixels(12, 12);
   p.ellipse(6, 6, 5.5, 5.5, 'p');
   p.ellipse(6.6, 6.6, 5, 5, 'P', 'p');
   p.ellipse(5.6, 5.6, 4.4, 4.4, 'p');
-  p.set(3, 3, 'w').set(4, 2, 'w');
+  if (shine === 0) p.set(3, 3, 'w').set(4, 2, 'w');
+  else p.set(7, 2, 'w').set(8, 3, 'w'); // 구르면서 반짝임이 옮겨 간다
   p.stamp(3, 5, ['w.w.ww', 'www..w', '..w.w.', '..w.ww']);
   p.outline();
   return p.rows();
@@ -469,19 +630,7 @@ function y2k(): string[] {
 export const ENEMY_ART: Record<EnemyId, string[]> = {
   bug: BUG,
   bug_red: recolor(BUG, { r: 'e', R: 'E' }),
-  null_ptr: [
-    '..kkkkkk..',
-    '.kwwwwwwk.',
-    'kwwwwwwwwk',
-    'kwkkwwkkwk',
-    'kwkkwwkkwk',
-    'kwwwwwwwwk',
-    'kwwwkkwwwk',
-    'klwwwwwwlk',
-    'klwlwwlwlk',
-    'kl.klk.klk',
-    '.k..k...k.',
-  ],
+  null_ptr: NULL_PTR,
   off_by_one: OFF_BY_ONE,
   typo: TYPO,
   merge_conflict: MERGE_CONFLICT,
@@ -540,10 +689,50 @@ export const ENEMY_ART: Record<EnemyId, string[]> = {
   y2k: y2k(),
 };
 
+/**
+ * 웅크리기: 그림 아래쪽에서 바로 위 줄과 가장 비슷한 줄 하나를 빼고, 위에 빈 줄을 붙인다 (크기는 그대로).
+ * 손으로 두 번째 장면을 그리지 않은 적은 이것으로 숨 쉬듯 들썩인다 (1.0.0)
+ */
+export function squash(rows: readonly string[]): string[] {
+  const h = rows.length;
+  const w = rows[0]!.length;
+  let best = -1;
+  let bestDiff = Infinity;
+  for (let y = Math.max(1, Math.ceil(h * 0.5)); y < Math.max(2, Math.floor(h * 0.85)); y++) {
+    let diff = 0;
+    for (let x = 0; x < w; x++) if (rows[y]![x] !== rows[y - 1]![x]) diff++;
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = y;
+    }
+  }
+  return ['.'.repeat(w), ...rows.slice(0, best), ...rows.slice(best + 1)];
+}
+
+/** 적의 두 번째 장면 (1.0.0). 첫 장면(ENEMY_ART)과 크기가 같다. 손으로 그린 것 말고는 squash() 로 만든다 */
+const HAND_ALT: Partial<Record<EnemyId, string[]>> = {
+  bug: BUG_ALT,
+  bug_red: recolor(BUG_ALT, { r: 'e', R: 'E' }),
+  null_ptr: NULL_PTR_ALT,
+  merge_conflict: MERGE_CONFLICT_ALT,
+  merge_hell: mergeHell(MERGE_CONFLICT_ALT),
+  typo: [...TYPO.slice(0, -3), '.e...e...e', 'e.e.e.e.e.', '...e...e..'],
+  magic_number: magicNumber(1),
+  // 해골이 턱을 딱딱거린다
+  dead_code: [...DEAD_CODE.slice(0, 9), '.kkkkkkkkkk.', '.kmmkmmkmmk.', '..kk.kk.kk..'],
+  // 아래 자락이 번갈아 흔들린다
+  commented_out: [...COMMENTED_OUT.slice(0, 9), 'klkllkllk.', '.kk.kk.kk.'],
+  bug_swarm: ['........', '.l.kk.l.', 'lwkppkwl', 'lkpeepkl', '.kppppk.', 'k.kPPk.k', '...kk...'],
+  todo_swarm: ['........', '.lkkkkl.', 'lwyyyywl', '.kyekyk.', '.kyyyyk.', '.kYYYYk.', '..kkkk..'],
+};
+export const ENEMY_ALT: Record<EnemyId, string[]> = Object.fromEntries(
+  (Object.keys(ENEMY_ART) as EnemyId[]).map((id) => [id, HAND_ALT[id] ?? squash(ENEMY_ART[id])]),
+) as Record<EnemyId, string[]>;
+
 /* ───────────── 투사체 · 소환물 ───────────── */
 
 export const SHOT_ART: Record<ShotKind, string[]> = {
-  log: ['.kkkk.', 'kwwwwk', 'kwyywk', 'kwwwwk', '.kkkk.'],
+  log: ['.kkkkk.', 'kwwwwlk', 'kwnnnlk', 'kwwwwlk', 'kwyyylk', '.kkkkk.'],
   regex: ['k..k..k', '.kpkpk.', '..kpk..', 'kpppppk', '..kpk..', '.kpkpk.', 'k..k..k'],
   ai: ['...k...', '..kck..', '.kcwck.', 'kcwwwck', '.kcwck.', '..kck..', '...k...'],
   /** 벽돌책: 빨간 표지에 제목 띠, 아래는 두꺼운 책장 */
@@ -551,11 +740,11 @@ export const SHOT_ART: Record<ShotKind, string[]> = {
   /** 롤백: 되돌리기 화살표 (↩) */
   rollback: ['..k......', '.kgkkkk..', 'kggggggk.', '.kgkkkggk', '..k...kgk', '..kkkkggk', '..kggggk.', '..kkkkk..'],
   /** 핑퐁: 주황 탁구공 */
-  ping: ['.kkkk.', 'kwwook', 'kwoook', 'koooYk', 'kooYYk', '.kkkk.'],
+  ping: ['..kkk..', '.kwook.', 'kwooook', 'kooooFk', 'koooFFk', '.kFFFk.', '..kkk..'],
   /** 브로드캐스트·멀티캐스트: 작은 편지 봉투 (패킷) */
-  packet: ['kkkkkkk', 'kbwwwbk', 'kwbwbwk', 'kwwbwwk', 'kkkkkkk'],
+  packet: ['kkkkkkkkk', 'kwkwwwkbk', 'kwwkwkwwk', 'kwwwkwwwk', 'kwwwwwwwk', 'kVVVVVVVk', 'kkkkkkkkk'],
   /** 멀티스레드: 실을 끌고 가는 분홍 바늘 머리 (실은 render.ts 가 날아온 쪽으로 그린다) */
-  bomb: ['.kkk.', 'kwffk', 'kfffk', 'kffek', '.kkk.'],
+  bomb: ['.kkkk.', 'kWfffk', 'kffffk', 'kfffek', 'kffeek', '.kkkk.'],
   /** 카나리아: 날개를 편 노란 새 (오른쪽을 본다. 왼쪽으로 날 때는 뒤집어 그린다) */
   canary: ['k.....k....', 'kYk..kYk...', '.kYkkYkkk..', '..kyyyykyk.', '..kyyyyyyok', '...kyyyyk..', '....kkkk...'],
   /** 야근 부엉이: 보라색 밤 부엉이 (앞을 본다) */
@@ -563,11 +752,11 @@ export const SHOT_ART: Record<ShotKind, string[]> = {
   /** 키보드 고양이: 주황 고양이 얼굴 */
   cat: ['k......k', 'kok..kok', 'kookkook', 'kooooook', 'kgkoogkk', 'kooroook', '.kooook.', '..kkkk..'],
   /** 날아가는 커밋 (커밋 히스토리가 멈췄을 때): 가운데에 점이 있는 초록 커밋 (꼬리는 render.ts 가 그린다) */
-  drill: ['..kkk..', '.kgggk.', 'kgwgggk', 'kggkggk', 'kgggGGk', '.kgGGk.', '..kkk..'],
+  drill: ['..kkk..', '.kgggk.', 'kggkggk', 'kgkwkgk', 'kggkGGk', '.kGGGk.', '..kkk..'],
   /** 디버거의 중단점: 편집기 줄 번호 옆의 빨간 점 */
-  breakpoint: ['.kkkk.', 'krreek', 'krweek', 'keeeEk', 'keeEEk', '.kkkk.'],
+  breakpoint: ['..kkk..', '.keeek.', 'kewweek', 'keweeEk', 'keeeEEk', '.kEEEk.', '..kkk..'],
   /** 웹소켓: 번개가 흐르는 하늘색 공 */
-  socket: ['..kkk..', '.kcwck.', 'kcwcYck', 'kccYcck', 'kcYccck', '.kccck.', '..kkk..'],
+  socket: ['..kkk..', '.kccck.', 'kccYyck', 'kcYYcck', 'kccYYck', '.kcYck.', '..kkk..'],
   /**
    * 24시간 모니터링의 감시 새: 카나리아의 노란 날개를 크게 편 보라 부엉이, 머리에 빨간 녹화 불빛.
    * 카나리아(11px)·부엉이(8px)보다 확실히 크게 (17px). 좌우 대칭이라 뒤집어 그리지 않는다
@@ -590,7 +779,7 @@ export const SHOT_ART: Record<ShotKind, string[]> = {
 /* ───────────── 그 밖의 것 ───────────── */
 
 /** 경험치 (커밋): 색 단계마다 파랑(2 이하) · 초록(9 이하) · 빨강(그 위, 조금 크다) */
-const GEM = ['..kk..', '.kggk.', 'kgwggk', 'kggGgk', '.kgGk.', '..kk..'];
+const GEM = ['...k...', '..kgk..', '.kgwgk.', 'kgwgggk', '.kgGGk.', '..kGk..', '...k...'];
 export const GEM_ART: [string[], string[], string[]] = [
   recolor(GEM, { g: 'b', G: 'B' }),
   GEM,
@@ -599,7 +788,7 @@ export const GEM_ART: [string[], string[], string[]] = [
 
 export const MISC_ART = {
   duck: ['..kkkk...', '.kyyyyk..', '.kykyyokk', '.kyyyyook', 'kkyyyykk.', 'kyyyyyyk.', 'kyYYYyyk.', '.kkkkkk..'],
-  grave: ['..kkkk..', '.kllllk.', 'kllkkllk', 'klkllklk', 'kllkkllk', 'kllllllk', 'kddddddk', 'kkkkkkkk'],
+  grave: ['..kkkk..', '.kllllk.', 'klllkllk', 'kllkkklk', 'klllkllk', 'kllllllk', 'kZZZZZZk', 'kkkkkkkk'],
 } satisfies Record<string, string[]>;
 
 /** 회복 아이템: 야근 피자 한 조각 (적이 떨어뜨리는 것과 필드 아이템이 같은 그림) */

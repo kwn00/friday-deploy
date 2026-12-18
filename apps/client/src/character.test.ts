@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { CHARACTERS, CHARACTER_IDS, DEFAULT_CHARACTER } from '@friday-deploy/shared';
 import { emptyProgress } from './achievements';
 import { boardCharacters, characterLabel, characterLine, characterOptions, characterTip, readCharacter, rosterCharacter } from './character';
-import { CHARACTER_COLORS, DEV_A, DEV_B, PAL, devArt } from './art';
+import { CHARACTER_ART, DEV_FRAMES, DEV_H, DEV_W, PAL } from './art';
 
 test('캐릭터 고르기: 진행이 없으면 모두 열려 있고, 처음 진행에서는 신입만 열려 있다 (잠긴 것은 여는 방법을 보인다)', () => {
   assert.deepEqual(characterOptions().map((o) => [o.id, o.index, o.locked]), CHARACTER_IDS.map((id, i) => [id, i, false]));
@@ -32,16 +32,21 @@ test('캐릭터: 사람 목록의 값은 목록에 있는 것만, 이름과 아�
   assert.equal(characterLine('senior'), `${CHARACTERS.senior.icon} ${CHARACTERS.senior.name} · ${CHARACTERS.senior.blurb}`);
 });
 
-test('캐릭터 그림: 신입은 지금 그림 그대로, 나머지는 팔레트에 있는 색으로 바꾼 그림이고 서로 다르다', () => {
-  assert.deepEqual(devArt(DEV_A, 'junior'), DEV_A);
+test('캐릭터 그림 (1.0.0): 캐릭터마다 걷는 그림 4장, 크기가 같고 팔레트에 있는 색만 쓰며 서로 다르다', () => {
   const seen = new Set<string>();
   for (const id of CHARACTER_IDS) {
-    for (const v of Object.values(CHARACTER_COLORS[id])) assert.ok(PAL[v], `${id}: ${v}`);
-    for (const rows of [DEV_A, DEV_B]) {
-      const art = devArt(rows, id);
-      assert.deepEqual(art.map((r) => r.length), rows.map((r) => r.length), id);
+    const frames = CHARACTER_ART[id];
+    assert.equal(frames.length, DEV_FRAMES, id);
+    for (const rows of frames) {
+      assert.equal(rows.length, DEV_H, id);
+      for (const row of rows) {
+        assert.equal(row.length, DEV_W, `${id}: ${row}`);
+        for (const ch of row) assert.ok(ch === '.' || PAL[ch], `${id}: ${ch}`);
+      }
+      // 발은 맨 아래 줄에 닿는다 (그림자 자리가 캐릭터마다·장면마다 같다)
+      assert.match(rows[DEV_H - 1]!, /[^.]/, id);
     }
-    seen.add(devArt(DEV_A, id).join('\n'));
+    seen.add(frames[0]!.join('\n'));
   }
   assert.equal(seen.size, CHARACTER_IDS.length, '캐릭터마다 그림이 다르다');
 });

@@ -20,11 +20,13 @@ import {
   type ZoneKind,
 } from '@friday-deploy/shared';
 import type { Input } from './input';
-import { DIGIT_ADVANCE, EVO_GLOW, labelSprite, loadSprites, scaleSprites, textSprite, upscale, type Sprite, type SpriteSet } from './sprites';
+import { DIGIT_ADVANCE, EVO_GLOW, bake, fromPixels, labelSprite, loadSprites, scaleSprites, textSprite, upscale, type Sprite, type SpriteSet } from './sprites';
 import { Timeline, type Sample } from './timeline';
 import { Predictor } from './predict';
 import { SoundCues, insideAny, wipesBetween, type Cue } from './sound-cues';
-import { THEMES, floorOf, type Floor, type Theme } from './themes';
+import { THEMES, devFrames, floorOf, type Floor, type Theme } from './themes';
+import { FLOOR_PROPS, FLOOR_TILE, TILE_VARIANTS, floorTilePixels } from './floor';
+import { DEV_FRAMES } from './art';
 import { cameraPx, computeView, toScreen } from './view';
 import { hiddenAt, pickEdgeTargets, placeEdge, type Box, type EdgeTarget } from './edge';
 
@@ -40,6 +42,10 @@ interface Particle {
 }
 
 /** 피격 이펙트 길이(ms): 앞부분은 흰색으로 번쩍이고, 전체 동안 살짝 밀려났다 돌아온다 */
+/** 걷는 그림 한 장을 보여 주는 시간 (4장이라 한 걸음 주기는 0.48초) */
+const WALK_FRAME_MS = 120;
+/** 적 그림 한 장면이 보이는 시간 (ms) */
+const ENEMY_FRAME_MS = 260;
 const HIT_MS = 150;
 const HIT_FLASH_MS = 70;
 /** 밀려나는 거리 (논리 픽셀). 화면 표현일 뿐이고 서버의 적 위치는 바뀌지 않는다 */
@@ -205,7 +211,7 @@ interface Index {
   g: Map<number, Row>;
 }
 
-const TILE = 32;
+const TILE = FLOOR_TILE;
 
 function hash(x: number, y: number): number {
   let h = (x * 374761393 + y * 668265263) | 0;
@@ -255,6 +261,10 @@ export class Renderer {
   private base: SpriteSet;
   private spr!: SpriteSet;
   private glyphs: Sprite[][] = [];
+  /** 바닥 칸 무늬 [바둑판 밝은/어두운][무늬 번호], 현재 배율로 키운 것 (1.0.0) */
+  private tiles: Sprite[][] = [];
+  /** 바닥 소품, 현재 배율로 키운 것 */
+  private props: Sprite[] = [];
   /** 바닥 색·글자, 내리는 것, 캐릭터 그림 (themes.ts) */
   private theme: Theme = THEMES.default;
   /** 지금 판의 스테이지 (바닥만 달라진다). 서버가 사람 목록에 실어 준다 */
@@ -300,7 +310,7 @@ export class Renderer {
     private input: Input,
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
-    this.base = loadSprites(this.theme.dev);
+    this.base = loadSprites((c) => devFrames(this.theme, c));
     this.resize();
     window.addEventListener('resize', () => this.resize());
     window.visualViewport?.addEventListener('resize', () => this.resize());
@@ -319,6 +329,10 @@ export class Renderer {
       this.spr = scaleSprites(this.base, v.scale);
       const floor = this.floor;
       this.glyphs = floor.glyphColors.map((color) => floor.glyphs.map((g) => upscale(textSprite(g, color), v.scale)));
+      this.tiles = [false, true].map((dark) =>
+        Array.from({ length: TILE_VARIANTS }, (_, i) => upscale(fromPixels(floorTilePixels(floor, dark, i)), v.scale)),
+      );
+      this.props = FLOOR_PROPS[floor.props].map((rows) => upscale(bake(rows), v.scale));
       this.nameSprites.clear();
     }
     if (this.canvas.width !== v.pxW || this.canvas.height !== v.pxH) {
@@ -345,7 +359,7 @@ export class Renderer {
   setTheme(theme: Theme): void {
     if (theme === this.theme) return;
     this.theme = theme;
-    this.base = loadSprites(theme.dev);
+    this.base = loadSprites((c) => devFrames(theme, c));
     this.flakes = [];
     this.scale = 0; // 다음 resize() 가 현재 배율로 모두 다시 키운다
     this.resize();
@@ -671,7 +685,9 @@ export class Renderer {
       const wob = id === 'null_ptr' && !frozen ? Math.sin(now / 250 + e[0]) * 2 : 0;
       let ex = mix(p?.[2], e[2]);
       let ey = mix(p?.[3], e[3]) + wob;
-      let sprite = frozen ? this.spr.enemyFrozen[id] : this.spr.enemy[id];
+      // 두 장면을 번갈아 그린다 (적마다 박자를 조금씩 어긋나게). 얼어 있거나 움직임 줄이기면 멈춘다
+      const step = !frozen && !this.calm && Math.floor((now + e[0] * 97) / ENEMY_FRAME_MS) % 2 === 1;
+      let sprite = frozen ? this.spr.enemyFrozen[id] : step ? this.spr.enemyAlt[id] : this.spr.enemy[id];
       const hitAt = this.hits.get(e[0]);
       let age = HIT_MS;
       if (hitAt !== undefined) {
@@ -773,20 +789,20 @@ export class Renderer {
       const ahead = mine && p[0] === curr.me.id && this.predictor.active;
       const moving = ahead ? this.predictor.moving : q ? Math.abs(q[1]! - p[1]) + Math.abs(q[2]! - p[2]) > 0.2 : false;
       const face = (ahead && this.predictor.facing) || p[3];
-      const frame = moving && Math.floor(now / 140) % 2 ? 1 : 0;
+      const frame = moving ? Math.floor(now / WALK_FRAME_MS) % DEV_FRAMES : 0;
       const shadow = this.spr.devShadow;
       ctx.drawImage(shadow, px - (shadow.width >> 1), py + 7 * S - (shadow.height >> 1));
       // 피해를 받지 않는 동안에는 깜빡인다: 되살아난 직후(p[7])는 느리게, 맞은 직후(p[12])는 빠르게.
       // 동작 줄이기 설정에서는 반투명으로만
       if (p[7]) ctx.globalAlpha = this.calm ? 0.6 : Math.floor(now / 90) % 2 ? 0.35 : 0.9;
       else if (p[12]) ctx.globalAlpha = this.calm ? 0.6 : Math.floor(now / 50) % 2 ? 0.2 : 1;
-      const body = this.spr.dev[this.charOf(p[0])][face < 0 ? 'l' : 'r'][frame];
+      const body = this.spr.dev[this.charOf(p[0])][face < 0 ? 'l' : 'r'][frame]!;
       blit(body, x, y);
       ctx.globalAlpha = 1;
       // 2단계 인증: 남은 방패 수만큼 색이 바뀌는 고리 (1 파랑, 2 초록, 3 노랑)
       if (p[11] > 0) this.drawShield(px, py, S, p[11], now);
       // 머리 위 체력바 / 이름
-      // 그림 꼭대기에서 4픽셀 위 (테마의 모자처럼 그림이 위로 솟으면 그만큼 올라간다. 기본 그림은 11픽셀 위)
+      // 그림 꼭대기에서 4픽셀 위 (테마의 모자처럼 그림이 위로 솟으면 그만큼 올라간다. 기본 그림은 12픽셀 위)
       const bx = px - 7 * S;
       const by = sy(y) - (body.height >> 1) - 4 * S;
       ctx.fillStyle = '#11111b';
@@ -854,7 +870,7 @@ export class Renderer {
       if (Math.abs(drift) > 0.05) this.ghostFace = drift < 0 ? 'l' : 'r';
       const moving = Math.abs(drift) + Math.abs(curr.view[1] - prev.view[1]) > 0.2;
       ctx.globalAlpha = 0.45;
-      blit(this.spr.dev[this.charOf(curr.me.id)][this.ghostFace][moving && Math.floor(now / 140) % 2 ? 1 : 0], cx, cy + (this.calm ? 0 : Math.sin(now / 320) * 1.5));
+      blit(this.spr.dev[this.charOf(curr.me.id)][this.ghostFace][moving ? Math.floor(now / WALK_FRAME_MS) % DEV_FRAMES : 0]!, cx, cy + (this.calm ? 0 : Math.sin(now / 320) * 1.5));
       ctx.globalAlpha = 1;
     }
 
@@ -1639,20 +1655,27 @@ export class Renderer {
     const y0 = Math.floor((camY - hy) / size);
     const x1 = Math.floor((camX - hx + pxW) / size);
     const y1 = Math.floor((camY - hy + pxH) / size);
+    // 1) 칸 무늬 (바둑판 두 색 × 무늬 몇 가지, 칸마다 해시로 고른다)
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
+        const hsh = hash(tx, ty);
+        ctx.drawImage(this.tiles[(tx + ty) & 1]![(hsh >>> 20) % TILE_VARIANTS]!, tx * size - camX + hx, ty * size - camY + hy);
+      }
+    }
+    // 2) 흩어진 코드 글자와 소품 (소품은 흐리게: 게임 속 물건과 헷갈리지 않게)
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const hsh = hash(tx, ty);
         const px = tx * size - camX + hx;
         const py = ty * size - camY + hy;
-        if ((tx + ty) & 1) {
-          ctx.fillStyle = floor.tile;
-          ctx.fillRect(px, py, size, size);
-        }
-        ctx.fillStyle = floor.dot;
-        ctx.fillRect(px, py, S, S);
-        const hsh = hash(tx, ty);
-        if (hsh % 5 === 0) {
+        if (hsh % 6 === 0) {
           const glyph = this.glyphs[hsh % 3 === 0 ? 0 : 1]![(hsh >>> 8) % floor.glyphs.length]!;
           ctx.drawImage(glyph, px + (4 + ((hsh >>> 4) % 10)) * S, py + (4 + ((hsh >>> 12) % 14)) * S);
+        } else if (hsh % 13 === 5 && this.props.length > 0) {
+          const prop = this.props[(hsh >>> 8) % this.props.length]!;
+          ctx.globalAlpha = 0.5;
+          ctx.drawImage(prop, px + (3 + ((hsh >>> 4) % 14)) * S, py + (3 + ((hsh >>> 12) % 14)) * S);
+          ctx.globalAlpha = 1;
         }
       }
     }

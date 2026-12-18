@@ -1,11 +1,11 @@
 /** 픽셀아트 스프라이트: 외부 이미지 없이 문자 그리드(art.ts) → 오프스크린 캔버스로 구워서 사용 */
 import { CHARACTER_IDS, ENEMY_IDS, FIELD_ITEM_KINDS, SHOT_KINDS, type CharacterId, type EnemyId, type FieldItemKind, type ShotKind } from '@friday-deploy/shared';
-import { DEV_A, DEV_B, devArt, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
+import { CHARACTER_ART, ENEMY_ALT, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
 import { rowsToPixels, shadePixels, shadowPixels, type Pixels } from './shade';
 
 export type Sprite = HTMLCanvasElement;
 
-function fromPixels(p: Pixels): Sprite {
+export function fromPixels(p: Pixels): Sprite {
   const c = document.createElement('canvas');
   c.width = Math.max(1, p.w);
   c.height = Math.max(1, p.h);
@@ -19,7 +19,7 @@ function fromPixels(p: Pixels): Sprite {
 }
 
 /** 글자 격자 그림을 굽는다. 0.7.0 부터는 굽는 순간 음영을 더한다 (shade.ts: 그래픽 기준 B) */
-function bake(rows: readonly string[], shade = true): Sprite {
+export function bake(rows: readonly string[], shade = true): Sprite {
   const raw = rowsToPixels(rows, PAL);
   return fromPixels(shade ? shadePixels(raw) : raw);
 }
@@ -152,16 +152,18 @@ function mapSprites<K extends string, V = Sprite>(keys: readonly K[], fn: (k: K)
   return out;
 }
 
-/** 걷는 그림 2프레임, 오른쪽과 왼쪽 */
+/** 걷는 그림 4장 (art.ts 의 DEV_FRAMES), 오른쪽과 왼쪽 */
 export interface DevSprites {
-  r: [Sprite, Sprite];
-  l: [Sprite, Sprite];
+  r: Sprite[];
+  l: Sprite[];
 }
 
 export interface SpriteSet {
   /** 캐릭터별 개발자 그림 (0.9.0) */
   dev: Record<CharacterId, DevSprites>;
   enemy: Record<EnemyId, Sprite>;
+  /** 걷는 두 번째 장면 (1.0.0). 크기는 enemy 와 같다 */
+  enemyAlt: Record<EnemyId, Sprite>;
   /** 피격 순간의 흰색 실루엣 */
   enemyHit: Record<EnemyId, Sprite>;
   /** 얼어 있는 적 (얼음빛을 덧입힌 것) */
@@ -209,18 +211,18 @@ export const EVO_GLOW: Record<ShotKind, string> = {
   watch: '#94e2d5',
 };
 
-/** @param dev 캐릭터 그림 2프레임 (테마마다 다를 수 있다. 없으면 기본 그림) */
-export function loadSprites(dev: readonly [readonly string[], readonly string[]] = [DEV_A, DEV_B]): SpriteSet {
+/** @param dev 캐릭터별 걷는 그림 (테마의 모자를 얹은 것. themes.ts 의 devFrames. 없으면 기본 그림) */
+export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[])[] = (c) => CHARACTER_ART[c]): SpriteSet {
   const devFor = (c: CharacterId): DevSprites => {
-    const a = bake(devArt(dev[0], c));
-    const b = bake(devArt(dev[1], c));
-    return { r: [a, b], l: [flip(a), flip(b)] };
+    const r = dev(c).map((f) => bake(f));
+    return { r, l: r.map(flip) };
   };
   const enemy = mapSprites(ENEMY_IDS, (id) => bake(ENEMY_ART[id]));
   const shots = mapSprites(SHOT_KINDS, (k) => bake(SHOT_ART[k]));
   return {
     dev: mapSprites(CHARACTER_IDS, devFor),
     enemy,
+    enemyAlt: mapSprites(ENEMY_IDS, (id) => bake(ENEMY_ALT[id])),
     enemyHit: mapSprites(ENEMY_IDS, (id) => whiten(enemy[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => freeze(enemy[id])),
     duck: bake(MISC_ART.duck),
@@ -257,9 +259,10 @@ export function scaleSprites(set: SpriteSet, k: number): SpriteSet {
   return {
     dev: mapSprites(CHARACTER_IDS, (c) => {
       const d = set.dev[c];
-      return { r: [up(d.r[0]), up(d.r[1])], l: [up(d.l[0]), up(d.l[1])] };
+      return { r: d.r.map(up), l: d.l.map(up) };
     }),
     enemy: mapSprites(ENEMY_IDS, (id) => up(set.enemy[id])),
+    enemyAlt: mapSprites(ENEMY_IDS, (id) => up(set.enemyAlt[id])),
     enemyHit: mapSprites(ENEMY_IDS, (id) => up(set.enemyHit[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => up(set.enemyFrozen[id])),
     duck: up(set.duck),

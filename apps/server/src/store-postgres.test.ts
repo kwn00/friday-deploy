@@ -422,6 +422,8 @@ describe('PostgreSQL 저장소: 시즌 0 으로 합치기 (0.x = 시즌 0)', { s
       // 1.0.0 (시즌 1) 이 뜨고 기록을 남긴다
       const one = await createPostgresStore(db.url, { currentSeason: 1 });
       await one.save(run(1, { id: 's1', time: 90 }));
+      assert.deepEqual((await one.load('solo', 0, 10)).map((r) => r.id), ['z'], '시즌 1 서버에서도 지난 시즌(0) 기록을 읽는다');
+      assert.deepEqual((await one.load('solo', 1, 10)).map((r) => r.id), ['s1'], '지금 시즌에는 시즌 0 기록이 섞이지 않는다');
       await one.close();
       // 문제가 생겨 0.x 로 되돌렸다
       const rollback = await createPostgresStore(db.url, { currentSeason: 0 });
