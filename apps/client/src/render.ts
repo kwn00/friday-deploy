@@ -43,6 +43,8 @@ interface Particle {
 /** 피격 이펙트 길이(ms): 앞부분은 흰색으로 번쩍이고, 전체 동안 살짝 밀려났다 돌아온다 */
 /** 걷는 그림 한 장을 보여 주는 시간 (4장이라 한 걸음 주기는 0.48초) */
 const WALK_FRAME_MS = 120;
+/** 적 그림 한 장면이 보이는 시간 (ms) */
+const ENEMY_FRAME_MS = 260;
 const HIT_MS = 150;
 const HIT_FLASH_MS = 70;
 /** 밀려나는 거리 (논리 픽셀). 화면 표현일 뿐이고 서버의 적 위치는 바뀌지 않는다 */
@@ -674,7 +676,9 @@ export class Renderer {
       const wob = id === 'null_ptr' && !frozen ? Math.sin(now / 250 + e[0]) * 2 : 0;
       let ex = mix(p?.[2], e[2]);
       let ey = mix(p?.[3], e[3]) + wob;
-      let sprite = frozen ? this.spr.enemyFrozen[id] : this.spr.enemy[id];
+      // 두 장면을 번갈아 그린다 (적마다 박자를 조금씩 어긋나게). 얼어 있거나 움직임 줄이기면 멈춘다
+      const step = !frozen && !this.calm && Math.floor((now + e[0] * 97) / ENEMY_FRAME_MS) % 2 === 1;
+      let sprite = frozen ? this.spr.enemyFrozen[id] : step ? this.spr.enemyAlt[id] : this.spr.enemy[id];
       const hitAt = this.hits.get(e[0]);
       let age = HIT_MS;
       if (hitAt !== undefined) {

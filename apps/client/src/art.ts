@@ -235,21 +235,86 @@ class Pixels {
 
 /* ───────────── 적 ───────────── */
 
-const BUG = ['.k......k.', '..k.kk.k..', '..kRrrRk..', '.krkrrkrk.', 'kkrrkkrrkk', '.krkrrkrk.', 'k.kRrrRk.k', '...kkkk...'];
+/** 버그: 동그란 무당벌레 (1.0.0 다시 그림). 다리가 번갈아 움직인다 */
+const BUG = [
+    '.k......k.',
+    '..k.kk.k..',
+    '..kRrrRk..',
+    '.kRrrrrrk.',
+    'kWkrRRrkWk',
+    'kkrrrrrrkk',
+    '.krrRRrrk.',
+    'k.kRrrRk.k',
+    '...kkkk...',
+];
+const BUG_ALT = [
+    '..k....k..',
+    '..k.kk.k..',
+    '..kRrrRk..',
+    'kkRrrrrrkk',
+    '.WkrRRrkW.',
+    '.krrrrrrk.',
+    'kkrrRRrrkk',
+    '..kRrrRk..',
+    '...kkkk...',
+];
 
+/** NullPointerException: 떠다니는 유령 (아래 자락이 번갈아 흔들린다) */
+const NULL_PTR = [
+    '..kkkkkk..',
+    '.kWwwwwwk.',
+    'kWwwwwwwlk',
+    'kwkkwwkklk',
+    'kwkWwwkWlk',
+    'kwwwwwwwlk',
+    'kwwwkkwwlk',
+    'klwwwwwwlk',
+    'klwlwwlwlk',
+    'kl.klk.klk',
+    '.k..k...k.',
+];
+const NULL_PTR_ALT = [
+    '..kkkkkk..',
+    '.kWwwwwwk.',
+    'kWwwwwwwlk',
+    'kwkkwwkklk',
+    'kwkWwwkWlk',
+    'kwwwwwwwlk',
+    'kwwwkkwwlk',
+    'klwwwwwwlk',
+    'kllwwlwwlk',
+    'k.klk.klk.',
+    '..k...k...',
+];
+
+/** Merge Conflict: 빨강/초록 반쪽 덩어리 (1.0.0: 몸을 움츠리며 눈을 깜빡인다) */
 const MERGE_CONFLICT = [
-  '...kkkkkkkk...',
-  '..krrrrggggk..',
-  '.krrrrrgggggk.',
-  'krrwwrrggwwggk',
-  'krrwkrrggkwggk',
-  'krrrrrrggggggk',
-  'krrkrrkkggkggk',
-  'kRrrkkrggkkgGk',
-  'kRRrrrrggggGGk',
-  '.kRRrrrgggGGk.',
-  '..kRRRRGGGGk..',
-  '...kkkkkkkk...',
+    '...kkkkkkkk...',
+    '..krrrrggggk..',
+    '.krrrrrgggggk.',
+    'krrWwrrggWwggk',
+    'krrwkrrggkwggk',
+    'krrrrrrggggggk',
+    'krrkrrkkggkggk',
+    'kRrrkkrggkkgGk',
+    'kRRrrrrggggGGk',
+    '.kRRrrrgggGGk.',
+    '..kRRRRGGGGk..',
+    '...kkkkkkkk...',
+];
+const MERGE_CONFLICT_ALT = [
+    '..............',
+    '...kkkkkkkk...',
+    '..krrrrggggk..',
+    '.krrrrrgggggk.',
+    'krrkkrrggkkggk',
+    'krrrrrrggggggk',
+    'krrkrrkkggkggk',
+    'kRrrkkrggkkgGk',
+    'kRRrrrrggggGGk',
+    'kRRRrrrgggGGGk',
+    '.kRRRRRGGGGGk.',
+    '..kkkkkkkkkk..',
 ];
 
 /** 왕버그: 왕관을 쓴 큰 버그 (보스) */
@@ -305,8 +370,8 @@ const TYPO = [
 ];
 
 /** 머지 지옥: 더 크고 어두운 Merge Conflict 에 뿔 */
-function mergeHell(): string[] {
-  const body = recolor(MERGE_CONFLICT, { r: 'e', R: 'E', g: 'G', G: 'z', w: 'y' });
+function mergeHell(rows: readonly string[] = MERGE_CONFLICT): string[] {
+  const body = recolor(rows, { r: 'e', R: 'E', g: 'G', G: 'z', w: 'y', W: 'y' });
   const p = new Pixels(16, 15);
   p.stamp(1, 3, body);
   p.stamp(2, 0, ['k..........k', 'okk......kko', '.ook....koo.', '..o......o..']);
@@ -475,12 +540,13 @@ const COMMENTED_OUT = [
 ];
 
 /** 매직 넘버: 몸에 42 가 박힌 보라색 구슬 */
-function magicNumber(): string[] {
+function magicNumber(shine = 0): string[] {
   const p = new Pixels(12, 12);
   p.ellipse(6, 6, 5.5, 5.5, 'p');
   p.ellipse(6.6, 6.6, 5, 5, 'P', 'p');
   p.ellipse(5.6, 5.6, 4.4, 4.4, 'p');
-  p.set(3, 3, 'w').set(4, 2, 'w');
+  if (shine === 0) p.set(3, 3, 'w').set(4, 2, 'w');
+  else p.set(7, 2, 'w').set(8, 3, 'w'); // 구르면서 반짝임이 옮겨 간다
   p.stamp(3, 5, ['w.w.ww', 'www..w', '..w.w.', '..w.ww']);
   p.outline();
   return p.rows();
@@ -564,19 +630,7 @@ function y2k(): string[] {
 export const ENEMY_ART: Record<EnemyId, string[]> = {
   bug: BUG,
   bug_red: recolor(BUG, { r: 'e', R: 'E' }),
-  null_ptr: [
-    '..kkkkkk..',
-    '.kwwwwwwk.',
-    'kwwwwwwwwk',
-    'kwkkwwkkwk',
-    'kwkkwwkkwk',
-    'kwwwwwwwwk',
-    'kwwwkkwwwk',
-    'klwwwwwwlk',
-    'klwlwwlwlk',
-    'kl.klk.klk',
-    '.k..k...k.',
-  ],
+  null_ptr: NULL_PTR,
   off_by_one: OFF_BY_ONE,
   typo: TYPO,
   merge_conflict: MERGE_CONFLICT,
@@ -634,6 +688,46 @@ export const ENEMY_ART: Record<EnemyId, string[]> = {
   mainframe: mainframe(),
   y2k: y2k(),
 };
+
+/**
+ * 웅크리기: 그림 아래쪽에서 바로 위 줄과 가장 비슷한 줄 하나를 빼고, 위에 빈 줄을 붙인다 (크기는 그대로).
+ * 손으로 두 번째 장면을 그리지 않은 적은 이것으로 숨 쉬듯 들썩인다 (1.0.0)
+ */
+export function squash(rows: readonly string[]): string[] {
+  const h = rows.length;
+  const w = rows[0]!.length;
+  let best = -1;
+  let bestDiff = Infinity;
+  for (let y = Math.max(1, Math.ceil(h * 0.5)); y < Math.max(2, Math.floor(h * 0.85)); y++) {
+    let diff = 0;
+    for (let x = 0; x < w; x++) if (rows[y]![x] !== rows[y - 1]![x]) diff++;
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = y;
+    }
+  }
+  return ['.'.repeat(w), ...rows.slice(0, best), ...rows.slice(best + 1)];
+}
+
+/** 적의 두 번째 장면 (1.0.0). 첫 장면(ENEMY_ART)과 크기가 같다. 손으로 그린 것 말고는 squash() 로 만든다 */
+const HAND_ALT: Partial<Record<EnemyId, string[]>> = {
+  bug: BUG_ALT,
+  bug_red: recolor(BUG_ALT, { r: 'e', R: 'E' }),
+  null_ptr: NULL_PTR_ALT,
+  merge_conflict: MERGE_CONFLICT_ALT,
+  merge_hell: mergeHell(MERGE_CONFLICT_ALT),
+  typo: [...TYPO.slice(0, -3), '.e...e...e', 'e.e.e.e.e.', '...e...e..'],
+  magic_number: magicNumber(1),
+  // 해골이 턱을 딱딱거린다
+  dead_code: [...DEAD_CODE.slice(0, 9), '.kkkkkkkkkk.', '.kmmkmmkmmk.', '..kk.kk.kk..'],
+  // 아래 자락이 번갈아 흔들린다
+  commented_out: [...COMMENTED_OUT.slice(0, 9), 'klkllkllk.', '.kk.kk.kk.'],
+  bug_swarm: ['........', '.l.kk.l.', 'lwkppkwl', 'lkpeepkl', '.kppppk.', 'k.kPPk.k', '...kk...'],
+  todo_swarm: ['........', '.lkkkkl.', 'lwyyyywl', '.kyekyk.', '.kyyyyk.', '.kYYYYk.', '..kkkk..'],
+};
+export const ENEMY_ALT: Record<EnemyId, string[]> = Object.fromEntries(
+  (Object.keys(ENEMY_ART) as EnemyId[]).map((id) => [id, HAND_ALT[id] ?? squash(ENEMY_ART[id])]),
+) as Record<EnemyId, string[]>;
 
 /* ───────────── 투사체 · 소환물 ───────────── */
 

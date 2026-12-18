@@ -1,6 +1,6 @@
 /** 픽셀아트 스프라이트: 외부 이미지 없이 문자 그리드(art.ts) → 오프스크린 캔버스로 구워서 사용 */
 import { CHARACTER_IDS, ENEMY_IDS, FIELD_ITEM_KINDS, SHOT_KINDS, type CharacterId, type EnemyId, type FieldItemKind, type ShotKind } from '@friday-deploy/shared';
-import { CHARACTER_ART, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
+import { CHARACTER_ART, ENEMY_ALT, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
 import { rowsToPixels, shadePixels, shadowPixels, type Pixels } from './shade';
 
 export type Sprite = HTMLCanvasElement;
@@ -162,6 +162,8 @@ export interface SpriteSet {
   /** 캐릭터별 개발자 그림 (0.9.0) */
   dev: Record<CharacterId, DevSprites>;
   enemy: Record<EnemyId, Sprite>;
+  /** 걷는 두 번째 장면 (1.0.0). 크기는 enemy 와 같다 */
+  enemyAlt: Record<EnemyId, Sprite>;
   /** 피격 순간의 흰색 실루엣 */
   enemyHit: Record<EnemyId, Sprite>;
   /** 얼어 있는 적 (얼음빛을 덧입힌 것) */
@@ -220,6 +222,7 @@ export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[]
   return {
     dev: mapSprites(CHARACTER_IDS, devFor),
     enemy,
+    enemyAlt: mapSprites(ENEMY_IDS, (id) => bake(ENEMY_ALT[id])),
     enemyHit: mapSprites(ENEMY_IDS, (id) => whiten(enemy[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => freeze(enemy[id])),
     duck: bake(MISC_ART.duck),
@@ -259,6 +262,7 @@ export function scaleSprites(set: SpriteSet, k: number): SpriteSet {
       return { r: d.r.map(up), l: d.l.map(up) };
     }),
     enemy: mapSprites(ENEMY_IDS, (id) => up(set.enemy[id])),
+    enemyAlt: mapSprites(ENEMY_IDS, (id) => up(set.enemyAlt[id])),
     enemyHit: mapSprites(ENEMY_IDS, (id) => up(set.enemyHit[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => up(set.enemyFrozen[id])),
     duck: up(set.duck),

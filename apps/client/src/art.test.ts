@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ENEMIES, ENEMY_IDS, FIELD_ITEM_KINDS, SHOT_KINDS } from '@friday-deploy/shared';
-import { CHARACTER_ART, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, SHOT_ART } from './art';
+import { CHARACTER_ART, ENEMY_ALT, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, SHOT_ART } from './art';
 
 const all: [string, readonly string[]][] = [
   ...Object.entries(CHARACTER_ART).flatMap(([k, v]) => v.map((f, i): [string, string[]] => [`dev ${k} ${i}`, f])),
   ...Object.entries(ENEMY_ART).map(([k, v]): [string, string[]] => [`enemy ${k}`, v]),
+  ...Object.entries(ENEMY_ALT).map(([k, v]): [string, string[]] => [`enemy ${k} 두 번째 장면`, v]),
   ...Object.entries(SHOT_ART).map(([k, v]): [string, string[]] => [`shot ${k}`, v]),
   ...Object.entries(ITEM_ART).map(([k, v]): [string, string[]] => [`item ${k}`, v]),
   ...Object.entries(MISC_ART).map(([k, v]): [string, string[]] => [k, v]),
@@ -35,5 +36,15 @@ test('art: 적의 그림 폭은 서버의 몸 크기(반지름)와 맞는다 (�
     const w = ENEMY_ART[id][0]!.length;
     const r = ENEMIES[id].r;
     assert.ok(w >= r * 1.6 && w <= r * 2.4, `${id}: 폭 ${w}px, 반지름 ${r}px`);
+  }
+});
+
+test('art: 적의 두 번째 장면은 첫 장면과 크기가 같고, 실제로 다르다 (번갈아 그려도 흔들리지 않는다)', () => {
+  for (const id of ENEMY_IDS) {
+    const a = ENEMY_ART[id];
+    const b = ENEMY_ALT[id];
+    assert.equal(b.length, a.length, `${id}: 높이`);
+    assert.equal(b[0]!.length, a[0]!.length, `${id}: 폭`);
+    assert.notDeepEqual(b, a, `${id}: 두 장면이 같다`);
   }
 });
