@@ -102,12 +102,16 @@ export class Leaderboard {
   /** 스테이지 고르기 (혼자·함께 탭 위). 스테이지 목록에서 만든다: 스테이지가 늘면 버튼도 는다 */
   private readonly stageRow = document.getElementById('board-stages') as HTMLElement;
   private readonly stageBtns = new Map<StageId, HTMLButtonElement>();
+  /** 시즌 고르기 (1.0.0). 서버가 알려 준 시즌이 둘 이상일 때만 보인다 */
+  private readonly seasonRow = document.getElementById('board-seasons') as HTMLElement;
+  /** 보고 있는 시즌. null 이면 지금 시즌 */
+  private season: number | null = null;
 
   private board: BoardId = 'solo';
   private mine: MyPlace | null = null;
   private seq = 0;
   private abort: AbortController | null = null;
-  private cache: Partial<Record<BoardId, { at: number; data: LeaderboardResponse }>> = {};
+  private cache: Partial<Record<string, { at: number; data: LeaderboardResponse }>> = {};
   private opener: HTMLElement | null = null;
   /** 열려 있는 동안 뒤 화면을 포커스/읽기에서 빼 둔다 (Tab 으로 뒤의 버튼에 닿지 않게) */
   private readonly behind: HTMLElement[];
@@ -145,7 +149,7 @@ export class Leaderboard {
       // 오버레이 안에서만 Tab 을 돌린다 (뒤 화면은 inert 이지만 브라우저 주소창으로 빠지는 것도 막는다).
       // 실제로 Tab 이 멈추는 것만 센다: 선택되지 않은 탭은 tabindex=-1 이라 건너뛴다 (화살표 키로 옮긴다).
       if (e.key !== 'Tab') return;
-      const items = [this.closeBtn, ...this.stageBtns.values(), this.tabs.solo, this.tabs.coop, this.body, ...this.body.querySelectorAll<HTMLElement>('button')].filter(
+      const items = [this.closeBtn, ...this.stageBtns.values(), this.tabs.solo, this.tabs.coop, ...this.seasonRow.querySelectorAll<HTMLElement>('button'), this.body, ...this.body.querySelectorAll<HTMLElement>('button')].filter(
         (item) => item.tabIndex >= 0,
       );
       const first = items[0]!;
@@ -167,7 +171,7 @@ export class Leaderboard {
   /** 방금 끝난 판의 순위를 알려 둔다. 열 때 그 줄을 강조한다. */
   setMine(place: MyPlace | null): void {
     this.mine = place;
-    if (place) delete this.cache[place.board]; // 새 기록이 올라갔으니 보관해 둔 목록은 낡았다
+    if (place) delete this.cache[place.board]; // 새 기록이 올라갔으니 보관해 둔 목록은 낡았다 (지금 시즌의 칸)
   }
 
   open(board: BoardId, fresh = false): void {
@@ -175,6 +179,7 @@ export class Leaderboard {
       this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       this.root.classList.remove('hidden');
       for (const b of this.behind) b.inert = true;
+      this.season = null; // 열 때는 늘 지금 시즌부터
     }
     this.select(board, fresh);
     this.closeBtn.focus({ preventScroll: true });
@@ -212,9 +217,11 @@ export class Leaderboard {
 
   private async load(force: boolean): Promise<void> {
     const board = this.board;
+    const season = this.season;
+    const key = season === null ? board : `${board}@${season}`;
     this.abort?.abort();
     const seq = ++this.seq;
-    const hit = this.cache[board];
+    const hit = this.cache[key];
     if (!force && hit && Date.now() - hit.at < CACHE_MS) {
       this.render(hit.data);
       return;
@@ -224,11 +231,11 @@ export class Leaderboard {
     this.body.setAttribute('aria-busy', 'true');
     this.body.replaceChildren(node('p', 'board__msg', '불러오는 중… 서버가 잠들어 있었다면 1분쯤 걸릴 수 있어요.'));
     try {
-      const data = await fetchLeaderboard(board, this.abort.signal);
+      const data = await fetchLeaderboard(board, this.abort.signal, season ?? undefined);
       if (seq !== this.seq) return; // 그 사이 다른 탭을 눌렀거나 닫았다
       // 서버가 저장된 기록을 아직 불러오는 중이면 목록이 곧 바뀌므로 보관하지 않는다
-      if (data.loading) delete this.cache[board];
-      else this.cache[board] = { at: Date.now(), data };
+      if (data.loading) delete this.cache[key];
+      else this.cache[key] = { at: Date.now(), data };
       this.render(data);
     } catch (err) {
       if (seq !== this.seq) return;
@@ -241,9 +248,42 @@ export class Leaderboard {
     }
   }
 
+  /** 시즌 버튼을 서버가 알려 준 목록으로 다시 만든다 (지금 시즌이 맨 앞, 지난 시즌은 최근 것부터) */
+  private renderSeasons(data: LeaderboardResponse): void {
+    const list = [data.current, ...data.seasons.filter((n) => n !== data.current).sort((a, b) => b - a)];
+    this.seasonRow.classList.toggle('hidden', list.length < 2);
+    if (list.length < 2) {
+      this.seasonRow.replaceChildren();
+      return;
+    }
+    const viewing = this.season ?? data.current;
+    this.seasonRow.replaceChildren(
+      ...list.map((n) => {
+        const on = n === viewing;
+        const btn = node('button', `seasontab${on ? ' seasontab--on' : ''}`, n === data.current ? `시즌 ${n} (지금)` : `시즌 ${n}`);
+        btn.type = 'button';
+        btn.setAttribute('aria-pressed', String(on));
+        btn.addEventListener('click', () => {
+          const next = n === data.current ? null : n;
+          if (next === this.season) return;
+          this.season = next;
+          void this.load(false);
+          // 다시 만들어진 같은 버튼에 포커스를 둔다 (키보드로 고를 때 자리를 잃지 않게)
+          queueMicrotask(() => this.seasonRow.querySelector<HTMLElement>(`[data-season="${n}"]`)?.focus({ preventScroll: true }));
+        });
+        btn.dataset.season = String(n);
+        return btn;
+      }),
+    );
+  }
+
   private render(data: LeaderboardResponse): void {
     this.body.removeAttribute('aria-busy');
-    const note = !data.persistent
+    this.renderSeasons(data);
+    const past = data.season !== data.current;
+    const note = past
+      ? `지난 시즌(시즌 ${data.season}) 기록이에요. 새 기록은 지금 시즌에 올라가요.`
+      : !data.persistent
       ? '기록은 서버 메모리에 있어서 서버가 다시 시작되면 사라져요.'
       : data.loading
         ? '저장된 기록을 아직 불러오지 못했어요. 잠시 뒤 다시 열면 목록과 순위가 달라질 수 있어요.'
@@ -251,14 +291,18 @@ export class Leaderboard {
     this.note.classList.toggle('hidden', !note);
     this.note.textContent = note;
     if (data.entries.length === 0) {
-      const empty = data.loading ? '저장된 기록을 불러오는 중이에요. 잠시 뒤 다시 열어 주세요.' : '아직 기록이 없어요. 첫 번째 배포의 주인공이 되어보세요!';
+      const empty = data.loading
+        ? '저장된 기록을 불러오는 중이에요. 잠시 뒤 다시 열어 주세요.'
+        : past
+          ? '이 시즌에는 이 순위표의 기록이 없어요.'
+          : '아직 기록이 없어요. 첫 번째 배포의 주인공이 되어보세요!';
       this.body.replaceChildren(node('p', 'board__msg', empty));
       return;
     }
     const m = this.mine;
     const list = node('ol', 'rows');
     list.setAttribute('aria-label', `${boardLabel(data.board)} 순위표`);
-    const mineRank = m && m.board === data.board ? findMine(data.entries, m) : -1;
+    const mineRank = m && m.board === data.board && !past ? findMine(data.entries, m) : -1;
     let mineRow: HTMLElement | null = null;
     let hasShares = false;
     let hasItems = false;
