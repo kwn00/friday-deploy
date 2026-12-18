@@ -35,6 +35,7 @@ import {
   type World,
 } from '@friday-deploy/shared';
 import { DEFAULT_STARTER, isStarter, setStarter, starterAt, type StarterId } from '@friday-deploy/shared';
+import { DEFAULT_CHARACTER, characterAt, isCharacter, setCharacter, type CharacterId } from '@friday-deploy/shared';
 import { safeEqual, sign } from './security';
 
 type OverMsg = Extract<ServerMsg, { t: 'over' }>;
@@ -81,6 +82,8 @@ export interface Conn {
   onFree?: () => void;
   /** 이 사람이 고른 시작 무기 (허용 목록 안). 같은 방의 다음 판(대기실로 돌아간 뒤)에도 이것으로 시작한다 */
   start: StarterId;
+  /** 이 사람이 고른 캐릭터 (0.9.0). 다음 판에도 이것으로 시작한다 */
+  char: CharacterId;
 }
 
 const MAX_ROOMS = 200;
@@ -193,10 +196,11 @@ export class Room {
    * start: 시작 무기. index.ts 가 hello 의 번호를 허용 목록에서 찾아 넘긴다. 여기서도 한 번 더 확인하고, 목록 밖이면 기본 무기로 한다.
    * 진행 중인 판에 도중에 들어오면 고른 무기 1단계로 들어온다 (막힌 판이면 관전)
    */
-  join(ws: WebSocket, sid: string, name: string, start: StarterId = DEFAULT_STARTER): Conn {
+  join(ws: WebSocket, sid: string, name: string, start: StarterId = DEFAULT_STARTER, char: CharacterId = DEFAULT_CHARACTER): Conn {
     if (!isStarter(start)) start = DEFAULT_STARTER;
+    if (!isCharacter(char)) char = DEFAULT_CHARACTER;
     // 누군가 쓰러졌거나 나간 뒤에 들어오면 이번 판은 관전만 한다 (캐릭터 없이 시점만 움직인다).
-    const p = addPlayer(this.world, name, this.started && this.sealed, start);
+    const p = addPlayer(this.world, name, this.started && this.sealed, start, char);
     const now = Date.now();
     const conn: Conn = {
       ws,
@@ -216,6 +220,7 @@ export class Room {
       zoneTick: -1,
       rerollAnswered: false,
       start,
+      char,
     };
     this.conns.set(p.id, conn);
     if (this.started) this.peak = Math.max(this.peak, this.conns.size);
@@ -483,6 +488,16 @@ export class Room {
     this.rosterDue = true;
   }
 
+  /** 대기실에서 캐릭터를 바꾼다 (choice: CHARACTER_IDS 의 번호). 규칙은 onStarter 와 같다 */
+  onChar(conn: Conn, choice: number): void {
+    if (this.started || this.closed || this.conns.get(conn.pid) !== conn) return;
+    const char = characterAt(choice);
+    if (!char || char === conn.char) return;
+    if (!setCharacter(this.world, conn.pid, char)) return;
+    conn.char = char;
+    this.rosterDue = true;
+  }
+
   /**
    * 대기실에서 스테이지를 바꾼다 (choice: STAGE_IDS 의 번호. 형식은 index.ts 가 이미 확인했다). 방장만 바꿀 수 있다.
    * 방장이 아니거나 판이 시작된 뒤에 온 것은 조용히 무시한다 (방장이 막 바뀌었거나 시작 직전에 누른 것이 늦게 도착할 수 있다).
@@ -640,6 +655,8 @@ export class Room {
         itemsBy: players.map((p) => upgradesOf(p.up)),
         // 사람별 시작 무기 (이름과 같은 순서. 리더보드가 처치 수로 정렬할 때 함께 움직인다)
         startsBy: players.map((p) => p.start),
+        // 사람별 캐릭터 (이름과 같은 순서)
+        charsBy: players.map((p) => p.char),
         // 사람별 아이템 통계용 횟수 (선택지에 나온 것·고른 것·자동 선택·보물상자). 리더보드에는 남지 않는다
         tallies: players.map((p) => p.tally),
         time: Math.floor(this.world.time),
@@ -712,7 +729,7 @@ export class Room {
     this.conns.clear();
     for (const conn of members) {
       // 고른 시작 무기는 다음 판에도 그대로 (대기실에서 다시 바꿀 수 있다)
-      conn.pid = addPlayer(this.world, conn.name, false, conn.start).id;
+      conn.pid = addPlayer(this.world, conn.name, false, conn.start, conn.char).id;
       conn.joinedAt = 0;
       conn.stalled = false;
       conn.lastInput = now;
@@ -731,7 +748,7 @@ export class Room {
     this.rosterDue = false;
     const players: RosterPlayer[] = [...this.world.players.values()].map((p) => {
       const c = this.conns.get(p.id);
-      return { id: p.id, name: p.name, start: p.start, ...(c?.away ? { away: true } : c?.stalled ? { idle: true } : {}) };
+      return { id: p.id, name: p.name, start: p.start, char: p.char, ...(c?.away ? { away: true } : c?.stalled ? { idle: true } : {}) };
     });
     const host = this.starter;
     for (const c of this.conns.values()) this.send(c, { t: 'roster', players, host, started: this.started, stage: this.stageId });

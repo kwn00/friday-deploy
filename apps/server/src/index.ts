@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { APP_VERSION, PROTOCOL_VERSION, greetingVersion, parseClientMsg, type ServerMsg } from '@friday-deploy/shared';
-import { DEFAULT_STAGE, DEFAULT_STARTER, isBoardId, stageAt, starterAt, type BoardId } from '@friday-deploy/shared';
+import { DEFAULT_CHARACTER, DEFAULT_STAGE, DEFAULT_STARTER, characterAt, isBoardId, stageAt, starterAt, type BoardId } from '@friday-deploy/shared';
 import { RoomManager, type Conn, type Room } from './room';
 import { LEADERBOARD_SEASON, type LeaderboardResponse, type UpgradeStatsResponse } from '@friday-deploy/shared';
 import { Leaderboard, MemoryStore, type LeaderboardStore } from './leaderboard';
@@ -398,7 +398,8 @@ function onConnection(ws: WebSocket, ip: string): void {
       clearTimeout(helloTimer);
       room = found;
       // 시작 무기: 허용 목록의 번호만 받는다 (범위 밖이면 parseClientMsg 가 이미 위반으로 걸렀다). 없으면 기본 무기
-      conn = room.join(ws, sid, msg.name, starterAt(msg.starter ?? 0) ?? DEFAULT_STARTER);
+      // 캐릭터도 같다 (0.9.0). 해금은 브라우저에만 있어 서버는 잠겼는지 보지 않는다 (docs/SECURITY.md)
+      conn = room.join(ws, sid, msg.name, starterAt(msg.starter ?? 0) ?? DEFAULT_STARTER, characterAt(msg.char ?? 0) ?? DEFAULT_CHARACTER);
       return;
     }
 
@@ -422,6 +423,10 @@ function onConnection(ws: WebSocket, ip: string): void {
       case 'starter':
         // 대기실에서 시작 무기 바꾸기. 판이 시작된 뒤에 온 것은 Room 이 조용히 무시한다
         room.onStarter(conn, msg.choice);
+        break;
+      case 'char':
+        // 대기실에서 캐릭터 바꾸기. 판이 시작된 뒤에 온 것은 Room 이 조용히 무시한다
+        room.onChar(conn, msg.choice);
         break;
       case 'stage':
         // 대기실에서 방장이 스테이지 바꾸기. 방장이 아니거나 판이 시작된 뒤에 온 것은 Room 이 조용히 무시한다

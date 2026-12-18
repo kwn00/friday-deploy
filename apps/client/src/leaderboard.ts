@@ -8,14 +8,17 @@ import {
   boardFor,
   boardKind,
   boardStage,
+  CHARACTERS,
   evolutionOf,
   type BoardId,
   type BoardKind,
+  type CharacterId,
   type LeaderboardItem,
   type LeaderboardResponse,
   type StageId,
   type WeaponId,
 } from '@friday-deploy/shared';
+import { boardCharacters } from './character';
 import { LeaderboardError, fetchLeaderboard } from './net';
 import { findMine, type MyPlace } from './mine';
 import { sharesOf } from './shares';
@@ -74,6 +77,16 @@ function startIcon(id: WeaponId): HTMLElement {
   icon.title = `시작 무기: ${def.name}`;
   icon.setAttribute('role', 'img');
   icon.setAttribute('aria-label', `시작 무기 ${def.name}`);
+  return icon;
+}
+
+/** 이름 앞의 캐릭터 아이콘 (0.9.0 전 기록은 신입) */
+function charIcon(id: CharacterId): HTMLElement {
+  const def = CHARACTERS[id];
+  const icon = node('span', 'row__start chip__icon', def.icon);
+  icon.title = `캐릭터: ${def.name}`;
+  icon.setAttribute('role', 'img');
+  icon.setAttribute('aria-label', `캐릭터 ${def.name}`);
   return icon;
 }
 
@@ -260,8 +273,11 @@ export class Leaderboard {
       // 시작 무기 (0.4.0 부터 남긴다). 진화하면 아이템 줄에서 사라지므로 이름 앞에 따로 둔다
       const starts = e.startsBy && e.startsBy.length === e.names.length ? e.startsBy : null;
       if (starts) hasStarts = true;
+      // 캐릭터 (0.9.0 부터 남긴다. 그 전 기록은 모두 신입이었다)
+      const chars = boardCharacters(e.charsBy, e.names.length);
       e.names.forEach((name, i) => {
         if (i > 0) names.append(shares ? ' · ' : ', ');
+        names.append(charIcon(chars[i]!));
         if (starts) names.append(startIcon(starts[i]!));
         names.append(name);
         if (shares) names.append(node('small', 'row__share', ` ${shares[i]}%`));
@@ -290,7 +306,7 @@ export class Leaderboard {
       // 줄 세우는 법 (0.5.0 부터). 서버의 compareRuns·playerKey 와 같은 말
       `${STAGE_TIME / 60}분을 버틴 판은 처치 수로, 나머지는 버틴 시간으로 줄을 세워요`,
       boardKind(data.board) === 'solo' ? '이름마다 가장 좋은 기록 하나만 보여요' : '같은 사람들끼리 한 판은 가장 좋은 기록 하나만 보여요',
-      hasStarts ? '이름 앞 아이콘은 시작 무기예요' : '',
+      hasStarts ? '이름 앞 아이콘은 캐릭터와 시작 무기예요' : '이름 앞 아이콘은 캐릭터예요',
       hasShares ? '이름 옆 % 는 처치 기여도예요 (기여도가 큰 사람부터)' : '',
       hasItems ? '아이콘은 끝날 때 가진 무기·패시브, 숫자는 단계예요' : '',
     ].filter(Boolean);

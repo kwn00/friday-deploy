@@ -639,6 +639,64 @@ describe('PostgreSQL 저장소: 개인별 아이템', { skip: skipAll }, () => {
   });
 });
 
+describe('PostgreSQL 저장소: 캐릭터 (0.9.0)', { skip: skipAll }, () => {
+  it('사람별 캐릭터가 이름과 같은 순서로 저장되고 돌아온다. 이 값을 남기기 전의 기록은 없는 대로 돌아온다', async () => {
+    const store = await createPostgresStore(URL!);
+    try {
+      const season = newSeason();
+      await store.save(run(season, { board: 'coop', names: ['가', '나'], killsBy: [4, 1], charsBy: ['senior', 'startup'], kills: 5, time: 300 }));
+      await store.save(run(season, { board: 'coop', names: ['예전', '기록'], time: 200 }));
+      const rows = await store.load('coop', season, 5);
+      assert.deepEqual(rows.map((r) => r.charsBy), [['senior', 'startup'], undefined]);
+      assert.ok(!('charsBy' in rows[1]!), '없는 기록에는 키가 없다');
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('member_chars 열이 없던 예전 테이블(0.8.x)에도 열이 더해지고, 예전 기록은 하나도 빠지지 않고 그대로 읽힌다. 이상한 값이면 캐릭터만 뺀다', async (t) => {
+    const db = await freshDb();
+    if (!db) return t.skip('CREATE DATABASE 권한이 없어 건너뜁니다');
+    const admin = new pg.Client({ connectionString: db.url });
+    try {
+      const setup = await createPostgresStore(db.url);
+      await setup.save(run(0, { id: 'old', time: 120, startsBy: ['rollback'], killsBy: [3], version: '0.8.0' }));
+      await setup.close();
+      await admin.connect();
+      await admin.query('ALTER TABLE leaderboard_runs DROP COLUMN member_chars'); // 0.8.x 운영 테이블 모양
+      // 0.8.x 서버가 열 이름을 적어서 넣는 방식 그대로
+      await admin.query(
+        "INSERT INTO leaderboard_runs (id, board, season, names, time, kills, level, paused_seconds, ended_at, member_kills, member_items, app_version, member_starts) VALUES ('old2', 'solo', 0, $1, 110, 1, 1, 0, 1700000000000, $2, NULL, '0.8.0', $3)",
+        [['옛'], [1], ['firewall']],
+      );
+      const store = await createPostgresStore(db.url);
+      try {
+        const before = await store.load('solo', 0, 5);
+        assert.deepEqual(
+          before.map((r) => [r.id, r.charsBy, r.startsBy, r.killsBy, r.version]),
+          [
+            ['old', undefined, ['rollback'], [3], '0.8.0'],
+            ['old2', undefined, ['firewall'], [1], '0.8.0'],
+          ],
+          '예전 기록은 그대로',
+        );
+        await store.save(run(0, { id: 'new', time: 100, charsBy: ['devops'] }));
+        await admin.query("UPDATE leaderboard_runs SET member_chars = $1 WHERE id = 'old'", [['ceo']]);
+        const after = await store.load('solo', 0, 5);
+        assert.deepEqual(after.map((r) => [r.id, r.charsBy]), [['old', undefined], ['old2', undefined], ['new', ['devops']]]);
+        // 예전 서버(열 이름을 적어서 쓴다)가 새 열을 모른 채 넣어도 된다 (되돌려 배포하는 경우)
+        await admin.query("INSERT INTO leaderboard_runs (id, board, season, names, time, kills, level, paused_seconds, ended_at) VALUES ('rollback', 'solo', 0, '{x}', 90, 1, 1, 0, 1)");
+        assert.equal((await store.load('solo', 0, 5)).find((r) => r.id === 'rollback')!.charsBy, undefined);
+      } finally {
+        await store.close();
+      }
+    } finally {
+      await admin.end().catch(() => {});
+      await db.drop();
+    }
+  });
+});
+
 describe('PostgreSQL 저장소: 시작 무기 (0.4.0)', { skip: skipAll }, () => {
   const counts = (offered: number, picked: number, autoPicked = 0, chest = 0, finalOwned = 0, finalLevelSum = 0, started = 0) => ({ offered, picked, autoPicked, chest, finalOwned, finalLevelSum, started });
 

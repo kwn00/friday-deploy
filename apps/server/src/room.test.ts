@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import type { WebSocket } from 'ws';
 import { OFFER_REROLLS, UPGRADES, decodeSnapshot, maxHpOf, xpForLevel, type RunResult, type ServerMsg, type Snapshot } from '@friday-deploy/shared';
-import { starterIndex, type StarterId } from '@friday-deploy/shared';
+import { characterIndex, starterIndex, type StarterId } from '@friday-deploy/shared';
 import { Leaderboard, MemoryStore, type RunReport } from './leaderboard';
 import { RoomManager, type Conn, type Room } from './room';
 
@@ -1287,6 +1287,7 @@ test('시작 무기(혼자): hello 에서 고른 무기 1단계로 바로 시작
   advance(100);
   assert.equal(reports.length, 1);
   assert.deepEqual(reports[0]!.startsBy, ['ai_agent']);
+  assert.deepEqual(reports[0]!.charsBy, ['junior'], '캐릭터를 고르지 않았으면 신입');
 });
 
 test('시작 무기: Room 이 한 번 더 확인한다 (허용 목록 밖이면 기본 무기, 없으면 기본 무기)', () => {
@@ -1483,4 +1484,66 @@ test('스테이지: 바꾸기만 보내서는 대기실을 붙잡아 둘 수 없
     room.onStage(a.conn, i % 2);
   }
   assert.equal(room.closed, true);
+});
+
+test('캐릭터(대기실): 각자 고르고 사람 목록에 실린다. 시작하면 그 캐릭터의 체력으로, 판 도중의 바꾸기는 무시한다', () => {
+  const rooms = new RoomManager();
+  const room = rooms.create('coop')!;
+  const ws = socket();
+  const a = { ws, conn: room.join(ws as unknown as WebSocket, 'sid-a', 'a', undefined, 'senior') };
+  const b = join(room, 'b');
+  assert.deepEqual(playersOf(a.ws).map((p) => [p.name, p.char]), [['a', 'senior'], ['b', 'junior']]);
+  const before = a.ws.msgs.length;
+  room.onChar(b.conn, characterIndex('startup'));
+  room.onChar(b.conn, characterIndex('devops'));
+  assert.equal(rostersSince(a.ws, before), 0, '바로 보내지 않는다');
+  advance(50);
+  assert.equal(rostersSince(a.ws, before), 1, '한 틱에 한 번');
+  assert.deepEqual(playersOf(b.ws).map((p) => p.char), ['senior', 'devops']);
+  // 목록 밖의 번호는 무시한다 (index.ts 가 먼저 막지만 Room 도 한 번 더)
+  room.onChar(b.conn, 99);
+  room.onChar(b.conn, -1);
+  advance(100);
+  assert.equal(room.world.players.get(b.conn.pid)!.char, 'devops');
+  room.onStart(a.conn);
+  advance(100);
+  const pa = room.world.players.get(a.conn.pid)!;
+  assert.equal(pa.hp, maxHpOf(pa));
+  assert.equal(a.ws.snaps.at(-1)!.me.maxHp > b.ws.snaps.at(-1)!.me.maxHp, true, '시니어가 체력이 더 많다');
+  room.onChar(a.conn, characterIndex('startup'));
+  advance(100);
+  assert.equal(room.world.players.get(a.conn.pid)!.char, 'senior', '시작한 뒤에는 바꿀 수 없다');
+  room.leave(a.conn);
+  room.leave(b.conn);
+});
+
+test('캐릭터: Room 이 한 번 더 확인한다 (목록 밖이면 신입), 혼자 하는 방은 hello 의 캐릭터로 바로 시작', () => {
+  const rooms = new RoomManager();
+  const room = rooms.create('solo')!;
+  const ws = socket();
+  const conn = room.join(ws as unknown as WebSocket, 'sid-a', 'a', undefined, 'hacker' as never);
+  assert.equal(room.world.players.get(conn.pid)!.char, 'junior');
+  room.leave(conn);
+  const room2 = rooms.create('solo')!;
+  const ws2 = socket();
+  const c2 = room2.join(ws2 as unknown as WebSocket, 'sid-b', 'b', undefined, 'devops');
+  advance(100);
+  assert.equal(room2.world.players.get(c2.pid)!.char, 'devops');
+  room2.onChar(c2, characterIndex('senior'));
+  advance(100);
+  assert.equal(room2.world.players.get(c2.pid)!.char, 'devops', '혼자 하는 방은 이미 시작했다');
+  room2.leave(c2);
+});
+
+test('캐릭터: 판이 끝나면 기록에 그 캐릭터가 남는다', () => {
+  const reports: RunReport[] = [];
+  const rooms = new RoomManager((r) => (reports.push(r), null));
+  const room = rooms.create('solo')!;
+  const ws = socket();
+  const conn = room.join(ws as unknown as WebSocket, 'sid-a', 'a', undefined, 'startup');
+  survive(room, [conn], 31);
+  down(room, conn);
+  advance(100);
+  assert.equal(reports.length, 1);
+  assert.deepEqual(reports[0]!.charsBy, ['startup']);
 });

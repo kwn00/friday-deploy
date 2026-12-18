@@ -1,0 +1,261 @@
+import {
+  CHARACTER_IDS,
+  EVOLUTIONS,
+  STAGES,
+  WEAPON_IDS,
+  WEAPON_SLOTS,
+  isCharacter,
+  type CharacterId,
+  type EnemyId,
+  type StageId,
+  type UpgradeId,
+} from '@friday-deploy/shared';
+import { codexProgress, type Codex } from './codex';
+
+/**
+ * 업적과 해금 (0.9.0). 도감처럼 이 브라우저(localStorage)에만 남는다. 서버로 보내지 않는다.
+ * 업적을 이루면 캐릭터나 스테이지가 열린다. 서버는 잠겼는지 모르고 목록의 번호면 받는다:
+ * 그래서 조작으로 잠긴 것을 고를 수 있어도 판과 순위표가 흔들리지 않게, 캐릭터는 장단점을 맞추고
+ * 잠긴 스테이지는 더 어려운 스테이지다 (docs/SECURITY.md).
+ *
+ * 무엇을 이뤘는지는 서버가 보낸 내 스냅샷(시간, 처치 수, 레벨, 가진 것)과 판 끝(over)에서 읽는다.
+ * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 화면에 넣는 것은 main.ts 가 textContent 로 한다.
+ */
+
+/** localStorage 의 열쇠. 값은 {"v":1,"a":[업적 id...],"c":[한 판을 끝낸 캐릭터 id...],"b":1(지하실을 이미 해 봤다)} */
+export const ACHIEVEMENTS_KEY = 'achievements';
+const FORMAT = 1;
+
+/** 지금 판에 대해 아는 것 (스냅샷과 판 끝에서 모은다) */
+export interface RunFacts {
+  stage: StageId;
+  coop: boolean;
+  char: CharacterId;
+  /** 판의 시간(초) */
+  time: number;
+  /** 내가 잡은 버그 수 */
+  kills: number;
+  level: number;
+  up: Partial<Record<UpgradeId, number>>;
+  overtimePay: number;
+  /** 판이 끝났다 (over 를 받았다) */
+  ended: boolean;
+  /** 관전만 했다 (캐릭터가 없었다) */
+  watched: boolean;
+}
+
+export interface Progress {
+  /** 이룬 업적 */
+  a: Set<AchievementId>;
+  /** 한 판을 끝까지 해 본 캐릭터 */
+  c: Set<CharacterId>;
+  /** 0.9.0 전에 이미 레거시 지하실을 해 봤다 (그대로 열어 둔다) */
+  b: boolean;
+}
+
+interface AchievementDef {
+  icon: string;
+  name: string;
+  /** 무엇을 하면 되는지 (쉬운 말로) */
+  desc: string;
+  /** 이 업적으로 열리는 것 */
+  unlocks?: { char?: CharacterId; stage?: StageId };
+  check: (f: RunFacts, ctx: { codex: Codex; progress: Progress }) => boolean;
+}
+
+const MIN = 60;
+const evolvedCount = (up: Partial<Record<UpgradeId, number>>): number => EVOLUTIONS.filter((e) => (up[e.id] ?? 0) > 0).length;
+const weaponCount = (up: Partial<Record<UpgradeId, number>>): number => WEAPON_IDS.filter((id) => (up[id] ?? 0) > 0).length;
+const codexEvolved = (codex: Codex): number => EVOLUTIONS.filter((e) => codex.u.has(e.id)).length;
+
+/** 업적. 순서가 곧 화면의 순서다. id 는 브라우저에 저장되니 바꾸지 말 것 (지우면 그 업적은 사라진 것으로 본다) */
+export const ACHIEVEMENTS = {
+  first_run: { icon: '🏁', name: '첫 출근', desc: '한 판을 끝까지 해 보기', check: (f) => f.ended && !f.watched },
+  office_15: {
+    icon: '🕒',
+    name: '반차 생존',
+    desc: '금요일 사무실에서 15분 버티기',
+    unlocks: { stage: 'basement' },
+    check: (f) => f.stage === 'office' && f.time >= 15 * MIN,
+  },
+  office_30: {
+    icon: '🌙',
+    name: '첫 퇴근',
+    desc: '금요일 사무실에서 30분 버티기',
+    unlocks: { char: 'senior' },
+    check: (f) => f.stage === 'office' && f.time >= 30 * MIN,
+  },
+  basement_10: { icon: '🕯️', name: '지하실 적응', desc: '레거시 지하실에서 10분 버티기', check: (f) => f.stage === 'basement' && f.time >= 10 * MIN },
+  basement_30: { icon: '🏚️', name: '레거시 정복', desc: '레거시 지하실에서 30분 버티기', check: (f) => f.stage === 'basement' && f.time >= 30 * MIN },
+  kills_500: { icon: '🐛', name: '버그 사냥꾼', desc: '한 판에 버그 500마리 잡기', check: (f) => f.kills >= 500 },
+  kills_2000: {
+    icon: '🔥',
+    name: '야근 전사',
+    desc: '한 판에 버그 2,000마리 잡기',
+    unlocks: { char: 'startup' },
+    check: (f) => f.kills >= 2000,
+  },
+  kills_5000: { icon: '💥', name: '버그 박멸', desc: '한 판에 버그 5,000마리 잡기', check: (f) => f.kills >= 5000 },
+  first_evo: {
+    icon: '✨',
+    name: '첫 진화',
+    desc: '무기를 한 번 진화시키기',
+    unlocks: { char: 'devops' },
+    check: (f) => evolvedCount(f.up) > 0,
+  },
+  evo_5: { icon: '🧬', name: '진화 수집가', desc: '진화 무기 다섯 가지 만들어 보기', check: (_f, { codex }) => codexEvolved(codex) >= 5 },
+  full_slots: { icon: '🧰', name: '풀스택', desc: `한 판에 무기 ${WEAPON_SLOTS}개 모두 채우기`, check: (f) => weaponCount(f.up) >= WEAPON_SLOTS },
+  level_30: { icon: '📈', name: '승진 대상자', desc: '한 판에 30레벨 되기', check: (f) => f.level >= 30 },
+  overtime: { icon: '💼', name: '야근 수당', desc: '강화를 모두 마치고 야근 수당 받기', check: (f) => f.overtimePay > 0 },
+  pair_10: { icon: '🤝', name: '페어 프로그래밍', desc: '함께 하기에서 10분 버티기', check: (f) => f.coop && f.time >= 10 * MIN },
+  codex_half: {
+    icon: '📖',
+    name: '문서화 장인',
+    desc: '도감 절반 채우기',
+    check: (_f, { codex }) => {
+      const p = codexProgress(codex);
+      return p.found * 2 >= p.total;
+    },
+  },
+  all_chars: {
+    icon: '👥',
+    name: '올스타 팀',
+    desc: `캐릭터 ${CHARACTER_IDS.length}명으로 모두 한 판씩 끝내기`,
+    check: (_f, { progress }) => CHARACTER_IDS.every((c) => progress.c.has(c)),
+  },
+} as const satisfies Record<string, AchievementDef>;
+
+export type AchievementId = keyof typeof ACHIEVEMENTS;
+export const ACHIEVEMENT_IDS = Object.keys(ACHIEVEMENTS) as AchievementId[];
+const isAchievement = (v: unknown): v is AchievementId => typeof v === 'string' && Object.hasOwn(ACHIEVEMENTS, v);
+
+export const emptyProgress = (): Progress => ({ a: new Set(), c: new Set(), b: false });
+
+/** 저장된 문자열 → 진행. 망가졌거나 모르는 형식이면 빈 진행. 모르는 id 는 버린다 (다른 탭이나 손으로 고친 값도 들어올 수 있다) */
+export function parseProgress(raw: string | null): Progress {
+  const p = emptyProgress();
+  if (!raw) return p;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return p;
+  }
+  if (typeof data !== 'object' || data === null) return p;
+  const { v, a, c, b } = data as { v?: unknown; a?: unknown; c?: unknown; b?: unknown };
+  if (v !== FORMAT) return p;
+  if (Array.isArray(a)) for (const id of a.slice(0, ACHIEVEMENT_IDS.length * 2)) if (isAchievement(id)) p.a.add(id);
+  if (Array.isArray(c)) for (const id of c.slice(0, CHARACTER_IDS.length * 2)) if (isCharacter(id)) p.c.add(id);
+  p.b = b === 1;
+  return p;
+}
+
+/** 진행 → 저장할 문자열 (정의 순서로) */
+export function serializeProgress(p: Progress): string {
+  return JSON.stringify({
+    v: FORMAT,
+    a: ACHIEVEMENT_IDS.filter((id) => p.a.has(id)),
+    c: CHARACTER_IDS.filter((id) => p.c.has(id)),
+    ...(p.b ? { b: 1 } : {}),
+  });
+}
+
+/** 레거시 지하실에만 나오는 버그 (첫 스테이지에는 없는 것) */
+export const BASEMENT_ONLY: ReadonlySet<EnemyId> = (() => {
+  const of = (stage: StageId): Set<EnemyId> => {
+    const set = new Set<EnemyId>([STAGES[stage].swarm]);
+    for (const w of STAGES[stage].waves) {
+      for (const t of w.types) set.add(t);
+      if (w.boss) set.add(w.boss.type);
+    }
+    return set;
+  };
+  const office = of('office');
+  return new Set([...of('basement')].filter((id) => !office.has(id)));
+})();
+
+/**
+ * 0.9.0 전에 이미 지하실을 해 본 브라우저는 지하실을 그대로 열어 둔다:
+ * 도감에 지하실에만 나오는 버그가 있거나, 지하실을 골라 둔 채였으면. 새로 열렸으면 true
+ */
+export function grandfather(p: Progress, codex: Codex, storedStage: string | null): boolean {
+  if (p.b) return false;
+  const seen = storedStage === 'basement' || [...codex.e].some((id) => BASEMENT_ONLY.has(id));
+  if (seen) p.b = true;
+  return seen;
+}
+
+/** 지금 판에서 새로 이룬 업적을 적고 돌려준다 (없으면 빈 배열). 판이 끝났으면 캐릭터도 적는다 */
+export function recordRun(p: Progress, f: RunFacts, codex: Codex): AchievementId[] {
+  if (f.ended && !f.watched) p.c.add(f.char);
+  if (f.watched) return [];
+  const fresh: AchievementId[] = [];
+  for (const id of ACHIEVEMENT_IDS) {
+    if (p.a.has(id)) continue;
+    const def: AchievementDef = ACHIEVEMENTS[id];
+    if (!def.check(f, { codex, progress: p })) continue;
+    p.a.add(id);
+    fresh.push(id);
+  }
+  return fresh;
+}
+
+/** 이 캐릭터를 여는 업적 (처음부터 열린 캐릭터면 undefined) */
+export function charUnlockedBy(char: CharacterId): AchievementId | undefined {
+  return ACHIEVEMENT_IDS.find((id) => (ACHIEVEMENTS[id] as AchievementDef).unlocks?.char === char);
+}
+
+/** 이 스테이지를 여는 업적 (처음부터 열린 스테이지면 undefined) */
+export function stageUnlockedBy(stage: StageId): AchievementId | undefined {
+  return ACHIEVEMENT_IDS.find((id) => (ACHIEVEMENTS[id] as AchievementDef).unlocks?.stage === stage);
+}
+
+export function charLocked(p: Progress, char: CharacterId): boolean {
+  const by = charUnlockedBy(char);
+  return by !== undefined && !p.a.has(by);
+}
+
+export function stageLockedBy(p: Progress, stage: StageId): boolean {
+  const by = stageUnlockedBy(stage);
+  if (by === undefined || p.a.has(by)) return false;
+  return !(stage === 'basement' && p.b);
+}
+
+/** 업적을 이뤘을 때의 알림. 예: "🎖️ 업적: 🌙 첫 퇴근 · 🧓 시니어 개발자가 열렸어요" */
+export function achievementText(id: AchievementId, unlockName?: string): string {
+  const def: AchievementDef = ACHIEVEMENTS[id];
+  return `🎖️ 업적: ${def.icon} ${def.name}${unlockName ? ` · ${unlockName}${josa(unlockName)} 열렸어요` : ''}`;
+}
+
+/** 받침에 따라 "이" 또는 "가" */
+function josa(word: string): string {
+  const ch = word.charCodeAt(word.length - 1);
+  if (ch < 0xac00 || ch > 0xd7a3) return '이(가)';
+  return (ch - 0xac00) % 28 === 0 ? '가' : '이';
+}
+
+/** 업적 화면의 한 칸 */
+export interface AchievementEntry {
+  id: AchievementId;
+  done: boolean;
+  icon: string;
+  name: string;
+  desc: string;
+  /** 여는 것의 안내 ("🧓 시니어 개발자 열림"). 없으면 빈 문자열 */
+  reward: string;
+}
+
+/** 업적 화면에 그릴 목록 (정의 순서). 보상의 이름은 main.ts 가 넘긴다 (캐릭터·스테이지 이름과 아이콘) */
+export function achievementEntries(p: Progress, rewardName: (u: { char?: CharacterId; stage?: StageId }) => string): AchievementEntry[] {
+  return ACHIEVEMENT_IDS.map((id) => {
+    const def: AchievementDef = ACHIEVEMENTS[id];
+    const done = p.a.has(id);
+    return { id, done, icon: def.icon, name: def.name, desc: def.desc, reward: def.unlocks ? `${rewardName(def.unlocks)} 열림` : '' };
+  });
+}
+
+/** 업적 진행: 이룬 수 / 모두 */
+export const achievementProgress = (p: Progress): { done: number; total: number } => ({
+  done: ACHIEVEMENT_IDS.filter((id) => p.a.has(id)).length,
+  total: ACHIEVEMENT_IDS.length,
+});

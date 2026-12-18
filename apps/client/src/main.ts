@@ -44,12 +44,27 @@ import { loadoutOf, type LoadoutItem } from './loadout';
 import { GUIDE_DONE_KEY, Guide } from './guide';
 import { ReleaseNotes } from './notes';
 import { CodexScreen } from './codex-screen';
+import { AchievementsScreen } from './achv-screen';
 import { CODEX_KEY, parseCodex, recordEnemies, recordUpgrades, serializeCodex } from './codex';
 import { Minimap } from './minimap';
 import { CLOSE_TIMEOUT, ConnectError, Net } from './net';
 import { STARTER_STORE, readStarter, rosterStarter, starterLine, starterOptions, starterTip } from './starter';
 import { starterIndex, type StarterId } from '@friday-deploy/shared';
 import { STAGE_STORE, readStage, rosterStage, stageIndex, stageLine, stageOptions } from './stage';
+import { CHARACTER_STORE, characterLabel, characterLine, characterOptions, characterTip, readCharacter, rosterCharacter } from './character';
+import {
+  ACHIEVEMENTS,
+  ACHIEVEMENTS_KEY,
+  achievementEntries,
+  achievementText,
+  grandfather,
+  parseProgress,
+  recordRun,
+  serializeProgress,
+  type AchievementId,
+  type RunFacts,
+} from './achievements';
+import { characterIndex, type CharacterId } from '@friday-deploy/shared';
 import { STAGES, boardFor, boardKind, boardStage, isBoardId, type StageId } from '@friday-deploy/shared';
 import type { Box } from './edge';
 import { Renderer } from './render';
@@ -109,6 +124,8 @@ const el = {
   resultBoard: $<HTMLButtonElement>('btn-result-board'),
   boardBtn: $<HTMLButtonElement>('btn-board'),
   codexBtn: $<HTMLButtonElement>('btn-codex'),
+  achvBtn: $<HTMLButtonElement>('btn-achv'),
+  resultAchv: $('result-achv'),
   hpFill: $('hp-fill'),
   hpText: $('hp-text'),
   xpFill: $('xp-fill'),
@@ -125,7 +142,7 @@ $('title-text').textContent = GAME_TITLE;
 // 그 밖에는 브라우저에 맡긴다 (순위표·새 소식 목록을 방향키로 스크롤하는 등)
 const input = new Input(
   el.canvas,
-  () => phase === 'playing' && !menuOpen && el.levelup.classList.contains('hidden') && !reconnecting && !board.isOpen && !notes.isOpen && !codexScreen.isOpen,
+  () => phase === 'playing' && !menuOpen && el.levelup.classList.contains('hidden') && !reconnecting && !board.isOpen && !notes.isOpen && !codexScreen.isOpen && !achvScreen.isOpen,
 );
 const renderer = new Renderer(el.canvas, input);
 const minimap = new Minimap(el.minimap);
@@ -140,6 +157,7 @@ sound.playMusic('title');
 const board = new Leaderboard([el.title, el.over, el.lobby]);
 const notes = new ReleaseNotes([el.title, el.over, el.lobby]);
 const codexScreen = new CodexScreen([el.title, el.over, el.lobby]);
+const achvScreen = new AchievementsScreen([el.title, el.over, el.lobby]);
 
 type Phase = 'title' | 'connecting' | 'lobby' | 'playing' | 'over';
 let phase: Phase = 'title';
@@ -236,6 +254,38 @@ function noteCodex(up: Snapshot['me']['up'], enemies: Snapshot['e']): void {
   if (a || b) store.set(CODEX_KEY, serializeCodex(codex));
 }
 
+/* 업적과 해금 (0.9.0): 도감처럼 이 브라우저에만 남는다. 업적을 이루면 캐릭터나 스테이지가 열린다 (achievements.ts) */
+const progress = parseProgress(store.get(ACHIEVEMENTS_KEY));
+// 0.9.0 전에 이미 지하실을 해 본 브라우저는 지하실을 그대로 열어 둔다
+if (grandfather(progress, codex, store.get('stage'))) store.set(ACHIEVEMENTS_KEY, serializeProgress(progress));
+/** 이번 판에서 내 캐릭터가 한 번이라도 살아 있었는지 (관전만 한 판은 업적에 세지 않는다) */
+let runHadBody = false;
+/** 이번 판에 새로 이룬 업적 (결과 화면에 보여 준다. 새 판이 시작되면 비운다) */
+let runAchievements: AchievementId[] = [];
+
+/** 업적 보상의 이름: "🧓 시니어 개발자", "🕯️ 레거시 지하실" */
+function rewardName(u: { char?: CharacterId; stage?: StageId }): string {
+  if (u.char) return characterLabel(u.char);
+  if (u.stage) return `${STAGES[u.stage].icon} ${STAGES[u.stage].name}`;
+  return '';
+}
+
+/** 지금 판의 사실로 업적을 확인한다. 새로 이룬 것이 있으면 저장하고 알리고, 잠금 표시를 다시 그린다 */
+function noteAchievements(facts: Omit<RunFacts, 'stage' | 'coop' | 'char'>): void {
+  const myChar = rosterCharacter(roster.find((p) => p.id === myId)?.char)?.id ?? myCharacter;
+  const fresh = recordRun(progress, { ...facts, stage: roomStage, coop: mode === 'coop', char: myChar }, codex);
+  // 판을 끝낸 캐릭터만 적힌 경우에도 저장한다 (recordRun 은 업적만 돌려준다)
+  if (fresh.length === 0 && !facts.ended) return;
+  store.set(ACHIEVEMENTS_KEY, serializeProgress(progress));
+  if (fresh.length === 0) return;
+  runAchievements.push(...fresh);
+  for (const id of fresh) {
+    const u = (ACHIEVEMENTS[id] as { unlocks?: { char?: CharacterId; stage?: StageId } }).unlocks;
+    toast(achievementText(id, u ? rewardName(u) : undefined), 'item', { pinned: true });
+  }
+  refreshLocks();
+}
+
 /* 주의: 서버에서 온 문자열은 전부 textContent 로만 넣는다 (innerHTML 금지 → XSS 차단) */
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag);
@@ -275,6 +325,7 @@ function setPhase(next: Phase): void {
   if (next !== 'title' && next !== 'over') board.close();
   if (next !== 'title') notes.close();
   if (next !== 'title') codexScreen.close();
+  if (next !== 'title') achvScreen.close();
   el.title.classList.toggle('hidden', next !== 'title' && next !== 'connecting');
   el.lobby.classList.toggle('hidden', next !== 'lobby');
   el.over.classList.toggle('hidden', next !== 'over');
@@ -342,6 +393,10 @@ function updateHud(s: Snapshot): void {
   el.spectate.classList.toggle('hidden', me.alive || mode !== 'coop' || phase !== 'playing' || peerNote);
   myUp = me.up;
   noteCodex(me.up, s.e);
+  if (me.alive) runHadBody = true;
+  if (phase === 'playing' && runHadBody) {
+    noteAchievements({ time: s.time, kills: me.kills, level: me.level, up: me.up, overtimePay: me.overtimePay, ended: false, watched: false });
+  }
   myRevives = me.revives;
   myOvertimePay = me.overtimePay;
   const key = `${JSON.stringify(me.up)}|${me.revives}|${me.overtimePay}`;
@@ -797,7 +852,7 @@ showPicker(titlePicker, myStarter);
  * 판의 스테이지는 서버가 사람 목록(roster)에 실어 준다: 바닥은 그것으로 그린다. 문자열은 textContent 로만 넣는다 */
 
 /** 내가 고른 스테이지 (브라우저가 기억한다. 모르는 값이거나 잠긴 스테이지면 첫 스테이지) */
-let myStage: StageId = readStage(store.get(STAGE_STORE));
+let myStage: StageId = readStage(store.get(STAGE_STORE), progress);
 /** 지금 방의 스테이지 (서버가 알려 준 것) */
 let roomStage: StageId = myStage;
 
@@ -812,9 +867,10 @@ function buildStagePicker(rootId: string, onPick: (id: StageId) => void): StageP
   const tiles = root.querySelector<HTMLElement>('.starter__tiles')!;
   const desc = root.querySelector<HTMLElement>('.starter__desc');
   const radios = new Map<StageId, HTMLInputElement>();
-  for (const o of stageOptions()) {
+  tiles.replaceChildren();
+  for (const o of stageOptions(progress)) {
     const tile = node('label', o.locked ? 'starter__tile starter__tile--locked' : 'starter__tile');
-    tile.title = `${o.name}\n${o.blurb}`;
+    tile.title = o.locked && o.how ? `🔒 ${o.name}\n여는 방법: ${o.how}` : `${o.name}\n${o.blurb}`;
     const radio = node('input', 'starter__radio');
     radio.type = 'radio';
     radio.name = rootId;
@@ -847,15 +903,94 @@ function chooseStage(id: StageId): void {
   showStagePicker(titleStage, id);
 }
 
-const titleStage = buildStagePicker('stage-title', chooseStage);
+let titleStage = buildStagePicker('stage-title', chooseStage);
 // 대기실: 방장만 바꿀 수 있다. 바꾸면 서버에 알리고, 사람 목록이 돌아오면 서버가 정한 값으로 다시 그린다 (renderLobby)
-const lobbyStage = buildStagePicker('stage-lobby', (id) => {
+function pickLobbyStage(id: StageId): void {
   if (myId !== hostId) return showStagePicker(lobbyStage, roomStage);
   chooseStage(id);
   showStagePicker(lobbyStage, id);
   net.sendStage(stageIndex(id));
-});
+}
+let lobbyStage = buildStagePicker('stage-lobby', pickLobbyStage);
 showStagePicker(titleStage, myStage);
+
+/* ───────────── 캐릭터 (0.9.0) ─────────────
+ * 타이틀(시작 무기 위)과 대기실에서 고른다. 서버에는 번호만 보낸다 (hello.char, 대기실의 char).
+ * 능력치는 서버가 정한다. 잠긴 캐릭터(업적으로 열린다)는 고를 수 없다. 문자열은 textContent 로만 넣는다 */
+
+/** 내가 고른 캐릭터 (브라우저가 기억한다. 모르는 값이거나 잠긴 캐릭터면 신입 개발자) */
+let myCharacter: CharacterId = readCharacter(store.get(CHARACTER_STORE), progress);
+
+interface CharPicker {
+  radios: Map<CharacterId, HTMLInputElement>;
+  desc: HTMLElement | null;
+}
+
+/** 캐릭터 타일을 만든다 (다시 부르면 타일을 새로 만든다: 업적으로 잠금이 풀렸을 때) */
+function buildCharPicker(rootId: string, onPick: (id: CharacterId) => void): CharPicker {
+  const root = $(rootId);
+  const tiles = root.querySelector<HTMLElement>('.starter__tiles')!;
+  const desc = root.querySelector<HTMLElement>('.starter__desc');
+  const radios = new Map<CharacterId, HTMLInputElement>();
+  tiles.replaceChildren();
+  for (const o of characterOptions(progress)) {
+    const tile = node('label', o.locked ? 'starter__tile starter__tile--locked' : 'starter__tile');
+    tile.title = characterTip(o);
+    const radio = node('input', 'starter__radio');
+    radio.type = 'radio';
+    radio.name = rootId;
+    radio.value = o.id;
+    radio.disabled = o.locked;
+    radio.setAttribute('aria-label', o.locked ? `${o.name} (잠김: ${o.how})` : `${o.name}: ${o.blurb}`);
+    radio.addEventListener('change', () => {
+      if (radio.checked) onPick(o.id);
+    });
+    const icon = node('span', 'starter__icon chip__icon', o.locked ? '🔒' : o.icon);
+    icon.setAttribute('aria-hidden', 'true');
+    tile.append(radio, icon, node('span', 'starter__name', o.short));
+    tiles.append(tile);
+    radios.set(o.id, radio);
+  }
+  return { radios, desc };
+}
+
+function showCharPicker(p: CharPicker, id: CharacterId): void {
+  for (const [rid, radio] of p.radios) {
+    const on = rid === id;
+    if (on && !radio.checked) radio.checked = true;
+    radio.parentElement?.classList.toggle('starter__tile--on', on);
+  }
+  if (p.desc) p.desc.textContent = characterLine(id);
+}
+
+function chooseCharacter(id: CharacterId): void {
+  myCharacter = id;
+  store.set(CHARACTER_STORE, id);
+  showCharPicker(titleChar, id);
+}
+
+function pickLobbyChar(id: CharacterId): void {
+  chooseCharacter(id);
+  showCharPicker(lobbyChar, id);
+  net.sendChar(characterIndex(id));
+}
+
+let titleChar = buildCharPicker('char-title', chooseCharacter);
+// 대기실: 바꾸면 서버에 알린다. 사람 목록이 돌아오면 서버가 정한 값으로 다시 그린다 (renderLobby)
+let lobbyChar = buildCharPicker('char-lobby', pickLobbyChar);
+showCharPicker(titleChar, myCharacter);
+
+/** 업적으로 잠금이 풀리면 타일을 새로 그린다 (잠금은 풀리기만 하므로 고른 것이 잠기는 일은 없다) */
+function refreshLocks(): void {
+  titleStage = buildStagePicker('stage-title', chooseStage);
+  lobbyStage = buildStagePicker('stage-lobby', pickLobbyStage);
+  showStagePicker(titleStage, myStage);
+  showStagePicker(lobbyStage, roomStage);
+  titleChar = buildCharPicker('char-title', chooseCharacter);
+  lobbyChar = buildCharPicker('char-lobby', pickLobbyChar);
+  showCharPicker(titleChar, myCharacter);
+  showCharPicker(lobbyChar, myCharacter);
+}
 
 /* ───────────── 대기실 ───────────── */
 
@@ -877,6 +1012,15 @@ function renderLobby(): void {
         icon.setAttribute('aria-label', `시작 무기 ${start.name}`);
         li.prepend(icon);
       }
+      // 각자의 캐릭터 (시작 무기 앞에)
+      const char = rosterCharacter(p.char);
+      if (char) {
+        const icon = node('span', 'players__start chip__icon', char.icon);
+        icon.title = `캐릭터: ${char.name}`;
+        icon.setAttribute('role', 'img');
+        icon.setAttribute('aria-label', `캐릭터 ${char.name}`);
+        li.prepend(icon);
+      }
       if (p.id === hostId) li.append(node('em', '', '방장'));
       if (p.id === myId) li.append(node('em', 'me', '나'));
       if (p.away) li.append(node('em', 'away', '연결 끊김'));
@@ -885,10 +1029,11 @@ function renderLobby(): void {
   );
   // 내 시작 무기는 서버가 아는 값으로 (판이 시작되면 이것으로 시작한다). 아직 모르면 내가 고른 것
   showPicker(lobbyPicker, rosterStarter(roster.find((p) => p.id === myId)?.start)?.id ?? myStarter);
+  showCharPicker(lobbyChar, rosterCharacter(roster.find((p) => p.id === myId)?.char)?.id ?? myCharacter);
   const host = myId === hostId;
   // 스테이지는 방의 것. 방장이 아니면 보기만 한다 (잠긴 스테이지는 방장이라도 고를 수 없다)
   showStagePicker(lobbyStage, roomStage);
-  const lockedStages = new Set(stageOptions().filter((o) => o.locked).map((o) => o.id));
+  const lockedStages = new Set(stageOptions(progress).filter((o) => o.locked).map((o) => o.id));
   for (const [id, radio] of lobbyStage.radios) radio.disabled = !host || lockedStages.has(id);
   const anyAway = roster.some((p) => p.away);
   el.start.classList.toggle('hidden', !host);
@@ -929,6 +1074,11 @@ function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unra
   el.result.replaceChildren(...rows.flatMap(([k, v]) => [node('dt', '', k), node('dd', '', v)]));
   el.retry.textContent = mode === 'coop' ? '↻ 한 판 더 (대기실로)' : '↻ git revert && retry';
   showPlace(r, place, unranked);
+  // 이번 판에 이룬 업적 (고정 문자열만 textContent 로)
+  el.resultAchv.classList.toggle('hidden', runAchievements.length === 0);
+  el.resultAchv.textContent = runAchievements.length
+    ? `🎖️ 새 업적: ${runAchievements.map((id) => `${ACHIEVEMENTS[id].icon} ${ACHIEVEMENTS[id].name}`).join(', ')}`
+    : '';
   setPhase('over');
 }
 
@@ -1019,6 +1169,8 @@ function onMessage(msg: ServerMsg): void {
       if (msg.started) {
         if (phase !== 'playing') {
           gotResult = false;
+          runHadBody = false;
+          runAchievements = [];
           setPhase('playing');
         }
       } else if (phase === 'connecting' || phase === 'playing') {
@@ -1102,6 +1254,15 @@ function onMessage(msg: ServerMsg): void {
       // 혼자 하던 판이 자리를 비운 사이에 끝났다면, 이어받는 대신 결과만 온다
       if (reconnecting) stopReconnect();
       sound.play('over');
+      noteAchievements({
+        time: msg.result.time,
+        kills: msg.result.kills,
+        level: msg.result.level,
+        up: myUp,
+        overtimePay: myOvertimePay,
+        ended: true,
+        watched: msg.unranked === 'watched' || !runHadBody,
+      });
       showResult(msg.result, msg.place, msg.unranked);
       break;
     }
@@ -1238,6 +1399,7 @@ function showReconnect(on: boolean): void {
     board.close();
     notes.close();
     codexScreen.close();
+    achvScreen.close();
   }
   for (const b of behindReconnect) b.inert = on;
   if (!on) return;
@@ -1348,7 +1510,7 @@ async function start(m: GameMode, room?: string): Promise<void> {
   try {
     // 시작 무기는 hello 를 보내는 순간의 것 (잠든 서버가 깨어나는 동안 바꿔도 들어간다)
     // 스테이지도 보내는 순간의 것 (새 방을 만들 때만 쓰인다. 남의 방은 그 방의 스테이지를 따른다)
-    await net.connect(name, m, room, () => starterIndex(myStarter), () => stageIndex(myStage));
+    await net.connect(name, m, room, () => starterIndex(myStarter), () => stageIndex(myStage), () => characterIndex(myCharacter));
     // 여기까지 오면 연결됐다. 방을 못 찾는 등의 거절은 이 뒤에 서버 메시지로 오고, 그때 다시 안내한다.
     setStatus('', true);
   } catch (err) {
@@ -1405,6 +1567,7 @@ el.home.addEventListener('click', quitToTitle);
 // 고른 스테이지의 혼자 하기 순위표부터 (다른 스테이지·함께 하기는 순위표 안에서 고른다)
 el.boardBtn.addEventListener('click', () => board.open(boardFor('solo', myStage)));
 el.codexBtn.addEventListener('click', () => codexScreen.open(codex));
+el.achvBtn.addEventListener('click', () => achvScreen.open(achievementEntries(progress, rewardName)));
 el.resultBoard.addEventListener('click', () => board.open(resultBoard ?? boardFor('solo', roomStage), true));
 el.invite.addEventListener('click', () => void invite());
 el.start.addEventListener('click', () => net.sendStart());
@@ -1434,6 +1597,14 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
       e.preventDefault();
       codexScreen.close();
+    }
+    return;
+  }
+  // 업적도 같다
+  if (achvScreen.isOpen) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      achvScreen.close();
     }
     return;
   }

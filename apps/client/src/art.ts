@@ -3,7 +3,7 @@
  * 화면(DOM)을 쓰지 않아서 단위 테스트에서 모양을 검사할 수 있다. 캔버스로 굽는 것은 sprites.ts 가 한다.
  * 작은 것은 손으로 그렸고, 큰 보스는 도형(Pixels)으로 그린 뒤 바깥에 테두리를 두른다 (손으로 그린 것과 같은 모양새).
  */
-import type { EnemyId, FieldItemKind, ShotKind } from '@friday-deploy/shared';
+import type { CharacterId, EnemyId, FieldItemKind, ShotKind } from '@friday-deploy/shared';
 
 export const PAL: Record<string, string> = {
   k: '#11111b', // 외곽선
@@ -59,6 +59,25 @@ export const DEV_A = [
   '...kkk..kkk...',
 ];
 export const DEV_B = [...DEV_A.slice(0, 11), '...kBBkkBBk...', '..kBBk..kBBk..', '..kkk...kkk...'];
+
+/**
+ * 캐릭터별 색 (0.9.0): 개발자 그림의 글자(색)를 바꾼다. 신입 개발자는 그대로 (0.9.0 전과 같은 그림).
+ * 바꾸는 것은 머리(h)와 후드티(b)뿐이라 테마의 장식(크리스마스 모자 등)은 그대로 얹힌다. 음영은 구울 때 똑같이 들어간다 (shade.ts)
+ */
+export const CHARACTER_COLORS: Record<CharacterId, Record<string, string>> = {
+  junior: {},
+  // 흰머리 + 갈색 카디건
+  senior: { h: 'l', b: 'q' },
+  // 주황 후드티
+  startup: { b: 'o' },
+  // 짙은 머리 + 초록 후드티
+  devops: { h: 'X', b: 'g' },
+};
+
+/** 캐릭터의 개발자 그림 (테마의 그림에서 색만 바꾼다) */
+export function devArt(rows: readonly string[], char: CharacterId): string[] {
+  return recolor(rows, CHARACTER_COLORS[char]);
+}
 
 /** 같은 그림을 글자(색)만 바꿔서 */
 function recolor(rows: readonly string[], map: Record<string, string>): string[] {

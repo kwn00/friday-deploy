@@ -2,6 +2,7 @@
  * 플레이어 능력치: 패시브 단계 → 실제 값. 서버 시뮬레이션만 쓴다 (클라이언트는 서버가 보낸 결과를 그릴 뿐이다).
  */
 import { OVERTIME_PAY_MAX, OVERTIME_PAY_MIGHT, PLAYER_BASE_HP, PLAYER_BASE_PICKUP, PLAYER_BASE_SPEED } from './constants';
+import { charMods, type CharacterId } from './characters';
 import { SUPPORT_PASSIVES, UPGRADES, supportMight, weaponStats, type StatKind, type UpgradeId, type WeaponDef, type WeaponId, type WeaponStats } from './content';
 
 /** 능력치 계산에 필요한 것만 (sim.ts 의 Player 와 순환 참조하지 않게) */
@@ -9,6 +10,8 @@ export interface HasUpgrades {
   up: Partial<Record<UpgradeId, number>>;
   /** 야근 수당을 받은 횟수 (강화를 모두 마친 뒤의 레벨업. OVERTIME_PAY_MIGHT) */
   overtimePay?: number;
+  /** 캐릭터 (0.9.0). 없으면 기본 캐릭터(신입 개발자: 배율 모두 1) */
+  char?: CharacterId;
 }
 
 export const lv = (p: HasUpgrades, id: UpgradeId): number => Math.max(0, Math.min(UPGRADES[id].max, p.up[id] ?? 0));
@@ -17,8 +20,8 @@ export const lv = (p: HasUpgrades, id: UpgradeId): number => Math.max(0, Math.mi
 const MAGNET_STEPS = [1.5, 1.33, 1.25, 1.2, 1.33];
 
 /** 최대 체력: 다크 모드 단계마다 1.2 배 (곱한다. 뱀서 Hollow Heart: 5단계 2.488 배) */
-export const maxHpOf = (p: HasUpgrades): number => PLAYER_BASE_HP * 1.2 ** lv(p, 'dark_mode');
-export const moveSpeedOf = (p: HasUpgrades): number => PLAYER_BASE_SPEED * (1 + 0.1 * lv(p, 'coffee'));
+export const maxHpOf = (p: HasUpgrades): number => PLAYER_BASE_HP * (charMods(p.char).hp ?? 1) * 1.2 ** lv(p, 'dark_mode');
+export const moveSpeedOf = (p: HasUpgrades): number => PLAYER_BASE_SPEED * (charMods(p.char).speed ?? 1) * (1 + 0.1 * lv(p, 'coffee'));
 /** 야근 수당 횟수 (0 ~ OVERTIME_PAY_MAX) */
 export const overtimePayOf = (p: HasUpgrades): number => Math.max(0, Math.min(OVERTIME_PAY_MAX, Math.floor(p.overtimePay ?? 0)));
 /**
@@ -26,23 +29,24 @@ export const overtimePayOf = (p: HasUpgrades): number => Math.max(0, Math.min(OV
  * 야근 수당마다 +2% (OVERTIME_PAY_MIGHT)
  */
 export const mightOf = (p: HasUpgrades): number =>
-  1 +
+  (charMods(p.char).might ?? 1) *
+  (1 +
   0.1 * lv(p, 'stack_overflow') +
   SUPPORT_PASSIVES.reduce((sum, id) => sum + supportMight(lv(p, id)), 0) +
-  OVERTIME_PAY_MIGHT * overtimePayOf(p);
-export const cooldownMultOf = (p: HasUpgrades): number => 1 - 0.08 * lv(p, 'mech_keyboard');
+  OVERTIME_PAY_MIGHT * overtimePayOf(p));
+export const cooldownMultOf = (p: HasUpgrades): number => (charMods(p.char).cd ?? 1) * (1 - 0.08 * lv(p, 'mech_keyboard'));
 export const areaMultOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'dual_monitor');
 export const speedMultOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'cdn');
 export const durationMultOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'keep_alive');
 export const amountBonusOf = (p: HasUpgrades): number => lv(p, 'git_fork');
 export const pickupOf = (p: HasUpgrades): number => {
-  let r = PLAYER_BASE_PICKUP;
+  let r = PLAYER_BASE_PICKUP * (charMods(p.char).pickup ?? 1);
   const n = lv(p, 'npm_install');
   for (let i = 0; i < n; i++) r *= MAGNET_STEPS[i]!;
   return r;
 };
 /** 테스트 커버리지(방어): 한 대 맞을 때 피해를 단계마다 1 줄인다. 그래도 1 아래로는 줄지 않는다 (뱀서 Armor) */
-export const armorOf = (p: HasUpgrades): number => lv(p, 'test_coverage');
+export const armorOf = (p: HasUpgrades): number => lv(p, 'test_coverage') + (charMods(p.char).armor ?? 0);
 export const hitDamage = (p: HasUpgrades, power: number): number => Math.max(1, power - armorOf(p));
 /** 워라밸: 1초에 회복하는 체력 (뱀서 Pummarola 는 단계마다 0.2. 1단계는 한 대 맞으면 사라져서 0.5 로 올렸다) */
 export const recoveryOf = (p: HasUpgrades): number => 0.5 * lv(p, 'work_life');
@@ -61,7 +65,7 @@ export const extraOfferChanceOf = (p: HasUpgrades): number => 1 - 1 / luckOf(p);
  * 단계마다 +15% (뱀서는 +8%: 필요 경험치가 레벨 제곱으로 늘어 +8% 는 레벨 약 +4% 에 그쳤다)
  */
 export const growthOf = (p: HasUpgrades & { level?: number }): number =>
-  1 + 0.15 * lv(p, 'side_project') + (p.level === 20 || p.level === 40 ? 1 : 0);
+  (charMods(p.char).growth ?? 1) * (1 + 0.15 * lv(p, 'side_project')) + (p.level === 20 || p.level === 40 ? 1 : 0);
 /** 운영 서버 직접 수정(저주): 버그의 체력·속도·수·빈도 배율 (뱀서 Curse) */
 export const curseOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'prod_hotfix');
 

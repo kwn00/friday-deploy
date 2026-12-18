@@ -1,6 +1,6 @@
 /** 픽셀아트 스프라이트: 외부 이미지 없이 문자 그리드(art.ts) → 오프스크린 캔버스로 구워서 사용 */
-import { ENEMY_IDS, FIELD_ITEM_KINDS, SHOT_KINDS, type EnemyId, type FieldItemKind, type ShotKind } from '@friday-deploy/shared';
-import { DEV_A, DEV_B, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
+import { CHARACTER_IDS, ENEMY_IDS, FIELD_ITEM_KINDS, SHOT_KINDS, type CharacterId, type EnemyId, type FieldItemKind, type ShotKind } from '@friday-deploy/shared';
+import { DEV_A, DEV_B, devArt, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
 import { rowsToPixels, shadePixels, shadowPixels, type Pixels } from './shade';
 
 export type Sprite = HTMLCanvasElement;
@@ -146,14 +146,21 @@ const whiten = (src: Sprite): Sprite => tint(src, '#ffffff');
 const freeze = (src: Sprite): Sprite => tint(src, '#89dceb', 0.6);
 
 /** 레코드의 값마다 같은 변환 (적 종류별, 투사체 종류별 스프라이트) */
-function mapSprites<K extends string>(keys: readonly K[], fn: (k: K) => Sprite): Record<K, Sprite> {
-  const out = {} as Record<K, Sprite>;
+function mapSprites<K extends string, V = Sprite>(keys: readonly K[], fn: (k: K) => V): Record<K, V> {
+  const out = {} as Record<K, V>;
   for (const k of keys) out[k] = fn(k);
   return out;
 }
 
+/** 걷는 그림 2프레임, 오른쪽과 왼쪽 */
+export interface DevSprites {
+  r: [Sprite, Sprite];
+  l: [Sprite, Sprite];
+}
+
 export interface SpriteSet {
-  dev: { r: [Sprite, Sprite]; l: [Sprite, Sprite] };
+  /** 캐릭터별 개발자 그림 (0.9.0) */
+  dev: Record<CharacterId, DevSprites>;
   enemy: Record<EnemyId, Sprite>;
   /** 피격 순간의 흰색 실루엣 */
   enemyHit: Record<EnemyId, Sprite>;
@@ -204,12 +211,15 @@ export const EVO_GLOW: Record<ShotKind, string> = {
 
 /** @param dev 캐릭터 그림 2프레임 (테마마다 다를 수 있다. 없으면 기본 그림) */
 export function loadSprites(dev: readonly [readonly string[], readonly string[]] = [DEV_A, DEV_B]): SpriteSet {
-  const a = bake(dev[0]);
-  const b = bake(dev[1]);
+  const devFor = (c: CharacterId): DevSprites => {
+    const a = bake(devArt(dev[0], c));
+    const b = bake(devArt(dev[1], c));
+    return { r: [a, b], l: [flip(a), flip(b)] };
+  };
   const enemy = mapSprites(ENEMY_IDS, (id) => bake(ENEMY_ART[id]));
   const shots = mapSprites(SHOT_KINDS, (k) => bake(SHOT_ART[k]));
   return {
-    dev: { r: [a, b], l: [flip(a), flip(b)] },
+    dev: mapSprites(CHARACTER_IDS, devFor),
     enemy,
     enemyHit: mapSprites(ENEMY_IDS, (id) => whiten(enemy[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => freeze(enemy[id])),
@@ -245,7 +255,10 @@ export function upscale(src: Sprite, k: number): Sprite {
 export function scaleSprites(set: SpriteSet, k: number): SpriteSet {
   const up = (s: Sprite): Sprite => upscale(s, k);
   return {
-    dev: { r: [up(set.dev.r[0]), up(set.dev.r[1])], l: [up(set.dev.l[0]), up(set.dev.l[1])] },
+    dev: mapSprites(CHARACTER_IDS, (c) => {
+      const d = set.dev[c];
+      return { r: [up(d.r[0]), up(d.r[1])], l: [up(d.l[0]), up(d.l[1])] };
+    }),
     enemy: mapSprites(ENEMY_IDS, (id) => up(set.enemy[id])),
     enemyHit: mapSprites(ENEMY_IDS, (id) => up(set.enemyHit[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => up(set.enemyFrozen[id])),
