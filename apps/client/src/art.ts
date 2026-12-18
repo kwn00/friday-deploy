@@ -732,7 +732,7 @@ export const ENEMY_ALT: Record<EnemyId, string[]> = Object.fromEntries(
 /* ───────────── 투사체 · 소환물 ───────────── */
 
 export const SHOT_ART: Record<ShotKind, string[]> = {
-  log: ['.kkkk.', 'kwwwwk', 'kwyywk', 'kwwwwk', '.kkkk.'],
+  log: ['.kkkkk.', 'kwwwwlk', 'kwnnnlk', 'kwwwwlk', 'kwyyylk', '.kkkkk.'],
   regex: ['k..k..k', '.kpkpk.', '..kpk..', 'kpppppk', '..kpk..', '.kpkpk.', 'k..k..k'],
   ai: ['...k...', '..kck..', '.kcwck.', 'kcwwwck', '.kcwck.', '..kck..', '...k...'],
   /** 벽돌책: 빨간 표지에 제목 띠, 아래는 두꺼운 책장 */
@@ -740,11 +740,11 @@ export const SHOT_ART: Record<ShotKind, string[]> = {
   /** 롤백: 되돌리기 화살표 (↩) */
   rollback: ['..k......', '.kgkkkk..', 'kggggggk.', '.kgkkkggk', '..k...kgk', '..kkkkggk', '..kggggk.', '..kkkkk..'],
   /** 핑퐁: 주황 탁구공 */
-  ping: ['.kkkk.', 'kwwook', 'kwoook', 'koooYk', 'kooYYk', '.kkkk.'],
+  ping: ['..kkk..', '.kwook.', 'kwooook', 'kooooFk', 'koooFFk', '.kFFFk.', '..kkk..'],
   /** 브로드캐스트·멀티캐스트: 작은 편지 봉투 (패킷) */
-  packet: ['kkkkkkk', 'kbwwwbk', 'kwbwbwk', 'kwwbwwk', 'kkkkkkk'],
+  packet: ['kkkkkkkkk', 'kwkwwwkbk', 'kwwkwkwwk', 'kwwwkwwwk', 'kwwwwwwwk', 'kVVVVVVVk', 'kkkkkkkkk'],
   /** 멀티스레드: 실을 끌고 가는 분홍 바늘 머리 (실은 render.ts 가 날아온 쪽으로 그린다) */
-  bomb: ['.kkk.', 'kwffk', 'kfffk', 'kffek', '.kkk.'],
+  bomb: ['.kkkk.', 'kWfffk', 'kffffk', 'kfffek', 'kffeek', '.kkkk.'],
   /** 카나리아: 날개를 편 노란 새 (오른쪽을 본다. 왼쪽으로 날 때는 뒤집어 그린다) */
   canary: ['k.....k....', 'kYk..kYk...', '.kYkkYkkk..', '..kyyyykyk.', '..kyyyyyyok', '...kyyyyk..', '....kkkk...'],
   /** 야근 부엉이: 보라색 밤 부엉이 (앞을 본다) */
@@ -752,11 +752,11 @@ export const SHOT_ART: Record<ShotKind, string[]> = {
   /** 키보드 고양이: 주황 고양이 얼굴 */
   cat: ['k......k', 'kok..kok', 'kookkook', 'kooooook', 'kgkoogkk', 'kooroook', '.kooook.', '..kkkk..'],
   /** 날아가는 커밋 (커밋 히스토리가 멈췄을 때): 가운데에 점이 있는 초록 커밋 (꼬리는 render.ts 가 그린다) */
-  drill: ['..kkk..', '.kgggk.', 'kgwgggk', 'kggkggk', 'kgggGGk', '.kgGGk.', '..kkk..'],
+  drill: ['..kkk..', '.kgggk.', 'kggkggk', 'kgkwkgk', 'kggkGGk', '.kGGGk.', '..kkk..'],
   /** 디버거의 중단점: 편집기 줄 번호 옆의 빨간 점 */
-  breakpoint: ['.kkkk.', 'krreek', 'krweek', 'keeeEk', 'keeEEk', '.kkkk.'],
+  breakpoint: ['..kkk..', '.keeek.', 'kewweek', 'keweeEk', 'keeeEEk', '.kEEEk.', '..kkk..'],
   /** 웹소켓: 번개가 흐르는 하늘색 공 */
-  socket: ['..kkk..', '.kcwck.', 'kcwcYck', 'kccYcck', 'kcYccck', '.kccck.', '..kkk..'],
+  socket: ['..kkk..', '.kccck.', 'kccYyck', 'kcYYcck', 'kccYYck', '.kcYck.', '..kkk..'],
   /**
    * 24시간 모니터링의 감시 새: 카나리아의 노란 날개를 크게 편 보라 부엉이, 머리에 빨간 녹화 불빛.
    * 카나리아(11px)·부엉이(8px)보다 확실히 크게 (17px). 좌우 대칭이라 뒤집어 그리지 않는다
@@ -779,7 +779,7 @@ export const SHOT_ART: Record<ShotKind, string[]> = {
 /* ───────────── 그 밖의 것 ───────────── */
 
 /** 경험치 (커밋): 색 단계마다 파랑(2 이하) · 초록(9 이하) · 빨강(그 위, 조금 크다) */
-const GEM = ['..kk..', '.kggk.', 'kgwggk', 'kggGgk', '.kgGk.', '..kk..'];
+const GEM = ['...k...', '..kgk..', '.kgwgk.', 'kgwgggk', '.kgGGk.', '..kGk..', '...k...'];
 export const GEM_ART: [string[], string[], string[]] = [
   recolor(GEM, { g: 'b', G: 'B' }),
   GEM,
@@ -788,7 +788,7 @@ export const GEM_ART: [string[], string[], string[]] = [
 
 export const MISC_ART = {
   duck: ['..kkkk...', '.kyyyyk..', '.kykyyokk', '.kyyyyook', 'kkyyyykk.', 'kyyyyyyk.', 'kyYYYyyk.', '.kkkkkk..'],
-  grave: ['..kkkk..', '.kllllk.', 'kllkkllk', 'klkllklk', 'kllkkllk', 'kllllllk', 'kddddddk', 'kkkkkkkk'],
+  grave: ['..kkkk..', '.kllllk.', 'klllkllk', 'kllkkklk', 'klllkllk', 'kllllllk', 'kZZZZZZk', 'kkkkkkkk'],
 } satisfies Record<string, string[]>;
 
 /** 회복 아이템: 야근 피자 한 조각 (적이 떨어뜨리는 것과 필드 아이템이 같은 그림) */
