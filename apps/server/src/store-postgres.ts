@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { STAGE_TIME, UPGRADE_IDS, ownedUpgrades, type BoardId, type UpgradeId } from '@friday-deploy/shared';
-import { isBaseWeapon } from '@friday-deploy/shared';
+import { isBaseWeapon, isCharacter } from '@friday-deploy/shared';
 import { addStatsInto, emptyStats, type LeaderboardStore, type RunRecord, type StatsByVersion, type StoredStats, type UpgradeCounts } from './leaderboard';
 
 /** 게임 버전 x.y.z */
@@ -92,6 +92,13 @@ const ADD_APP_VERSION = `ALTER TABLE leaderboard_runs ADD COLUMN IF NOT EXISTS a
 const HAS_MEMBER_STARTS = `SELECT 1 FROM pg_attribute
    WHERE attrelid = 'leaderboard_runs'::regclass AND attname = 'member_starts' AND NOT attisdropped`;
 const ADD_MEMBER_STARTS = `ALTER TABLE leaderboard_runs ADD COLUMN IF NOT EXISTS member_starts text[]`;
+/**
+ * 개인별 캐릭터 id (0.9.0). names 와 같은 순서. 나중에 추가한 열이라 예전 기록에는 NULL 이다 (화면에는 신입으로 보인다).
+ * 기존 행은 건드리지 않는다: NULL 기본값의 열 하나를 더할 뿐이라 테이블을 다시 쓰지 않고, 예전 서버도 그대로 읽고 쓴다
+ */
+const HAS_MEMBER_CHARS = `SELECT 1 FROM pg_attribute
+   WHERE attrelid = 'leaderboard_runs'::regclass AND attname = 'member_chars' AND NOT attisdropped`;
+const ADD_MEMBER_CHARS = `ALTER TABLE leaderboard_runs ADD COLUMN IF NOT EXISTS member_chars text[]`;
 /** 상위 N 조회가 그대로 이 인덱스를 따라 읽는다 */
 const HAS_INDEX = `SELECT to_regclass('leaderboard_runs_top') IS NOT NULL AS present`;
 const CREATE_INDEX = `CREATE INDEX IF NOT EXISTS leaderboard_runs_top
@@ -190,6 +197,7 @@ interface Row {
   /** jsonb 는 풀어진 값으로 온다. DB 에 무엇이 들었든 모양을 다시 확인해서 쓴다 */
   member_items: unknown;
   member_starts: string[] | null;
+  member_chars: string[] | null;
   time: number;
   kills: number;
   level: number;
@@ -215,6 +223,12 @@ function itemsOf(raw: unknown, members: number): Pick<RunRecord, 'itemsBy'> {
 function startsOf(raw: unknown, members: number): Pick<RunRecord, 'startsBy'> {
   if (!Array.isArray(raw) || raw.length !== members || !raw.every(isBaseWeapon)) return {};
   return { startsBy: raw };
+}
+
+/** DB 의 member_chars 를 기록 모양으로. 이름 수와 맞고 모두 있는 캐릭터일 때만 쓴다. 맞지 않으면 캐릭터만 빼고 기록은 그대로다 */
+function charsOf(raw: unknown, members: number): Pick<RunRecord, 'charsBy'> {
+  if (!Array.isArray(raw) || raw.length !== members || !raw.every(isCharacter)) return {};
+  return { charsBy: raw };
 }
 
 export interface PostgresStoreOptions {
@@ -266,7 +280,7 @@ class PostgresStore implements LeaderboardStore {
       const res = await this.tx((client) =>
         client.query<Row>(
           // 같은 사람의 기록은 가장 좋은 것 하나만 (순위표에 보이는 것과 같게. 나머지 기록은 DB 에 그대로 있다)
-          `SELECT id, board, season, names, member_kills, member_items, member_starts, time, kills, level, paused_seconds, ended_at, app_version
+          `SELECT id, board, season, names, member_kills, member_items, member_starts, member_chars, time, kills, level, paused_seconds, ended_at, app_version
              FROM (SELECT *, row_number() OVER (PARTITION BY ${PLAYER_KEY} ORDER BY ${ORDER}) AS nth
                      FROM leaderboard_runs WHERE board = $1 AND season = $2) AS ranked
             WHERE nth = 1
@@ -283,6 +297,7 @@ class PostgresStore implements LeaderboardStore {
         ...(Array.isArray(r.member_kills) && r.member_kills.length === r.names.length ? { killsBy: r.member_kills } : {}),
         ...itemsOf(r.member_items, r.names.length),
         ...startsOf(r.member_starts, r.names.length),
+        ...charsOf(r.member_chars, r.names.length),
         time: r.time,
         kills: r.kills,
         level: r.level,
@@ -298,8 +313,8 @@ class PostgresStore implements LeaderboardStore {
       await this.ensureSchema();
       await this.tx((client) =>
         client.query(
-          `INSERT INTO leaderboard_runs (id, board, season, names, time, kills, level, paused_seconds, ended_at, member_kills, member_items, app_version, member_starts)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          `INSERT INTO leaderboard_runs (id, board, season, names, time, kills, level, paused_seconds, ended_at, member_kills, member_items, app_version, member_starts, member_chars)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
            ON CONFLICT (id) DO NOTHING`,
           [
             r.id,
@@ -315,6 +330,7 @@ class PostgresStore implements LeaderboardStore {
             r.itemsBy ? JSON.stringify(r.itemsBy) : null,
             r.version ?? null,
             r.startsBy ?? null,
+            r.charsBy ?? null,
           ],
         ),
       );
@@ -461,6 +477,7 @@ class PostgresStore implements LeaderboardStore {
       if ((await client.query(HAS_MEMBER_ITEMS)).rowCount === 0) missing.push(ADD_MEMBER_ITEMS);
       if ((await client.query(HAS_APP_VERSION)).rowCount === 0) missing.push(ADD_APP_VERSION);
       if ((await client.query(HAS_MEMBER_STARTS)).rowCount === 0) missing.push(ADD_MEMBER_STARTS);
+      if ((await client.query(HAS_MEMBER_CHARS)).rowCount === 0) missing.push(ADD_MEMBER_CHARS);
       if (missing.length > 0) {
         await client.query(`SET LOCAL lock_timeout = ${MIGRATE_LOCK_TIMEOUT_MS}`);
         for (const sql of missing) await client.query(sql);

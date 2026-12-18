@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CHARACTERS, CHARACTER_IDS, DEFAULT_CHARACTER } from '@friday-deploy/shared';
 import { emptyProgress } from './achievements';
-import { characterLabel, characterLine, characterOptions, characterTip, readCharacter, rosterCharacter } from './character';
+import { boardCharacters, characterLabel, characterLine, characterOptions, characterTip, readCharacter, rosterCharacter } from './character';
 import { CHARACTER_COLORS, DEV_A, DEV_B, PAL, devArt } from './art';
 
 test('캐릭터 고르기: 진행이 없으면 모두 열려 있고, 처음 진행에서는 신입만 열려 있다 (잠긴 것은 여는 방법을 보인다)', () => {
@@ -44,4 +44,11 @@ test('캐릭터 그림: 신입은 지금 그림 그대로, 나머지는 팔레�
     seen.add(devArt(DEV_A, id).join('\n'));
   }
   assert.equal(seen.size, CHARACTER_IDS.length, '캐릭터마다 그림이 다르다');
+});
+
+test('순위표 캐릭터: 이름 수와 맞으면 그대로, 아니면(0.9.0 전 기록·이상한 값) 모두 신입', () => {
+  assert.deepEqual(boardCharacters(['senior', 'devops'], 2), ['senior', 'devops']);
+  assert.deepEqual(boardCharacters(undefined, 2), ['junior', 'junior']);
+  assert.deepEqual(boardCharacters(['senior'], 2), ['junior', 'junior']);
+  assert.deepEqual(boardCharacters(['ceo' as never], 1), ['junior']);
 });

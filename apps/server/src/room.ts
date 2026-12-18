@@ -655,6 +655,8 @@ export class Room {
         itemsBy: players.map((p) => upgradesOf(p.up)),
         // 사람별 시작 무기 (이름과 같은 순서. 리더보드가 처치 수로 정렬할 때 함께 움직인다)
         startsBy: players.map((p) => p.start),
+        // 사람별 캐릭터 (이름과 같은 순서)
+        charsBy: players.map((p) => p.char),
         // 사람별 아이템 통계용 횟수 (선택지에 나온 것·고른 것·자동 선택·보물상자). 리더보드에는 남지 않는다
         tallies: players.map((p) => p.tally),
         time: Math.floor(this.world.time),

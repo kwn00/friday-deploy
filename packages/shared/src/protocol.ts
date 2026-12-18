@@ -112,6 +112,8 @@ export interface LeaderboardEntry {
   itemsBy?: LeaderboardItem[][];
   /** names 와 같은 순서의 개인별 시작 무기 (진화하지 않은 무기). 이 값을 남기기 전(0.4.0 전)의 기록에는 없다 */
   startsBy?: WeaponId[];
+  /** names 와 같은 순서의 개인별 캐릭터. 이 값을 남기기 전(0.9.0 전)의 기록에는 없다 (그때는 모두 신입) */
+  charsBy?: CharacterId[];
   /** 생존 시간(초) */
   time: number;
   kills: number;

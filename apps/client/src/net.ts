@@ -5,6 +5,7 @@ import {
   decodeSnapshot,
   isBaseWeapon,
   isBoardId,
+  isCharacter,
   ownedUpgrades,
   type BoardId,
   type ClientMsg,
@@ -407,12 +408,16 @@ function parseEntries(raw: unknown): LeaderboardEntry[] | null {
     // 지금의 후보로 거르지 않는다: 나중에 후보에서 빠진 무기로 세운 기록도 아이콘이 보이게
     const starts = o.startsBy;
     const startsBy = Array.isArray(starts) && starts.length === names.length && starts.every(isBaseWeapon) ? starts : undefined;
+    // 개인별 캐릭터: 이름과 개수가 맞고 모두 아는 캐릭터일 때만 쓴다 (0.9.0 전의 기록에는 없다: 화면은 신입으로 보인다)
+    const chars = o.charsBy;
+    const charsBy = Array.isArray(chars) && chars.length === names.length && chars.every(isCharacter) ? chars : undefined;
     out.push({
       rank: o.rank,
       names,
       ...(killsBy ? { killsBy } : {}),
       ...(itemsBy ? { itemsBy } : {}),
       ...(startsBy ? { startsBy } : {}),
+      ...(charsBy ? { charsBy } : {}),
       time: o.time,
       kills: o.kills,
       level: o.level,

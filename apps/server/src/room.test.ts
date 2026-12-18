@@ -1287,6 +1287,7 @@ test('시작 무기(혼자): hello 에서 고른 무기 1단계로 바로 시작
   advance(100);
   assert.equal(reports.length, 1);
   assert.deepEqual(reports[0]!.startsBy, ['ai_agent']);
+  assert.deepEqual(reports[0]!.charsBy, ['junior'], '캐릭터를 고르지 않았으면 신입');
 });
 
 test('시작 무기: Room 이 한 번 더 확인한다 (허용 목록 밖이면 기본 무기, 없으면 기본 무기)', () => {
@@ -1532,4 +1533,17 @@ test('캐릭터: Room 이 한 번 더 확인한다 (목록 밖이면 신입), �
   advance(100);
   assert.equal(room2.world.players.get(c2.pid)!.char, 'devops', '혼자 하는 방은 이미 시작했다');
   room2.leave(c2);
+});
+
+test('캐릭터: 판이 끝나면 기록에 그 캐릭터가 남는다', () => {
+  const reports: RunReport[] = [];
+  const rooms = new RoomManager((r) => (reports.push(r), null));
+  const room = rooms.create('solo')!;
+  const ws = socket();
+  const conn = room.join(ws as unknown as WebSocket, 'sid-a', 'a', undefined, 'startup');
+  survive(room, [conn], 31);
+  down(room, conn);
+  advance(100);
+  assert.equal(reports.length, 1);
+  assert.deepEqual(reports[0]!.charsBy, ['startup']);
 });

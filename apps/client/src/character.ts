@@ -65,3 +65,12 @@ export function rosterCharacter(v: unknown): { id: CharacterId; icon: string; na
   if (!isCharacter(v)) return null;
   return { id: v, icon: CHARACTERS[v].icon, name: CHARACTERS[v].name };
 }
+
+/**
+ * 순위표 한 줄의 사람별 캐릭터. 서버가 이름과 같은 수로 보냈으면 그대로,
+ * 아니면(0.9.0 전 기록) 모두 신입이다 (그때는 캐릭터가 신입 하나였다)
+ */
+export function boardCharacters(charsBy: readonly CharacterId[] | undefined, members: number): CharacterId[] {
+  if (charsBy && charsBy.length === members && charsBy.every(isCharacter)) return [...charsBy];
+  return Array.from({ length: members }, () => DEFAULT_CHARACTER);
+}

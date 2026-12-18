@@ -14,7 +14,7 @@ import {
   type UpgradeId,
   type UpgradeTally,
 } from '@friday-deploy/shared';
-import { isBaseWeapon, type WeaponId } from '@friday-deploy/shared';
+import { isBaseWeapon, isCharacter, type CharacterId, type WeaponId } from '@friday-deploy/shared';
 
 /**
  * 리더보드.
@@ -37,6 +37,8 @@ export interface RunRecord {
   itemsBy?: LeaderboardItem[][];
   /** names 와 같은 순서의 개인별 시작 무기 (진화하지 않은 무기 id). 이 값을 남기기 전(0.4.0 전)의 기록에는 없다 */
   startsBy?: WeaponId[];
+  /** names 와 같은 순서의 개인별 캐릭터. 이 값을 남기기 전(0.9.0 전)의 기록에는 없다 (그때는 모두 신입) */
+  charsBy?: CharacterId[];
   /** 생존 시간(초) */
   time: number;
   /** 이름이 오른 사람들의 처치 수 합 */
@@ -249,6 +251,7 @@ function toEntries(rows: readonly RunRecord[]): LeaderboardEntry[] {
     ...(r.killsBy && r.killsBy.length === r.names.length ? { killsBy: r.killsBy } : {}),
     ...(r.itemsBy && r.itemsBy.length === r.names.length ? { itemsBy: r.itemsBy } : {}),
     ...(r.startsBy && r.startsBy.length === r.names.length ? { startsBy: r.startsBy } : {}),
+    ...(r.charsBy && r.charsBy.length === r.names.length ? { charsBy: r.charsBy } : {}),
     time: r.time,
     kills: r.kills,
     level: r.level,
@@ -324,13 +327,16 @@ export class Leaderboard {
     const hasItems = Array.isArray(report.itemsBy) && report.itemsBy.length === report.names.length;
     // 시작 무기: 사람 수와 맞고 모두 진화하지 않은 무기일 때만 남긴다
     const hasStarts = Array.isArray(report.startsBy) && report.startsBy.length === report.names.length && report.startsBy.every(isBaseWeapon);
+    // 캐릭터: 사람 수와 맞고 모두 있는 캐릭터일 때만 남긴다
+    const hasChars = Array.isArray(report.charsBy) && report.charsBy.length === report.names.length && report.charsBy.every(isCharacter);
     const members = report.names.slice(0, 8).map((n, i) => ({
       name: sanitizeName(n),
       kills: hasKills ? int(report.killsBy![i]!, 0, 10_000_000) : 0,
       items: hasItems ? (ownedUpgrades(report.itemsBy![i]) ?? []) : [],
       start: hasStarts ? report.startsBy![i]! : null,
+      char: hasChars ? report.charsBy![i]! : null,
     }));
-    // 정렬해도 이름·처치 수·아이템·시작 무기가 한 사람 단위로 함께 움직인다
+    // 정렬해도 이름·처치 수·아이템·시작 무기·캐릭터가 한 사람 단위로 함께 움직인다
     if (hasKills) members.sort((a, b) => b.kills - a.kills);
     const names = members.map((m) => m.name);
     if (names.length === 0) return null;
@@ -342,6 +348,7 @@ export class Leaderboard {
       ...(hasKills ? { killsBy: members.map((m) => m.kills) } : {}),
       ...(hasItems ? { itemsBy: members.map((m) => m.items) } : {}),
       ...(hasStarts ? { startsBy: members.map((m) => m.start!) } : {}),
+      ...(hasChars ? { charsBy: members.map((m) => m.char!) } : {}),
       time: int(report.time, 0, 24 * 3600),
       kills: int(report.kills, 0, 10_000_000),
       level: int(report.level, 1, 10_000),

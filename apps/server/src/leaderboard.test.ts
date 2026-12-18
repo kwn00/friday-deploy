@@ -349,6 +349,23 @@ test('시작 무기: 사람별 시작 무기가 이름과 함께 정렬되어 �
   assert.ok(!('startsBy' in lb.top('solo').find((e) => e.names[0] === 'before')!), 'JSON 에도 키가 없다');
 });
 
+test('캐릭터(0.9.0): 사람별 캐릭터가 이름과 함께 정렬되어 남는다. 모양이 맞지 않으면 캐릭터만 빼고 기록은 그대로', async () => {
+  const store = new MemoryStore();
+  const lb = new Leaderboard(store);
+  lb.record(run({ board: 'coop', names: ['host', 'mate'], killsBy: [3, 9], charsBy: ['senior', 'devops'], time: 200 }));
+  const [entry] = lb.top('coop');
+  assert.deepEqual([entry!.names, entry!.charsBy], [['mate', 'host'], ['devops', 'senior']], '기여도 순으로 바뀌어도 캐릭터는 제 주인을 따라간다');
+  assert.deepEqual((await store.load('coop', lb.season, 5))[0]!.charsBy, ['devops', 'senior'], '저장소에 넘기는 기록에도');
+  // 사람 수와 다르거나 모르는 값이 섞이면 캐릭터만 남기지 않는다 (기록은 남는다)
+  for (const [i, charsBy] of ([['junior', 'senior'], ['ceo'], [0], 'junior'] as unknown as RunReport['charsBy'][]).entries()) {
+    assert.notEqual(lb.record(run({ names: [`bad${i}`], charsBy, time: 250 - i })), null, `기록은 남는다: ${JSON.stringify(charsBy)}`);
+  }
+  for (const e of lb.top('solo').filter((x) => x.names[0]!.startsWith('bad'))) assert.equal(e.charsBy, undefined, e.names[0]);
+  // 0.9.0 전의 기록: 없는 대로 (화면은 신입으로 보인다)
+  lb.record(run({ names: ['before'], time: 100 }));
+  assert.ok(!('charsBy' in lb.top('solo').find((e) => e.names[0] === 'before')!), 'JSON 에도 키가 없다');
+});
+
 test('시즌: 지난 시즌 순위표는 저장소에서 읽고, 같은 시즌을 동시에 여러 번 물어도 한 번만 읽는다', async () => {
   const inner = new MemoryStore();
   const old: RunRecord[] = [300, 500, 400].map((time, i) => ({ id: `s3-${i}`, board: 'solo', season: 3, names: [`p${i}`], time, kills: 1, level: 1, pausedSeconds: 0, endedAt: 1000 + i }));
