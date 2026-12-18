@@ -5,7 +5,7 @@ import { rowsToPixels, shadePixels, shadowPixels, type Pixels } from './shade';
 
 export type Sprite = HTMLCanvasElement;
 
-function fromPixels(p: Pixels): Sprite {
+export function fromPixels(p: Pixels): Sprite {
   const c = document.createElement('canvas');
   c.width = Math.max(1, p.w);
   c.height = Math.max(1, p.h);
@@ -19,7 +19,7 @@ function fromPixels(p: Pixels): Sprite {
 }
 
 /** 글자 격자 그림을 굽는다. 0.7.0 부터는 굽는 순간 음영을 더한다 (shade.ts: 그래픽 기준 B) */
-function bake(rows: readonly string[], shade = true): Sprite {
+export function bake(rows: readonly string[], shade = true): Sprite {
   const raw = rowsToPixels(rows, PAL);
   return fromPixels(shade ? shadePixels(raw) : raw);
 }

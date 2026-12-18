@@ -20,11 +20,12 @@ import {
   type ZoneKind,
 } from '@friday-deploy/shared';
 import type { Input } from './input';
-import { DIGIT_ADVANCE, EVO_GLOW, labelSprite, loadSprites, scaleSprites, textSprite, upscale, type Sprite, type SpriteSet } from './sprites';
+import { DIGIT_ADVANCE, EVO_GLOW, bake, fromPixels, labelSprite, loadSprites, scaleSprites, textSprite, upscale, type Sprite, type SpriteSet } from './sprites';
 import { Timeline, type Sample } from './timeline';
 import { Predictor } from './predict';
 import { SoundCues, insideAny, wipesBetween, type Cue } from './sound-cues';
 import { THEMES, devFrames, floorOf, type Floor, type Theme } from './themes';
+import { FLOOR_PROPS, FLOOR_TILE, TILE_VARIANTS, floorTilePixels } from './floor';
 import { DEV_FRAMES } from './art';
 import { cameraPx, computeView, toScreen } from './view';
 import { hiddenAt, pickEdgeTargets, placeEdge, type Box, type EdgeTarget } from './edge';
@@ -210,7 +211,7 @@ interface Index {
   g: Map<number, Row>;
 }
 
-const TILE = 32;
+const TILE = FLOOR_TILE;
 
 function hash(x: number, y: number): number {
   let h = (x * 374761393 + y * 668265263) | 0;
@@ -260,6 +261,10 @@ export class Renderer {
   private base: SpriteSet;
   private spr!: SpriteSet;
   private glyphs: Sprite[][] = [];
+  /** 바닥 칸 무늬 [바둑판 밝은/어두운][무늬 번호], 현재 배율로 키운 것 (1.0.0) */
+  private tiles: Sprite[][] = [];
+  /** 바닥 소품, 현재 배율로 키운 것 */
+  private props: Sprite[] = [];
   /** 바닥 색·글자, 내리는 것, 캐릭터 그림 (themes.ts) */
   private theme: Theme = THEMES.default;
   /** 지금 판의 스테이지 (바닥만 달라진다). 서버가 사람 목록에 실어 준다 */
@@ -324,6 +329,10 @@ export class Renderer {
       this.spr = scaleSprites(this.base, v.scale);
       const floor = this.floor;
       this.glyphs = floor.glyphColors.map((color) => floor.glyphs.map((g) => upscale(textSprite(g, color), v.scale)));
+      this.tiles = [false, true].map((dark) =>
+        Array.from({ length: TILE_VARIANTS }, (_, i) => upscale(fromPixels(floorTilePixels(floor, dark, i)), v.scale)),
+      );
+      this.props = FLOOR_PROPS[floor.props].map((rows) => upscale(bake(rows), v.scale));
       this.nameSprites.clear();
     }
     if (this.canvas.width !== v.pxW || this.canvas.height !== v.pxH) {
@@ -1646,20 +1655,27 @@ export class Renderer {
     const y0 = Math.floor((camY - hy) / size);
     const x1 = Math.floor((camX - hx + pxW) / size);
     const y1 = Math.floor((camY - hy + pxH) / size);
+    // 1) 칸 무늬 (바둑판 두 색 × 무늬 몇 가지, 칸마다 해시로 고른다)
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
+        const hsh = hash(tx, ty);
+        ctx.drawImage(this.tiles[(tx + ty) & 1]![(hsh >>> 20) % TILE_VARIANTS]!, tx * size - camX + hx, ty * size - camY + hy);
+      }
+    }
+    // 2) 흩어진 코드 글자와 소품 (소품은 흐리게: 게임 속 물건과 헷갈리지 않게)
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const hsh = hash(tx, ty);
         const px = tx * size - camX + hx;
         const py = ty * size - camY + hy;
-        if ((tx + ty) & 1) {
-          ctx.fillStyle = floor.tile;
-          ctx.fillRect(px, py, size, size);
-        }
-        ctx.fillStyle = floor.dot;
-        ctx.fillRect(px, py, S, S);
-        const hsh = hash(tx, ty);
-        if (hsh % 5 === 0) {
+        if (hsh % 6 === 0) {
           const glyph = this.glyphs[hsh % 3 === 0 ? 0 : 1]![(hsh >>> 8) % floor.glyphs.length]!;
           ctx.drawImage(glyph, px + (4 + ((hsh >>> 4) % 10)) * S, py + (4 + ((hsh >>> 12) % 14)) * S);
+        } else if (hsh % 13 === 5 && this.props.length > 0) {
+          const prop = this.props[(hsh >>> 8) % this.props.length]!;
+          ctx.globalAlpha = 0.5;
+          ctx.drawImage(prop, px + (3 + ((hsh >>> 4) % 14)) * S, py + (3 + ((hsh >>> 12) % 14)) * S);
+          ctx.globalAlpha = 1;
         }
       }
     }

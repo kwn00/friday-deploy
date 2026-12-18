@@ -11,6 +11,7 @@
  *
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 화면에 입히는 것은 apply-theme.ts 가 한다.
  */
+import type { FloorTexture, PropSet } from './floor';
 import { GAME_TAGLINE, THEME_IDS, type StageId, type ThemeId } from '@friday-deploy/shared';
 import { CHARACTER_ART } from './art';
 import type { CharacterId } from '@friday-deploy/shared';
@@ -66,6 +67,10 @@ export interface Floor {
   tile: string;
   /** 칸 모서리 점 */
   dot: string;
+  /** 칸 무늬 (1.0.0: 사무실은 카펫, 지하실은 돌벽돌. floor.ts) */
+  texture: FloorTexture;
+  /** 가끔 놓이는 소품 (floor.ts 의 FLOOR_PROPS) */
+  props: PropSet;
   /** 바닥에 흩어진 글자의 색 두 가지 */
   glyphColors: readonly [string, string];
   glyphs: readonly string[];
@@ -118,6 +123,8 @@ const DEFAULT: Theme = {
     base: '#1e1e2e',
     tile: '#212133',
     dot: '#2a2a3d',
+    texture: 'carpet',
+    props: 'office',
     glyphColors: ['#3b3f5c', '#33354d'],
     glyphs: ['{ }', '</>', '//', ';', '=>', '0x', '[]', '&&', '()', '#!', '::', '!='],
   },
@@ -196,6 +203,8 @@ const CHRISTMAS: Theme = {
     base: '#14232a',
     tile: '#172930',
     dot: '#24404a',
+    texture: 'carpet',
+    props: 'christmas',
     glyphColors: ['#2f4f5a', '#27434d'],
     glyphs: ['*', '+', '{*}', '.*.', 'Ho', '</>', '[]', '=>', '<3', '#!', '::', '()'],
   },
@@ -227,6 +236,8 @@ export const STAGE_FLOORS: Partial<Record<StageId, Floor>> = {
     base: '#121a15',
     tile: '#16211a',
     dot: '#243328',
+    texture: 'stone',
+    props: 'basement',
     glyphColors: ['#2f4d37', '#263e2d'],
     glyphs: ['GOTO', '/*', '*/', 'PIC 9', 'JMP', 'NOP', 'DIM', 'IF', 'END', '0x', 'REM', '$$'],
   },
