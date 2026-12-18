@@ -48,7 +48,7 @@ test('캐릭터: 모두 이름·짧은 이름·아이콘·설명이 있고, 신�
 
 test('캐릭터: 능력치 배율이 계산에 들어간다', () => {
   const of = (char: CharacterId, up = {}) => ({ up, char });
-  assert.ok(Math.abs(maxHpOf(of('senior')) - PLAYER_BASE_HP * 1.3) < 1e-9);
+  assert.ok(Math.abs(maxHpOf(of('senior')) - PLAYER_BASE_HP * 1.4) < 1e-9);
   assert.equal(armorOf(of('senior')), armorOf({ up: {} }) + 1);
   assert.ok(moveSpeedOf(of('senior')) < moveSpeedOf(of('junior')));
   assert.ok(moveSpeedOf(of('startup')) > moveSpeedOf(of('junior')));
@@ -77,7 +77,7 @@ test('캐릭터: 판에 들어갈 때 고른 캐릭터의 체력으로 시작하
   const p = addPlayer(world, 'a', false, undefined, 'senior');
   assert.equal(p.char, 'senior');
   assert.equal(p.hp, maxHpOf(p));
-  assert.ok(Math.abs(p.hp - PLAYER_BASE_HP * 1.3) < 1e-9);
+  assert.ok(Math.abs(p.hp - PLAYER_BASE_HP * 1.4) < 1e-9);
   assert.equal(setCharacter(world, p.id, 'startup'), true);
   assert.equal(p.char, 'startup');
   assert.equal(p.hp, maxHpOf(p), '바꾸면 체력도 그 캐릭터의 최대로');

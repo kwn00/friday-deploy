@@ -48,7 +48,7 @@ export function readCharacter(raw: string | null | undefined, progress?: Progres
   return progress && charLocked(progress, raw) ? DEFAULT_CHARACTER : raw;
 }
 
-/** 고른 캐릭터를 알려 주는 한 줄: "🧓 시니어 개발자 · 체력 +30%, 방어 +1 / 이동 -15%" */
+/** 고른 캐릭터를 알려 주는 한 줄: "🧓 시니어 개발자 · 체력 +40%, 방어 +1 / 이동 -7%" */
 export function characterLine(id: CharacterId): string {
   const def = CHARACTERS[id];
   return `${def.icon} ${def.name} · ${def.blurb}`;
