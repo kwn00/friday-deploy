@@ -39,45 +39,140 @@ export const PAL: Record<string, string> = {
   Q: '#5e3a24',
   x: '#1c1220', // 월요일 아침의 몸 (거의 검정)
   X: '#3d2a44',
+  // 1.0.0 그림 다시 그리기: 재질마다 중간·그늘 톤
+  a: '#d99a7a', // 피부 그늘
+  C: '#4a68a8', // 청바지
+  D: '#2f4478', // 청바지 그늘
+  H: '#3b2a22', // 갈색 머리 그늘
+  v: '#e8e1d0', // 흰 셔츠
+  V: '#a89a86', // 셔츠·머리 그늘 (회갈색)
+  F: '#c4673a', // 주황 그늘
+  K: '#2b2b3d', // 짙은 회색 (헤드폰·헤드셋)
+  L: '#e6e9f2', // 흰머리 밝은 곳
+  M: '#7b5a3c', // 카디건 그늘
+  Z: '#1f5f3a', // 짙은 초록 (비니)
+  W: '#ffffff',
 };
 
-/** 후드티 + 헤드폰 + 노트북을 든 개발자 (2프레임 걷기) */
-export const DEV_A = [
-  '....kkkkkk....',
-  '...khhhhhhk...',
-  '..kdhhhhhhdk..',
-  '..kdssssssdk..',
-  '..kdskssksdk..',
-  '...kssssssk...',
-  '..kkbssssbkk..',
-  '.kbbbbbbbbbbk.',
-  '.kbbkllllkbbk.',
-  '.ksbklgglkbsk.',
-  '..kkkllllkkk..',
-  '...kBBkkBBk...',
-  '...kBBk.kBBk..',
-  '...kkk..kkk...',
-];
-export const DEV_B = [...DEV_A.slice(0, 11), '...kBBkkBBk...', '..kBBk..kBBk..', '..kkk...kkk...'];
+/** 캐릭터 그림의 크기 (1.0.0): 폭 14, 높이 16. 오른쪽을 본다 (왼쪽으로 갈 때는 뒤집어 그린다) */
+export const DEV_W = 14;
+export const DEV_H = 16;
+/** 걷는 그림 장수 */
+export const DEV_FRAMES = 4;
 
-/**
- * 캐릭터별 색 (0.9.0): 개발자 그림의 글자(색)를 바꾼다. 신입 개발자는 그대로 (0.9.0 전과 같은 그림).
- * 바꾸는 것은 머리(h)와 후드티(b)뿐이라 테마의 장식(크리스마스 모자 등)은 그대로 얹힌다. 음영은 구울 때 똑같이 들어간다 (shade.ts)
+/*
+ * 캐릭터 (1.0.0 다시 그림): 머리 8줄 + 몸 5줄 + 다리 3줄. 걷기는 4장이다:
+ * 0 왼발 앞 · 1 지나가기(몸이 한 칸 내려온다) · 2 오른발 앞 · 3 지나가기. 서 있을 때는 0번.
  */
-export const CHARACTER_COLORS: Record<CharacterId, Record<string, string>> = {
-  junior: {},
-  // 흰머리 + 갈색 카디건
-  senior: { h: 'l', b: 'q' },
-  // 주황 후드티
-  startup: { b: 'o' },
-  // 짙은 머리 + 초록 후드티
-  devops: { h: 'X', b: 'g' },
-};
+type Parts = { head: string[]; torso: string[] };
+const LEGS_CONTACT_A = ['...kCCkkCDk...', '..kCDk..kCDk..', '..kWwk...kWwk.'];
+const LEGS_CONTACT_B = ['...kCDkkCCk...', '...kCDkkCDk...', '..kWwkk.kWwk..'];
+const LEGS_PASS_A = ['...kCDkCDk....', '...kWwkWwk....'];
+const LEGS_PASS_B = ['....kCDkCDk...', '....kWwkWwk...'];
+const BLANK = '.'.repeat(14);
 
-/** 캐릭터의 개발자 그림 (테마의 그림에서 색만 바꾼다) */
-export function devArt(rows: readonly string[], char: CharacterId): string[] {
-  return recolor(rows, CHARACTER_COLORS[char]);
+function frames(p: Parts): string[][] {
+  const up = [...p.head, ...p.torso];
+  return [
+    [...up, ...LEGS_CONTACT_A],
+    [BLANK, ...up, ...LEGS_PASS_A],
+    [...up, ...LEGS_CONTACT_B],
+    [BLANK, ...up, ...LEGS_PASS_B],
+  ];
 }
+
+// 신입: 헤드폰, 갈색 머리, 파란 후드티(끈), 노트북
+const JUNIOR = frames({
+  head: [
+    '....kKKKKk....',
+    '...kkhhhhkk...',
+    '..khhhhhhhhk..',
+    '.kKhhHhhhhhhk.',
+    '.kKhHsssssshk.',
+    '.kKHssskssksk.',
+    '.kKasssssssk..',
+    '..kkasssssk...',
+  ],
+  torso: [
+    '..kBbbbbbbbk..',
+    '.kBbbwbbwbbbk.',
+    '.kBslllllllsk.',
+    '..kknnnnnnnk..',
+    '...kBbbbbBk...',
+  ],
+});
+
+// 시니어: 흰머리(옆만), 안경, 갈색 카디건 + 흰 셔츠, 커피 머그
+const SENIOR = frames({
+  head: [
+    '..............',
+    '....kkkkkk....',
+    '...kLLLLLLkk..',
+    '..kLlllllLLLk.',
+    '..klllsssssk..',
+    '..klsKwKKwKsk.',
+    '..kVasLllLsk..',
+    '...kkalllk....',
+  ],
+  torso: [
+    '..kqqvvvvqqk..',
+    '.kqqqvvvvqqqk.',
+    '.kMqqqvvqkwwk.',
+    '.kMsqqvvqkwwkk',
+    '..kMqqvvqMkk..',
+  ],
+});
+
+// 스타트업: 거꾸로 쓴 주황 모자, 주황 후드티, 에너지 드링크
+const STARTUP = frames({
+  head: [
+    '...kkkkk......',
+    '..kOoooookk...',
+    '.kOooooooook..',
+    'kkkkhhhhhhhk..',
+    '..khhssssshk..',
+    '..khssksskssk.',
+    '..kasssssssk..',
+    '...kkasssak...',
+  ],
+  torso: [
+    '..kOoooooook..',
+    '.kOooyoooyook.',
+    '.kOosoooookgk.',
+    '..kFoooooookk.',
+    '...kFoooooFk..',
+  ],
+});
+
+// 데브옵스: 비니, 헤드셋 마이크, 초록 후드티, 무전기
+const DEVOPS = frames({
+  head: [
+    '.....kkk......',
+    '...kkZZZkk....',
+    '..kZGZGZGZk...',
+    '.kZGZGZGZGZk..',
+    '.kKXXssssXXk..',
+    '.kKXssksskssk.',
+    '.kKassssssk...',
+    '..kkKKKKnk....',
+  ],
+  torso: [
+    '..kGgggggggk..',
+    '.kGggwgggwggk.',
+    '.kGgggggggkdk.',
+    '..kGggggggkck.',
+    '...kGggggGkk..',
+  ],
+});
+
+
+/** 캐릭터별 걷는 그림 4장 */
+export const CHARACTER_ART: Record<CharacterId, string[][]> = {
+  junior: JUNIOR,
+  senior: SENIOR,
+  startup: STARTUP,
+  devops: DEVOPS,
+};
 
 /** 같은 그림을 글자(색)만 바꿔서 */
 function recolor(rows: readonly string[], map: Record<string, string>): string[] {

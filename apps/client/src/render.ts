@@ -24,7 +24,8 @@ import { DIGIT_ADVANCE, EVO_GLOW, labelSprite, loadSprites, scaleSprites, textSp
 import { Timeline, type Sample } from './timeline';
 import { Predictor } from './predict';
 import { SoundCues, insideAny, wipesBetween, type Cue } from './sound-cues';
-import { THEMES, floorOf, type Floor, type Theme } from './themes';
+import { THEMES, devFrames, floorOf, type Floor, type Theme } from './themes';
+import { DEV_FRAMES } from './art';
 import { cameraPx, computeView, toScreen } from './view';
 import { hiddenAt, pickEdgeTargets, placeEdge, type Box, type EdgeTarget } from './edge';
 
@@ -40,6 +41,8 @@ interface Particle {
 }
 
 /** 피격 이펙트 길이(ms): 앞부분은 흰색으로 번쩍이고, 전체 동안 살짝 밀려났다 돌아온다 */
+/** 걷는 그림 한 장을 보여 주는 시간 (4장이라 한 걸음 주기는 0.48초) */
+const WALK_FRAME_MS = 120;
 const HIT_MS = 150;
 const HIT_FLASH_MS = 70;
 /** 밀려나는 거리 (논리 픽셀). 화면 표현일 뿐이고 서버의 적 위치는 바뀌지 않는다 */
@@ -300,7 +303,7 @@ export class Renderer {
     private input: Input,
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
-    this.base = loadSprites(this.theme.dev);
+    this.base = loadSprites((c) => devFrames(this.theme, c));
     this.resize();
     window.addEventListener('resize', () => this.resize());
     window.visualViewport?.addEventListener('resize', () => this.resize());
@@ -345,7 +348,7 @@ export class Renderer {
   setTheme(theme: Theme): void {
     if (theme === this.theme) return;
     this.theme = theme;
-    this.base = loadSprites(theme.dev);
+    this.base = loadSprites((c) => devFrames(theme, c));
     this.flakes = [];
     this.scale = 0; // 다음 resize() 가 현재 배율로 모두 다시 키운다
     this.resize();
@@ -773,20 +776,20 @@ export class Renderer {
       const ahead = mine && p[0] === curr.me.id && this.predictor.active;
       const moving = ahead ? this.predictor.moving : q ? Math.abs(q[1]! - p[1]) + Math.abs(q[2]! - p[2]) > 0.2 : false;
       const face = (ahead && this.predictor.facing) || p[3];
-      const frame = moving && Math.floor(now / 140) % 2 ? 1 : 0;
+      const frame = moving ? Math.floor(now / WALK_FRAME_MS) % DEV_FRAMES : 0;
       const shadow = this.spr.devShadow;
       ctx.drawImage(shadow, px - (shadow.width >> 1), py + 7 * S - (shadow.height >> 1));
       // 피해를 받지 않는 동안에는 깜빡인다: 되살아난 직후(p[7])는 느리게, 맞은 직후(p[12])는 빠르게.
       // 동작 줄이기 설정에서는 반투명으로만
       if (p[7]) ctx.globalAlpha = this.calm ? 0.6 : Math.floor(now / 90) % 2 ? 0.35 : 0.9;
       else if (p[12]) ctx.globalAlpha = this.calm ? 0.6 : Math.floor(now / 50) % 2 ? 0.2 : 1;
-      const body = this.spr.dev[this.charOf(p[0])][face < 0 ? 'l' : 'r'][frame];
+      const body = this.spr.dev[this.charOf(p[0])][face < 0 ? 'l' : 'r'][frame]!;
       blit(body, x, y);
       ctx.globalAlpha = 1;
       // 2단계 인증: 남은 방패 수만큼 색이 바뀌는 고리 (1 파랑, 2 초록, 3 노랑)
       if (p[11] > 0) this.drawShield(px, py, S, p[11], now);
       // 머리 위 체력바 / 이름
-      // 그림 꼭대기에서 4픽셀 위 (테마의 모자처럼 그림이 위로 솟으면 그만큼 올라간다. 기본 그림은 11픽셀 위)
+      // 그림 꼭대기에서 4픽셀 위 (테마의 모자처럼 그림이 위로 솟으면 그만큼 올라간다. 기본 그림은 12픽셀 위)
       const bx = px - 7 * S;
       const by = sy(y) - (body.height >> 1) - 4 * S;
       ctx.fillStyle = '#11111b';
@@ -854,7 +857,7 @@ export class Renderer {
       if (Math.abs(drift) > 0.05) this.ghostFace = drift < 0 ? 'l' : 'r';
       const moving = Math.abs(drift) + Math.abs(curr.view[1] - prev.view[1]) > 0.2;
       ctx.globalAlpha = 0.45;
-      blit(this.spr.dev[this.charOf(curr.me.id)][this.ghostFace][moving && Math.floor(now / 140) % 2 ? 1 : 0], cx, cy + (this.calm ? 0 : Math.sin(now / 320) * 1.5));
+      blit(this.spr.dev[this.charOf(curr.me.id)][this.ghostFace][moving ? Math.floor(now / WALK_FRAME_MS) % DEV_FRAMES : 0]!, cx, cy + (this.calm ? 0 : Math.sin(now / 320) * 1.5));
       ctx.globalAlpha = 1;
     }
 

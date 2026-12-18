@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ENEMIES, ENEMY_IDS, FIELD_ITEM_KINDS, SHOT_KINDS } from '@friday-deploy/shared';
-import { DEV_A, DEV_B, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, SHOT_ART } from './art';
+import { CHARACTER_ART, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, SHOT_ART } from './art';
 
 const all: [string, readonly string[]][] = [
-  ['DEV_A', DEV_A],
-  ['DEV_B', DEV_B],
+  ...Object.entries(CHARACTER_ART).flatMap(([k, v]) => v.map((f, i): [string, string[]] => [`dev ${k} ${i}`, f])),
   ...Object.entries(ENEMY_ART).map(([k, v]): [string, string[]] => [`enemy ${k}`, v]),
   ...Object.entries(SHOT_ART).map(([k, v]): [string, string[]] => [`shot ${k}`, v]),
   ...Object.entries(ITEM_ART).map(([k, v]): [string, string[]] => [`item ${k}`, v]),

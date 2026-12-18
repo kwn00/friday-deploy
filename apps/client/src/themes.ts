@@ -12,7 +12,8 @@
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 화면에 입히는 것은 apply-theme.ts 가 한다.
  */
 import { GAME_TAGLINE, THEME_IDS, type StageId, type ThemeId } from '@friday-deploy/shared';
-import { DEV_A, DEV_B } from './art';
+import { CHARACTER_ART } from './art';
+import type { CharacterId } from '@friday-deploy/shared';
 import { CHRISTMAS_MUSIC, type MusicId, type Track } from './sounds';
 
 /**
@@ -81,10 +82,10 @@ export interface Theme {
   floor: Floor;
   weather: Weather | null;
   /**
-   * 캐릭터 그림 (2프레임 걷기). art.ts 의 글자 격자와 폭이 같아야 한다.
-   * 모자처럼 위로 솟는 장식은 그만큼 아래에 빈 줄을 붙여, 그림의 가운데가 몸의 가운데에 오게 한다
+   * 캐릭터 머리에 얹는 장식 (산타 모자 등). 없으면 null. 캐릭터마다 그림이 달라서 (1.0.0) 그림 대신 장식만 정하고,
+   * 얹는 것은 devFrames() 가 한다
    */
-  dev: readonly [readonly string[], readonly string[]];
+  hat: Hat | null;
   /** 바꿀 배경음악 (없는 것은 기본 곡. sounds.ts) */
   music: Partial<Record<MusicId, Track>>;
 }
@@ -121,7 +122,7 @@ const DEFAULT: Theme = {
     glyphs: ['{ }', '</>', '//', ';', '=>', '0x', '[]', '&&', '()', '#!', '::', '!='],
   },
   weather: null,
-  dev: [DEV_A, DEV_B],
+  hat: null,
   music: {},
 };
 
@@ -139,11 +140,31 @@ const SANTA_HAT = [
 ];
 /** 모자가 머리카락 위로 솟는 줄 수 */
 export const HAT_RISE = 3;
-const withHat = (rows: readonly string[]): string[] => [
-  ...SANTA_HAT,
-  ...rows.slice(SANTA_HAT.length - HAT_RISE),
-  ...Array<string>(HAT_RISE).fill('.'.repeat(rows[0]!.length)),
-];
+
+/** 머리 장식: rows 는 캐릭터 그림과 폭이 같고, 아래 (rows.length - rise) 줄이 머리 꼭대기를 덮는다 */
+export interface Hat {
+  rows: readonly string[];
+  rise: number;
+}
+
+/**
+ * 모자를 얹은 그림. 머리 꼭대기(그림의 첫 줄 중 빈 줄이 아닌 것)에 맞춰 얹는다 (걷다가 몸이 내려온 장면도 모자가 따라 내려온다).
+ * 위로 솟는 rise 줄만큼 위와 아래에 빈 줄을 붙여 그림의 가운데를 몸과 같은 자리에 둔다 (보이는 몸 = 맞는 몸. themes.test.ts 가 확인한다).
+ */
+export function withHat(rows: readonly string[], hat: Hat): string[] {
+  const blank = '.'.repeat(rows[0]!.length);
+  const out = [...Array<string>(hat.rise).fill(blank), ...rows, ...Array<string>(hat.rise).fill(blank)].map((r) => Array.from(r));
+  const top = rows.findIndex((r) => /[^.]/.test(r));
+  // 머리 꼭대기가 새 그림의 top + rise 줄에 있으니, 모자는 그보다 rise 줄 위(top 줄)부터 그린다
+  hat.rows.forEach((row, j) => Array.from(row).forEach((ch, i) => ch !== '.' && (out[top + j]![i] = ch)));
+  return out.map((r) => r.join(''));
+}
+
+/** 테마를 입힌 캐릭터의 걷는 그림 4장 */
+export function devFrames(theme: Theme, char: CharacterId): string[][] {
+  const frames = CHARACTER_ART[char];
+  return theme.hat ? frames.map((f) => withHat(f, theme.hat!)) : frames.map((f) => [...f]);
+}
 
 const CHRISTMAS: Theme = {
   ...DEFAULT,
@@ -184,7 +205,7 @@ const CHRISTMAS: Theme = {
     speed: [10, 26],
     sway: 6,
   },
-  dev: [withHat(DEV_A), withHat(DEV_B)],
+  hat: { rows: SANTA_HAT, rise: HAT_RISE },
   music: CHRISTMAS_MUSIC,
 };
 
