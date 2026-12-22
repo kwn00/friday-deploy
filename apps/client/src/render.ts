@@ -8,10 +8,16 @@ import {
   ENEMY_IDS,
   FIELD_ITEM_KINDS,
   FREEZE_BEAM_WIDTH,
+  GRASS_CELL,
+  GRASS_STAGES,
+  GRASS_STAGE_SECONDS,
+  HACKATHON_WIDTH,
   SHOT_KINDS,
+  TICK_RATE,
   ZONE_KINDS,
   duckOffset,
   moveSpeedOf,
+  weaponStats,
   type EnemyId,
   type FieldItemKind,
   type RosterPlayer,
@@ -28,6 +34,7 @@ import { THEMES, devFrames, floorOf, type Floor, type Theme } from './themes';
 import { FLOOR_PROPS, FLOOR_TILE, TILE_VARIANTS, floorTilePixels } from './floor';
 import { DEV_FRAMES } from './art';
 import { cameraPx, computeView, toScreen } from './view';
+import { evolvedLook } from './evolved-look';
 import { hiddenAt, pickEdgeTargets, placeEdge, type Box, type EdgeTarget } from './edge';
 
 interface Particle {
@@ -157,6 +164,17 @@ const GEM_COLOR = ['#89b4fa', '#a6e3a1', '#e64553'] as const;
 const IS_BOSS: readonly boolean[] = ENEMY_IDS.map((id) => ENEMIES[id].boss === true);
 /** 2단계 인증 방패 고리의 색: 방패 1개 파랑, 2개 초록, 3개 노랑 (뱀서 Laurel 과 같은 순서) */
 const SHIELD_COLOR = ['#89b4fa', '#a6e3a1', '#f9e2af'] as const;
+/** 보안 키의 방패 조각 수 (남은 방패만큼 켜진다)와 색 */
+const KEY_SHIELDS = weaponStats('security_key', 1).amount;
+const KEY_COLOR = '#cba6f7';
+
+/** 잔디의 진하기 단계: [칠하는 색, 진하기, 위·왼쪽의 밝은 줄] (GitHub 의 잔디처럼 자랄수록 밝고 진하다) */
+const GRASS_LOOK = [
+  ['#2f6b3f', 0.5, '#3f8f55'],
+  ['#3a9150', 0.55, '#5cb573'],
+  ['#4fb564', 0.6, '#7fd68f'],
+  ['#7ddc86', 0.65, '#c3f5c0'],
+] as const;
 
 /** 머리 위 닉네임 색: 나 / 동료 / 쓰러진 사람 */
 const NAME_COLOR = { me: '#a6e3a1', mate: '#cdd6f4', down: '#7f849c' } as const;
@@ -641,7 +659,8 @@ export class Renderer {
     for (const p of curr.p) {
       if (!p[4] || !p[10]) continue;
       const [ax, ay] = spot(p, was.p.get(p[0]));
-      this.drawAura(sx(ax), sy(ay), p[10] * S, now);
+      if (evolvedLook(p, p[0] === curr.me.id ? curr.me.up : null).aura) this.drawQuiet(sx(ax), sy(ay), p[10] * S, now);
+      else this.drawAura(sx(ax), sy(ay), p[10] * S, now);
     }
 
     // 경험치: 끌려오는 동안 서버가 위치를 옮기므로 다른 것들처럼 두 스냅샷 사이를 보간한다. 색은 담긴 양의 단계 (파랑 < 초록 < 빨강)
@@ -801,8 +820,12 @@ export class Renderer {
       const body = this.spr.dev[this.charOf(p[0])][face < 0 ? 'l' : 'r'][frame]!;
       blit(body, x, y);
       ctx.globalAlpha = 1;
-      // 2단계 인증: 남은 방패 수만큼 색이 바뀌는 고리 (1 파랑, 2 초록, 3 노랑)
-      if (p[11] > 0) this.drawShield(px, py, S, p[11], now);
+      // 2단계 인증: 남은 방패 수만큼 색이 바뀌는 고리 (1 파랑, 2 초록, 3 노랑). 보안 키는 조각난 고리 (남은 방패만큼 켜진다)
+      const look = evolvedLook(p, p[0] === curr.me.id ? curr.me.up : null);
+      if (p[11] > 0) {
+        if (look.shield) this.drawKeyShield(px, py, S, p[11], now);
+        else this.drawShield(px, py, S, p[11], now);
+      }
       // 머리 위 체력바 / 이름
       // 그림 꼭대기에서 4픽셀 위 (테마의 모자처럼 그림이 위로 솟으면 그만큼 올라간다. 기본 그림은 12픽셀 위)
       const bx = px - 7 * S;
@@ -815,7 +838,20 @@ export class Renderer {
       // 러버덕은 잠깐씩 돌고 쉰다 (쉬는 동안 p[6] = 0). 반경·각속도는 서버가 판정에 쓰는 값 그대로 온다
       for (let i = 0; i < p[6]; i++) {
         const [ox, oy] = duckOffset(duckTime, i, p[6], p[8], p[9] / 10);
-        blit(this.spr.duck, x + ox, y + oy);
+        if (look.ducks) {
+          // 코드 리뷰: 안경을 쓴 큰 오리가 빛을 두르고, 지나온 자리에 잔상을 남긴다 (진화한 투사체와 같은 표현)
+          if (!this.calm) {
+            const [tx, ty] = duckOffset(duckTime - 0.07, i, p[6], p[8], p[9] / 10);
+            ctx.globalAlpha = 0.25;
+            blit(this.spr.reviewer, x + tx, y + ty);
+          }
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = this.calm ? 0.5 : 0.45 + 0.2 * Math.sin(now / 110 + i);
+          blit(this.spr.reviewerGlow, x + ox, y + oy);
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = 'source-over';
+        }
+        blit(look.ducks ? this.spr.reviewer : this.spr.duck, x + ox, y + oy);
       }
     }
 
@@ -1136,7 +1172,7 @@ export class Renderer {
       const reach = zoneReach(z);
       if (Math.abs(z.x - c.cx) > c.viewW + reach || Math.abs(z.y - c.cy) > c.viewH + reach) continue;
       if (!z.burst) this.zoneBurst(z);
-      if (z.kind === 'trail') {
+      if (z.kind === 'trail' && !z.evo) {
         // 커밋 발자국은 가까운 앞 발자국과 선으로 잇는다 (git 그래프처럼). 멀면(다른 사람의 것, 멈췄다 다시 걸음) 잇지 않는다
         if (prevTrail && Math.abs(prevTrail.x - z.x) + Math.abs(prevTrail.y - z.y) < 56) {
           ctx.globalAlpha = 0.35 * this.zoneFade(prevTrail, c.t);
@@ -1190,7 +1226,15 @@ export class Renderer {
         if (z.aux === 1) this.burst(z.x, z.y, 6, 70, ['#94e2d5', '#eff1f5'], 1, 0.16);
         else this.burst(z.x, z.y, e ? 16 : 10, 110, e ? ['#cba6f7', '#f38ba8'] : ['#fab387', '#f9e2af'], e ? 2 : 1, 0.22);
         break;
+      case 'trail':
+        // 잔디가 돋는 순간: 흙과 새싹이 조금 튄다
+        if (e) this.burst(z.x, z.y, 2, 25, ['#a6e3a1', '#7ddc86'], 1, 0.14);
+        break;
       case 'slash':
+        if (z.aux & 1) {
+          this.burst(z.x, z.y, 2, 70, ['#89dceb', '#f5c2e7'], 1, 0.12);
+          break;
+        }
         this.burst(z.x, z.y, e ? 5 : 3, 60, e ? ['#f9e2af', '#fab387'] : ['#ffffff', '#f9e2af'], 1, 0.12);
         break;
       case 'beam':
@@ -1285,6 +1329,10 @@ export class Renderer {
         // 커밋 발자국: 속이 빈 작은 초록 고리 (경험치처럼 보이지 않게 납작하고 옅게).
         // 한 사람이 걸으면 수십 개가 깔리므로 넓은 원은 칠하지 않는다 (휴대폰에서 그리기 비용이 크다)
         const tail = this.zoneFade(z, c.t);
+        if (z.evo) {
+          this.drawGrass(z, X, Y, S, age, tail);
+          break;
+        }
         ctx.globalAlpha = 0.75 * tail;
         ctx.strokeStyle = '#a6e3a1';
         ctx.lineWidth = S;
@@ -1293,9 +1341,13 @@ export class Renderer {
         break;
       }
       case 'slash': {
-        // 베기: 방향으로 뻗는 흰 초승달. 직사각형 판정의 가운데가 (x, y) 다
-        const a = (z.aux / 256) * Math.PI * 2;
+        // 베기: 방향으로 뻗는 흰 초승달. 직사각형 판정의 가운데가 (x, y) 다. 추가 값의 맨 아래 비트가 켜진 것은 해커톤이다 (따로 그린다)
+        const a = ((z.aux & 0xfe) / 256) * Math.PI * 2;
         const L = R / 2;
+        if (z.aux & 1) {
+          this.drawStreak(X, Y, L, S, Math.cos(a) < 0 ? -1 : 1, p);
+          break;
+        }
         const T = R * 0.42;
         ctx.setTransform(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), X, Y);
         ctx.beginPath();
@@ -1390,9 +1442,9 @@ export class Renderer {
         // 24시간 모니터링(aux 1)은 청록 고리와 옅은 속: 큰 폭발(반경 72)이 1초에 4번 터져도 눈이 덜 어지럽게, 다른 폭발과도 구분되게
         const r = calm ? R : R * (0.55 + 0.45 * Math.min(1, p * 2.5));
         const watch = z.aux === 1;
-        // 진화(포크 폭탄)는 보랏빛 폭발에 바깥 고리가 하나 더
+        // 진화(보안 키의 반격)는 보랏빛 폭발에 바깥 고리가 하나 더. 넓어서(72) 속은 옅게 칠한다
         const rim = watch ? '#94e2d5' : z.evo ? '#cba6f7' : '#fab387';
-        ctx.globalAlpha = (calm ? 0.2 : watch ? 0.16 : 0.32) * fade;
+        ctx.globalAlpha = (calm ? 0.2 : watch ? 0.16 : z.evo ? 0.2 : 0.32) * fade;
         ctx.fillStyle = rim;
         this.circle(X, Y, r);
         ctx.fill();
@@ -1400,7 +1452,7 @@ export class Renderer {
         ctx.strokeStyle = rim;
         ctx.lineWidth = (watch ? 2 : 1) * S;
         ctx.stroke();
-        ctx.globalAlpha = (calm ? 0.25 : watch ? 0.18 : 0.5) * fade;
+        ctx.globalAlpha = (calm ? 0.25 : watch ? 0.18 : z.evo ? 0.26 : 0.5) * fade;
         ctx.fillStyle = watch ? '#eff1f5' : z.evo ? '#f5c2e7' : '#f9e2af';
         this.circle(X, Y, r * (watch ? 0.3 : 0.5));
         ctx.fill();
@@ -1522,6 +1574,136 @@ export class Renderer {
       const a = spin + (i / n) * Math.PI * 2;
       ctx.fillStyle = i % 2 ? '#fab387' : '#f38ba8';
       ctx.fillRect(Math.round(X + Math.cos(a) * R - d / 2), Math.round(Y + Math.sin(a) * R - d / 2), d, d);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /**
+   * 방해 금지 모드(1.1.0): 방화벽의 주황 불꽃 대신 고요한 파란 고리 두 겹, 그 위를 천천히 도는 노란 초승달 넷.
+   * 방화벽처럼 원 안을 칠하지 않는다
+   */
+  private drawQuiet(X: number, Y: number, R: number, now: number): void {
+    const { ctx } = this;
+    const S = this.scale;
+    ctx.strokeStyle = '#89b4fa';
+    ctx.globalAlpha = 0.24;
+    ctx.lineWidth = 4 * S;
+    this.circle(X, Y, R);
+    ctx.stroke();
+    ctx.globalAlpha = 0.6;
+    ctx.strokeStyle = '#b4befe';
+    ctx.lineWidth = S;
+    ctx.stroke();
+    // 안쪽의 얇은 고리: 숨 쉬듯 아주 천천히 커졌다 작아진다
+    ctx.globalAlpha = 0.28;
+    this.circle(X, Y, R * (0.86 + (this.calm ? 0 : 0.03 * Math.sin(now / 700))));
+    ctx.stroke();
+    const spin = this.calm ? 0 : now / 3200;
+    const moon = this.spr.moon;
+    ctx.globalAlpha = 0.95;
+    for (let i = 0; i < 4; i++) {
+      const a = spin + (i * Math.PI) / 2 - Math.PI / 4;
+      ctx.drawImage(moon, Math.round(X + Math.cos(a) * R) - (moon.width >> 1), Math.round(Y + Math.sin(a) * R) - (moon.height >> 1));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /**
+   * 잔디 한 칸(1.1.0): GitHub 의 잔디처럼 초록 네모. 자란 단계(심은 뒤 지난 시간. 서버의 피해 배율과 같은 때)마다 밝고 진해지고,
+   * 셋째 단계부터 새싹이 보인다. 판정은 칸을 조금 덮는 원이라 네모와 거의 같은 넓이다
+   */
+  private drawGrass(z: LiveZone, X: number, Y: number, S: number, age: number, tail: number): void {
+    const { ctx } = this;
+    // age 는 심은 틱의 직전부터 센다
+    const stage = Math.max(0, Math.min(GRASS_STAGES - 1, Math.floor((age - 1) / (GRASS_STAGE_SECONDS * TICK_RATE))));
+    const [fill, alpha, edge] = GRASS_LOOK[Math.min(GRASS_LOOK.length - 1, stage)]!;
+    // 칸 사이가 두 픽셀 벌어지게. 돋을 때는 가운데에서 커진다 (동작 줄이기 설정에서는 바로 제 크기)
+    const full = Math.round((z.size * GRASS_CELL - 2) * S);
+    const w = this.calm ? full : Math.round(full * Math.min(1, 0.4 + age * 0.2));
+    const left = X - (w >> 1);
+    const top = Y - (w >> 1);
+    ctx.globalAlpha = alpha * tail;
+    ctx.fillStyle = fill;
+    ctx.fillRect(left, top, w, w);
+    ctx.fillStyle = edge;
+    ctx.fillRect(left, top, w, S);
+    ctx.fillRect(left, top + S, S, w - S);
+    if (stage < 2) return;
+    // 새싹: 칸마다 자리가 조금 다르다
+    ctx.globalAlpha = 0.9 * tail;
+    ctx.fillStyle = stage === 3 ? '#eff1f5' : '#c3f5c0';
+    for (let i = 0; i < stage; i++) {
+      const h = hash(z.id, i);
+      const bx = X + (((h % 11) - 5) * w) / 14;
+      const by = Y + ((((h >>> 8) % 9) - 3) * w) / 14;
+      const x = Math.round(bx);
+      const y = Math.round(by);
+      // 줄기 두 칸과 양쪽 잎
+      ctx.fillRect(x, y + S, S, 2 * S);
+      ctx.fillRect(x - S, y, S, S);
+      ctx.fillRect(x + S, y, S, S);
+    }
+  }
+
+  /**
+   * 해커톤의 베기(1.1.0): 스프린트의 초승달 대신, 밤거리를 달리는 불빛처럼 가늘고 긴 하늘색·분홍 줄기. 두께는 판정 폭(HACKATHON_WIDTH)과 같다.
+   * 안쪽(내 몸)에서 바깥쪽으로 뻗는다 (동작 줄이기 설정에서는 다 뻗은 채 흐려지기만)
+   */
+  private drawStreak(X: number, Y: number, L: number, S: number, side: 1 | -1, p: number): void {
+    const { ctx, calm } = this;
+    const reach = calm ? 1 : Math.min(1, 0.45 + p * 2.2);
+    const x0 = X - side * L;
+    const tip = x0 + side * L * 2 * reach;
+    const T = (HACKATHON_WIDTH / 2) * S;
+    const blade = (t: number, back: number): void => {
+      ctx.beginPath();
+      ctx.moveTo(x0 + side * back, Y);
+      ctx.lineTo(x0 + (tip - x0) * 0.6, Y - t);
+      ctx.lineTo(tip, Y);
+      ctx.lineTo(x0 + (tip - x0) * 0.6, Y + t);
+      ctx.closePath();
+      ctx.fill();
+    };
+    ctx.globalAlpha = (calm ? 0.4 : 0.6) * (1 - p * p);
+    ctx.fillStyle = '#f5c2e7';
+    blade(T, 6 * S);
+    ctx.globalAlpha = (calm ? 0.5 : 0.75) * (1 - p * p);
+    ctx.fillStyle = '#89dceb';
+    blade(T * 0.62, 10 * S);
+    ctx.globalAlpha = (calm ? 0.5 : 0.95) * (1 - p);
+    ctx.fillStyle = '#ffffff';
+    blade(Math.max(S * 0.75, T * 0.2), 16 * S);
+  }
+
+  /**
+   * 보안 키(1.1.0): 하나로 이어진 고리 대신 방패 조각 다섯이 캐릭터를 두른다. 남은 방패만큼 켜지고 쓴 것은 흐리게 남아, 몇 개 남았는지 보인다.
+   * 천천히 돈다 (동작 줄이기 설정에서는 가만히)
+   */
+  private drawKeyShield(px: number, py: number, S: number, charges: number, now: number): void {
+    const { ctx } = this;
+    const r = 13 * S;
+    const spin = this.calm ? 0 : now / 900;
+    ctx.globalAlpha = 0.12;
+    ctx.fillStyle = KEY_COLOR;
+    this.circle(px, py, r);
+    ctx.fill();
+    const each = (Math.PI * 2) / KEY_SHIELDS;
+    for (let i = 0; i < KEY_SHIELDS; i++) {
+      const on = i < charges;
+      const a = spin - Math.PI / 2 + i * each;
+      ctx.globalAlpha = on ? 0.95 : 0.22;
+      ctx.strokeStyle = KEY_COLOR;
+      ctx.lineWidth = 2 * S;
+      ctx.beginPath();
+      ctx.arc(px, py, r, a + each * 0.12, a + each * 0.88);
+      ctx.stroke();
+      if (!on) continue;
+      // 조각 바깥의 밝은 테두리 (금속처럼)
+      ctx.strokeStyle = '#f9e2af';
+      ctx.lineWidth = S;
+      ctx.beginPath();
+      ctx.arc(px, py, r + 1.5 * S, a + each * 0.2, a + each * 0.8);
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
   }

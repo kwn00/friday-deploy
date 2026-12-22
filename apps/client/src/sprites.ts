@@ -169,6 +169,11 @@ export interface SpriteSet {
   /** 얼어 있는 적 (얼음빛을 덧입힌 것) */
   enemyFrozen: Record<EnemyId, Sprite>;
   duck: Sprite;
+  /** 코드 리뷰의 오리와 그 뒤에 까는 빛 */
+  reviewer: Sprite;
+  reviewerGlow: Sprite;
+  /** 방해 금지 모드의 초승달 */
+  moon: Sprite;
   /** 경험치: 색 단계(0 파랑, 1 초록, 2 빨강)별 */
   gems: [Sprite, Sprite, Sprite];
   /** 투사체·소환물 (SHOT_KINDS 의 종류별) */
@@ -219,6 +224,7 @@ export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[]
   };
   const enemy = mapSprites(ENEMY_IDS, (id) => bake(ENEMY_ART[id]));
   const shots = mapSprites(SHOT_KINDS, (k) => bake(SHOT_ART[k]));
+  const reviewer = bake(MISC_ART.reviewer);
   return {
     dev: mapSprites(CHARACTER_IDS, devFor),
     enemy,
@@ -226,6 +232,9 @@ export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[]
     enemyHit: mapSprites(ENEMY_IDS, (id) => whiten(enemy[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => freeze(enemy[id])),
     duck: bake(MISC_ART.duck),
+    reviewer,
+    reviewerGlow: glow(reviewer, '#cba6f7'),
+    moon: bake(MISC_ART.moon),
     gems: [bake(GEM_ART[0]), bake(GEM_ART[1]), bake(GEM_ART[2])],
     shots,
     canaryL: flip(shots.canary),
@@ -266,6 +275,9 @@ export function scaleSprites(set: SpriteSet, k: number): SpriteSet {
     enemyHit: mapSprites(ENEMY_IDS, (id) => up(set.enemyHit[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => up(set.enemyFrozen[id])),
     duck: up(set.duck),
+    reviewer: up(set.reviewer),
+    reviewerGlow: up(set.reviewerGlow),
+    moon: up(set.moon),
     gems: [up(set.gems[0]), up(set.gems[1]), up(set.gems[2])],
     shots: mapSprites(SHOT_KINDS, (kind) => up(set.shots[kind])),
     canaryL: up(set.canaryL),

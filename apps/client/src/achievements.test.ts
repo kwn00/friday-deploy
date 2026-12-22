@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CHARACTER_IDS, DEFAULT_CHARACTER, DEFAULT_STAGE, EVOLUTIONS, STAGE_IDS, WEAPON_IDS, WEAPON_SLOTS, isBaseWeapon, type CharacterId } from '@friday-deploy/shared';
+import { CHARACTER_IDS, DEFAULT_CHARACTER, DEFAULT_STAGE, EVOLUTIONS, PASSIVE_IDS, STAGE_IDS, WEAPON_IDS, WEAPON_SLOTS, isBaseWeapon, type CharacterId } from '@friday-deploy/shared';
 import {
   ACHIEVEMENTS,
   ACHIEVEMENT_IDS,
@@ -21,7 +21,7 @@ import {
   stageUnlockedBy,
   type RunFacts,
 } from './achievements';
-import { emptyCodex } from './codex';
+import { codexProgress, emptyCodex, parseCodex } from './codex';
 
 const MIN = 60;
 const run = (f: Partial<RunFacts> = {}): RunFacts => ({
@@ -201,4 +201,21 @@ test('업적: 알림 문구와 화면 목록', () => {
   assert.deepEqual(achievementProgress(p), { done: 1, total: ACHIEVEMENT_IDS.length });
   assert.equal(stageUnlockedBy('basement'), 'office_15');
   for (const x of list) assert.ok(x.icon && x.name && x.desc && !/[<>&]/.test(x.name + x.desc), x.id);
+});
+
+test('업적: 도감 항목이 늘어도(1.1.0 의 진화 다섯) 이미 이룬 "도감 절반"·"진화 다섯 가지"는 그대로이고, 저장된 도감도 그대로 읽힌다', () => {
+  // 1.0.1 의 도감(항목 80개)에서 딱 절반을 채운 브라우저: 무기 23 + 진화 5 + 패시브 12
+  const added = new Set(['code_review', 'do_not_disturb', 'grass', 'security_key', 'hackathon']);
+  const olds = EVOLUTIONS.map((e) => e.id).filter((id) => !added.has(id));
+  const u = [...WEAPON_IDS.filter(isBaseWeapon), ...olds.slice(0, 5), ...PASSIVE_IDS.slice(0, 12)];
+  const codex = parseCodex(JSON.stringify({ v: 1, u, e: [] }));
+  assert.equal(codex.u.size, 40, '저장된 것을 하나도 잃지 않는다');
+  assert.ok(codexProgress(codex).found * 2 < codexProgress(codex).total, '새 기준으로는 절반이 안 된다');
+  const p = parseProgress(JSON.stringify({ v: 1, a: ['first_run', 'evo_5', 'codex_half'], c: ['junior'] }));
+  recordRun(p, run({ time: 60, ended: true }), codex);
+  assert.ok(p.a.has('codex_half') && p.a.has('evo_5'), '이룬 업적은 다시 따지지 않는다');
+  assert.deepEqual([...parseProgress(serializeProgress(p)).a], ['first_run', 'evo_5', 'codex_half']);
+  // 새 진화도 "진화 다섯 가지"에 센다
+  const fresh = emptyProgress();
+  assert.ok(recordRun(fresh, run(), parseCodex(JSON.stringify({ v: 1, u: [...added], e: [] }))).includes('evo_5'));
 });

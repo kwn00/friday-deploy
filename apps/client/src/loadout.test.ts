@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   CHARACTER_IDS,
+  DND_HEAL_PER_SECOND,
   DT,
   EVOLUTIONS,
+  GRASS_GROWTH,
+  GRASS_STAGES,
+  HACKATHON_BONUS_MAX,
   PASSIVE_IDS,
   PICK_ONCE,
   PLAYER_BASE_HP,
@@ -194,6 +198,14 @@ test('가진 아이템: 무기의 지금 수치는 패시브까지 적용한 eff
   assert.equal(value({ sprint: 8, stack_overflow: 5 }, 'sprint', '걸으면 피해'), '최대 +40', 'Stack Overflow 는 붙지 않는다');
   assert.equal(value({ sprint: 1, keep_alive: 5 }, 'sprint', '지속'), undefined);
   assert.equal(value({ console_log: 1 }, 'console_log', '걸으면 피해'), undefined);
+  // 1.1.0 의 진화: 저마다의 규칙을 한 줄씩
+  assert.equal(value({ hackathon: 1, stack_overflow: 5 }, 'hackathon', '걸으면 피해'), `최대 +${HACKATHON_BONUS_MAX}`);
+  assert.equal(value({ code_review: 1, git_fork: 2 }, 'code_review', '오리'), '7', '오리 수는 git fork 로 늘지 않는다');
+  assert.equal(value({ code_review: 1 }, 'code_review', '쉬는 시간'), '없음 (계속 돌아요)');
+  assert.equal(value({ do_not_disturb: 1 }, 'do_not_disturb', '태우면 1초에 체력'), `최대 +${DND_HEAL_PER_SECOND}`);
+  const grass = effectiveStats({ up: { grass: 1, stack_overflow: 5 } }, 'grass').dmg;
+  assert.equal(numberIn(value({ grass: 1, stack_overflow: 5 }, 'grass', '다 자라면 피해')), grass * (1 + GRASS_GROWTH * (GRASS_STAGES - 1)));
+  assert.equal(value({ security_key: 1, git_fork: 2 }, 'security_key', '방패'), String(weaponStats('security_key', 1).amount));
 
   // 모든 무기 · 여러 패시브 조합에서 모든 줄의 값이 effectiveStats 와 같다
   for (const passives of [
@@ -439,7 +451,12 @@ test('가진 아이템: 단계 표시, 다음 단계, 최대 단계, 진화', ()
   // 합치기: 둘 다 최대면 둘 다 표시
   const merge = loadoutOf({ canary: 8, night_owl: 8 }, 0).groups[0].items;
   assert.deepEqual(merge.map((x) => x.ready), [true, true]);
-  assert.equal(itemOf({ sprint: 3 }, 'sprint').evo.length, 0, '진화가 없는 무기');
+  // 두 진화의 짝인 패시브는 두 줄, 가진 무기의 것이 위에 (1.1.0). 짝이 아닌 것은 없다
+  assert.deepEqual(itemOf({ sprint: 3, coffee: 1 }, 'coffee').evo.map((x) => x.text), [
+    '✨ 진화: 🌪️ 스프린트 최대 단계와 함께 → 🌃 해커톤',
+    '✨ 진화: 🧊 코드 프리즈 최대 단계와 함께 → ❄️ 절대 영도',
+  ]);
+  assert.equal(itemOf({ snapshot: 1 }, 'snapshot').evo.length, 0, '짝이 아닌 패시브');
 
   // 진화한 무기: 단계 대신 ★, 재료, 다음 단계 없음
   const evolved = itemOf({ debugger: 1, test_coverage: 2 }, 'debugger');

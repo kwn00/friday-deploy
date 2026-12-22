@@ -26,7 +26,7 @@
  * 서버 → 클라이언트 전용이다. 클라이언트가 보내는 메시지는 여전히 엄격히 검증하는 JSON 텍스트뿐이다.
  */
 import { DT } from './constants';
-import { ENEMY_IDS, FIELD_ITEM_KINDS, UPGRADE_IDS, ZONE_KINDS, type UpgradeId } from './content';
+import { ENEMY_IDS, FIELD_ITEM_KINDS, UPGRADE_IDS, ZONE_KINDS, weaponStats, type UpgradeId } from './content';
 import type { Snapshot } from './protocol';
 
 /**
@@ -54,6 +54,8 @@ const JUMP = 480;
 const VIEW_JUMP = 640;
 /** 한 종류의 엔티티 목록에서 허용하는 최대 개수. 손상된 데이터로 거대한 배열을 만들지 않게 한다. */
 const MAX_LIST = 4096;
+/** 방패 수의 상한 (보안 키 5개. 2단계 인증은 3개) */
+const MAX_SHIELDS = weaponStats('security_key', 1).amount;
 
 /* ───────────── 비트로 쓰고 읽기 ───────────── */
 
@@ -656,7 +658,7 @@ export class SnapshotDecoder {
     if (r.flag()) {
       b.peers = [];
       for (let n = r.bits(8); n > 0; n--) {
-        const row = [r.uint(), 0, 0, r.flag() ? -1 : 1, r.bits(1), r.bits(7), r.bits(3), r.bits(1), r.bits(8), r.bits(8), r.bits(8), Math.min(3, r.bits(8)), r.bits(1)];
+        const row = [r.uint(), 0, 0, r.flag() ? -1 : 1, r.bits(1), r.bits(7), r.bits(3), r.bits(1), r.bits(8), r.bits(8), r.bits(8), Math.min(MAX_SHIELDS, r.bits(8)), r.bits(1)];
         b.peers.push(row);
       }
       b.spots = b.peers.map((p) => b.spots.find((t) => t.id === p[0]) ?? new Track(p[0]!, 0, vx, vy));

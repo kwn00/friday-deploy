@@ -211,6 +211,34 @@ test('화면: 세로가 모자란 화면의 타이틀은 360×640 과 568×320 �
   for (const sel of ['.panel--title .join input', '.panel--lobby .btn']) assert.ok(px(pt.get(sel)?.['min-height'], sel) >= 44, sel);
 });
 
+test('화면: 레벨업 카드 네 장이 모두 진화 안내 두 줄인 패시브여도 320×568 과 568×320 에 스크롤 없이 들어가는 높이다 (1.1.0)', () => {
+  const top = rules();
+  const lh = Number(top.get('body')?.['line-height']);
+  const border = 2 * px(top.get(':root')?.['--px'], '--px');
+  const pad = (v: string | undefined, what: string): number => px(v?.split(' ')[0], what);
+  const font = (sel: string): number => px(top.get(sel)?.['font-size'], `${sel} font-size`);
+  // 카드: 테두리, 위아래 여백, 이름 줄, 설명 세 줄(320px 에서 가장 긴 패시브), 안내 두 줄, 줄 사이 3개. 폭 때문에 안내가 저마다 한 줄인지는 브라우저로 잰다
+  const card = (padding: number, desc: number, evo: number, lines: number): number => border + 2 * padding + font('.offer__name') * lh + lines * font('.offer__desc') * desc + 2 * font('.offer__evo') * evo + 3;
+  const btn = px(top.get('.btn')?.['min-height'], '.btn');
+
+  const p = rules('@media (orientation: portrait) and (max-height: 699px), (max-width: 479px) and (max-height: 699px)');
+  const title = (r: Map<string, Record<string, string>>): number => px(r.get('.panel--levelup .panel__title')?.['font-size'], '제목') * Number(r.get('.panel--levelup .panel__title')?.['line-height']);
+  const portrait =
+    2 * pad(p.get('.panel--levelup')?.padding, '패널 여백') + 2 * border + title(p) + (font('.panel__sub') * lh + 2 + 6) +
+    4 * card(pad(p.get('.panel--levelup .offer')?.padding, '카드 여백'), Number(p.get('.panel--levelup .offer__desc')?.['line-height']), Number(p.get('.panel--levelup .offer__evo')?.['line-height']), 3) +
+    3 * px(p.get('.panel--levelup .offers')?.gap, '카드 사이') + 4 + btn;
+  assert.ok(portrait <= 568 - 24, `320×568: ${portrait.toFixed(1)}px`);
+  // 칸 수(무기 3/6 · 패시브 2/6)는 새로고침 버튼과 같은 줄에 (따로 한 줄을 쓰지 않는다)
+  assert.equal(p.get('.panel--levelup .slots')?.['grid-row'], p.get('.panel--levelup .reroll')?.['grid-row']);
+
+  const l = rules(LOW_LANDSCAPE);
+  const landscape =
+    2 * pad(l.get('.panel--levelup')?.padding, '패널 여백') + 2 * border + title(l) + (font('.panel__sub') * lh + 1 + 4) +
+    2 * card(pad(l.get(".offers[data-n='4'] .offer")?.padding, '카드 여백'), Number(l.get(".offers[data-n='4'] .offer__desc")?.['line-height']), Number(top.get('.offer__evo')?.['line-height']), 3) +
+    px(l.get(".offers[data-n='4']")?.['row-gap'], '카드 사이');
+  assert.ok(landscape <= 320 - 24, `568×320: ${landscape.toFixed(1)}px`);
+});
+
 test('화면: 캐릭터·스테이지 이름이 320px 폭에서도 타일에 다 들어가고, 이름표가 타일 밑으로 들어가지 않는다', () => {
   const top = rules();
   // 아이콘 위, 이름 아래: 나란히 두면(row) 이름 칸이 좁아져 '스…' 가 된다. 나란히 두는 것은 넓고 높은 화면에서만

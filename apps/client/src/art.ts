@@ -788,6 +788,23 @@ export const GEM_ART: [string[], string[], string[]] = [
 
 export const MISC_ART = {
   duck: ['..kkkk...', '.kyyyyk..', '.kykyyokk', '.kyyyyook', 'kkyyyykk.', 'kyyyyyyk.', 'kyYYYyyk.', '.kkkkkk..'],
+  /** 코드 리뷰(1.1.0)의 오리: 러버덕보다 크고, 외알 안경을 썼다 */
+  reviewer: [
+    '...kkkkk...',
+    '..kyyyyyk..',
+    '.kyPPPyyk..',
+    '.kPwwwPokk.',
+    '.kPwkwPoook',
+    '.kPwwwPokk.',
+    'kkyPPPyyk..',
+    'kyyyyPyyyk.',
+    'kyYYyyPyyk.',
+    'kyYYYYyyyk.',
+    '.kYYYYYyk..',
+    '..kkkkkk...',
+  ],
+  /** 방해 금지 모드(1.1.0)의 고리를 도는 초승달 */
+  moon: ['..kkkk.', '.kyyk..', 'kyyk...', 'kyyk..k', 'kyyykyk', '.kyyyk.', '..kkk..'],
   grave: ['..kkkk..', '.kllllk.', 'klllkllk', 'kllkkklk', 'klllkllk', 'kllllllk', 'kZZZZZZk', 'kkkkkkkk'],
 } satisfies Record<string, string[]>;
 

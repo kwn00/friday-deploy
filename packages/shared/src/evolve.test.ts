@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  CHARACTER_IDS,
+  DND_HEAL_PER_BURN,
+  DND_HEAL_PER_SECOND,
   DT,
   ENEMIES,
   ENEMY_VIEW_RADIUS,
   EVOLUTIONS,
+  GRASS_CELL,
+  GRASS_GROWTH,
+  GRASS_STAGES,
+  GRASS_STAGE_SECONDS,
+  HACKATHON_BONUS_MAX,
+  HACKATHON_BONUS_RATE,
+  INVULN_SECONDS,
   MAX_GEMS,
   PASSIVE_IDS,
   SHOT_KINDS,
@@ -27,6 +37,7 @@ import {
   pickOffer,
   readyEvolutions,
   removePlayer,
+  setInput,
   step,
   xpForLevel,
   upgradesOf,
@@ -38,7 +49,7 @@ import {
   type UpgradeId,
   type World,
 } from './index';
-import { BREAKPOINT_FREEZE, WATCH_ORBIT, hit } from './combat';
+import { BREAKPOINT_FREEZE, WATCH_ORBIT, auraRadius, duckState, hit } from './combat';
 
 const enemy = (id: number, x: number, y: number, type: Enemy['type'] = 'merge_conflict', hp = 1e9): Enemy => ({ id, type, x, y, hp, spd: 1, frozen: 0, kbTaken: 0, resFreeze: 0, kbTime: 0, kbMult: 0, vx: 0, vy: 0, life: 0, hit: false });
 
@@ -76,7 +87,7 @@ function openChestHere(w: World, p: Player, odds: ChestOdds = [1, 0, 0, 0]): Upg
 const maxOf = (id: UpgradeId): number => UPGRADES[id].max;
 
 test('진화 목록: 재료는 진화하지 않은 무기(최대 단계가 있는 것), 짝은 패시브, 재료가 겹치지 않는다', () => {
-  assert.equal(EVOLUTIONS.length, 16);
+  assert.equal(EVOLUTIONS.length, 21);
   const used = new Set<UpgradeId>();
   for (const e of EVOLUTIONS) {
     assert.ok(isWeapon(e.id) && evolutionOf(e.id) === e, e.id);
@@ -91,18 +102,15 @@ test('진화 목록: 재료는 진화하지 않은 무기(최대 단계가 있�
     }
     if (e.with) assert.ok((PASSIVE_IDS as readonly string[]).includes(e.with), `${e.id}: 짝 ${e.with} 는 패시브`);
   }
-  assert.deepEqual(evolutionsUsing('keep_alive').map((e) => e.id), ['websocket']);
+  assert.deepEqual(evolutionsUsing('ping_pong').map((e) => e.id), ['websocket']);
   assert.deepEqual(evolutionsUsing('night_owl').map((e) => e.id), ['monitoring']);
-  // 0.4.0 에 더한 진화: 짝은 다른 진화에 쓰이지 않던 패시브다 (짝을 함께 쓰지 않는다)
+  // 0.4.0 에 더한 진화
   assert.deepEqual(evolutionsUsing('rollback').map((e) => e.id), ['git_reset']);
   assert.deepEqual(evolutionsUsing('deploy_prayer').map((e) => e.id), ['git_reset']);
   assert.deepEqual(evolutionsUsing('regex').map((e) => e.id), ['grep_r']);
   assert.deepEqual(evolutionsUsing('cdn').map((e) => e.id), ['grep_r']);
   assert.deepEqual(evolutionsUsing('ai_agent').map((e) => e.id), ['agi']);
-  assert.deepEqual(evolutionsUsing('side_project').map((e) => e.id), ['agi']);
-  const pairs = EVOLUTIONS.flatMap((e) => (e.with ? [e.with] : []));
-  assert.equal(new Set(pairs).size, pairs.length, '짝 패시브는 진화 하나에만 쓰인다');
-  // 0.6.0 에 더한 진화: 짝은 어느 진화에도 쓰이지 않던 패시브다
+  // 0.6.0 에 더한 진화
   const pairs060: [string, string, string][] = [
     ['copy_paste', 'ctrl_x', 'stack_overflow'],
     ['taocp', 'brick_book', 'dark_mode'],
@@ -114,12 +122,26 @@ test('진화 목록: 재료는 진화하지 않은 무기(최대 단계가 있�
   ];
   for (const [id, from, pair] of pairs060) {
     assert.deepEqual(evolutionsUsing(from as UpgradeId).map((e) => e.id), [id], from);
-    assert.deepEqual(evolutionsUsing(pair as UpgradeId).map((e) => e.id), [id], pair);
+    assert.equal(evolutionsUsing(pair as UpgradeId)[0]?.id, id, pair);
   }
-  // 아직 진화가 없는 무기 (상태를 따로 들고 있는 무기와 스프린트), 아직 짝이 아닌 패시브
-  for (const id of ['rubber_duck', 'firewall', 'commit_history', 'two_factor', 'sprint', 'snapshot'] as const) {
-    assert.deepEqual(evolutionsUsing(id), [], id);
+  // 1.1.0 에 더한 진화: 남은 패시브가 스냅샷뿐이라, 이미 다른 진화의 짝인 패시브 다섯이 진화 둘의 짝이 됐다 (앞의 것이 먼저)
+  const shared110: [string, string, string, string][] = [
+    ['code_review', 'rubber_duck', 'keep_alive', 'websocket'],
+    ['do_not_disturb', 'firewall', 'work_life', 'wfh'],
+    ['grass', 'commit_history', 'side_project', 'agi'],
+    ['security_key', 'two_factor', 'mech_keyboard', 'hmr'],
+    ['hackathon', 'sprint', 'coffee', 'absolute_zero'],
+  ];
+  for (const [id, from, pair, other] of shared110) {
+    assert.deepEqual(evolutionsUsing(from as UpgradeId).map((e) => e.id), [id], from);
+    assert.deepEqual(evolutionsUsing(pair as UpgradeId).map((e) => e.id), [other, id], pair);
   }
+  for (const id of PASSIVE_IDS) {
+    const uses = evolutionsUsing(id).length;
+    assert.equal(uses, id === 'snapshot' ? 0 : shared110.some(([, , pair]) => pair === id) ? 2 : 1, `${id}: 짝으로 쓰이는 진화 수`);
+  }
+  // 이제 모든 무기에 진화나 합치기가 있다
+  for (const id of WEAPON_IDS) if (!evolutionOf(id)) assert.equal(evolutionsUsing(id).length, 1, `${id}: 진화 길`);
 });
 
 test('진화 조건: 재료 무기가 모두 최대 단계이고 짝 패시브가 있어야 하며, 한 번만 진화한다', () => {
@@ -148,6 +170,16 @@ test('진화 조건: 재료 무기가 모두 최대 단계이고 짝 패시브�
   assert.deepEqual(ready({ code_freeze: 7, coffee: 1 }), ['absolute_zero']);
   assert.deepEqual(ready({ logic_bomb: 6, git_fork: 1 }), ['fork_bomb']);
   assert.deepEqual(ready({ code_freeze: 6, coffee: 5, logic_bomb: 5, git_fork: 2 }), [], '최대 단계 전');
+  // 1.1.0 에 더한 진화: 2단계 인증은 7단계가 최대다
+  assert.deepEqual(ready({ rubber_duck: 8, keep_alive: 1 }), ['code_review']);
+  assert.deepEqual(ready({ firewall: 8, work_life: 1 }), ['do_not_disturb']);
+  assert.deepEqual(ready({ commit_history: 8, side_project: 1 }), ['grass']);
+  assert.deepEqual(ready({ two_factor: 7, mech_keyboard: 1 }), ['security_key']);
+  assert.deepEqual(ready({ sprint: 8, coffee: 1 }), ['hackathon']);
+  assert.deepEqual(ready({ rubber_duck: 7, firewall: 7, commit_history: 7, two_factor: 6, sprint: 7, keep_alive: 5, work_life: 5, side_project: 5, mech_keyboard: 5, coffee: 5 }), [], '최대 단계 전');
+  // 짝 하나로 두 진화를 모두 이룰 수 있다 (패시브는 없어지지 않는다). 하나를 이뤘어도 다른 하나는 그대로 가능하다
+  assert.deepEqual(ready({ ping_pong: 8, rubber_duck: 8, keep_alive: 1 }), ['websocket', 'code_review']);
+  assert.deepEqual(ready({ websocket: 1, rubber_duck: 8, keep_alive: 1 }), ['code_review']);
   assert.ok(evolvedAway({ grep_r: 1 }, 'regex') && evolvedAway({ agi: 1 }, 'ai_agent') && evolvedAway({ git_reset: 1 }, 'rollback'));
   assert.ok(!evolvedAway({ grep_r: 1 }, 'cdn'), '짝 패시브는 남는다');
   assert.ok(evolvedAway({ debugger: 1 }, 'console_log'));
@@ -940,4 +972,299 @@ test('통신: 0.6.0 의 진화 무기와 그 뒤로 밀린 패시브의 단계�
   const back = decodeSnapshot(encodeSnapshot(snap));
   assert.deepEqual(back.me.up, snap.me.up);
   assert.deepEqual([back.me.up.copy_paste, back.me.up.absolute_zero, back.me.up.coffee, back.me.up.snapshot], [1, 1, 3, 2]);
+});
+
+/* ───────────── 1.1.0 에 더한 진화 다섯 ───────────── */
+
+/** 저장된 재료(최대 단계)와 짝으로 상자를 열어 진화시킨다 */
+function evolveHere(w: World, p: Player, id: UpgradeId): void {
+  const e = evolutionOf(id)!;
+  for (const f of e.from) p.up[f] = maxOf(f);
+  if (e.with) p.up[e.with] ??= 1;
+  assert.deepEqual(openChestHere(w, p), [id]);
+  for (const f of e.from) assert.equal(p.up[f], undefined, `재료 ${f} 는 빠진다`);
+}
+
+test('코드 리뷰: 오리 일곱이 쉬지 않고 돈다. git fork 를 모아도 일곱이고 (스냅샷은 7 까지), 같은 버그는 쿨다운마다 다시 때린다', () => {
+  const { w, p } = quietWorld(401);
+  p.up = {};
+  evolveHere(w, p, 'code_review');
+  assert.equal(duckState(p).n, 7, '진화한 틱부터 돈다 (러버덕이 쉬던 중이어도)');
+  p.up.git_fork = 2;
+  let rested = 0;
+  // 러버덕의 주기(6.5초)보다 길게
+  for (let i = 0; i < 20 * 15; i++) {
+    tick(w, []);
+    if (duckState(p).n !== 7) rested++;
+  }
+  assert.equal(rested, 0, '쉬는 틱이 없다');
+  const row = decodeSnapshot(encodeSnapshot(buildSnapshot(w, p.id)!)).p[0]!;
+  assert.equal(row[6], 7, '스냅샷의 3비트에 들어간다');
+  // 재료(러버덕 8단계)는 git fork 를 모아도 여섯이라, 일곱이면 코드 리뷰다 (화면이 이것으로 구분한다)
+  assert.equal(weaponStats('rubber_duck', 8).amount + 2, 6);
+
+  // 궤도 위에 세워 둔 버그: 오리 한 마리가 같은 버그를 다시 때리기까지 쿨다운(1.7초)이 지나야 한다
+  p.up = { code_review: 1 };
+  const st = effectiveStats(p, 'code_review');
+  const bug = enemy(9860, p.x + st.area, p.y);
+  let hits = 0;
+  const N = 20 * 20;
+  for (let i = 0; i < N; i++) {
+    const hp = bug.hp;
+    tickAt(w, p, [bug], [[p.x + st.area, p.y]]);
+    if (bug.hp < hp) hits += Math.round((hp - bug.hp) / st.dmg);
+  }
+  // 바깥 궤도의 오리는 넷(0, 2, 4, 6번)이다
+  assert.ok(hits >= 20, `20초 동안 ${hits}번`);
+  assert.ok(hits <= 4 * Math.ceil((N * DT) / st.cd), `20초 동안 ${hits}번: 오리 넷이 저마다 1.7초에 한 번까지`);
+});
+
+test('방해 금지 모드: 방화벽보다 넓게 태우고, 넉백·빙결 저항을 깎는 것은 방화벽과 똑같다 (보스를 더 잘 밀지 않는다)', () => {
+  const { w, p } = quietWorld(402);
+  const burn = (up: Partial<Record<UpgradeId, number>>, d: number): Enemy => {
+    p.up = up;
+    const e = enemy(9861, p.x + d, p.y, 'god_class');
+    e.resFreeze = 1.1;
+    e.kbTaken = 0;
+    w.time += 100; // 잠금이 풀리게
+    tickAt(w, p, [e], [[p.x + d, p.y]]);
+    return e;
+  };
+  const far = 85;
+  assert.equal(burn({ firewall: 8 }, far).hp, 1e9, '방화벽은 여기까지 닿지 않는다');
+  const quiet = burn({ do_not_disturb: 1 }, far);
+  assert.ok(quiet.hp < 1e9, '더 넓다');
+  const wall = burn({ firewall: 8 }, 30);
+  assert.deepEqual([quiet.kbTaken, quiet.resFreeze.toFixed(2)], [wall.kbTaken, wall.resFreeze.toFixed(2)], '한 번 태울 때 깎는 양이 같다');
+  assert.ok(weaponStats('do_not_disturb', 1).cd >= weaponStats('firewall', 8).cd, '방화벽보다 자주 깎지 않는다');
+  // 월요일 아침은 약해지지 않는다 (방화벽과 같다)
+  p.up = { do_not_disturb: 1 };
+  p.shield = 1e9;
+  const reaper = enemy(9862, p.x + 40, p.y, 'monday');
+  reaper.kbTaken = -0.5;
+  reaper.resFreeze = 1.1;
+  for (let i = 0; i < 20 * 5; i++) tickAt(w, p, [reaper], [[p.x + 40, p.y]]);
+  assert.deepEqual([reaper.kbTaken, reaper.resFreeze], [-0.5, 1.1]);
+  assert.equal(auraRadius(p), weaponStats('do_not_disturb', 1).area);
+});
+
+test('방해 금지 모드: 태우면 체력이 조금 차되, 버그가 아무리 많아도 1초에 정해진 만큼까지만. 최대 체력을 넘지 않고, 방화벽은 채우지 않는다', () => {
+  const heal = (id: UpgradeId, bugs: number, seconds: number, hp = 10, keyboard = 0): { got: number; best: number } => {
+    const { w, p } = quietWorld(403);
+    p.up = { [id]: maxOf(id), mech_keyboard: keyboard };
+    const list = Array.from({ length: bugs }, (_, k) => enemy(9870 + k, p.x, p.y, 'bug_red'));
+    const at: [number, number][] = list.map((_, k) => [p.x + Math.cos(k) * 45, p.y + Math.sin(k) * 45]);
+    p.hp = hp;
+    const log = [p.hp];
+    for (let i = 0; i < seconds * 20; i++) {
+      for (const [k, e] of list.entries()) [e.x, e.y] = at[k]!;
+      tick(w, list);
+      log.push(p.hp);
+    }
+    let best = 0;
+    for (let i = 20; i < log.length; i++) best = Math.max(best, log[i]! - log[i - 20]!);
+    return { got: log[log.length - 1]! - hp, best };
+  };
+  const one = heal('do_not_disturb', 1, 10);
+  // 쿨다운(1초)마다 한 번 태운다: 10초에 열 번 안팎
+  assert.ok(one.got > DND_HEAL_PER_BURN * 8 && one.got <= DND_HEAL_PER_BURN * 11 + 1e-9, `한 마리: 10초에 ${one.got.toFixed(2)}`);
+  // 기계식 키보드로 더 자주(0.6초마다) 태워도 마찬가지다
+  const crowd = heal('do_not_disturb', 80, 10, 10, 5);
+  assert.ok(crowd.got > DND_HEAL_PER_SECOND * 9, `여든 마리: 10초에 ${crowd.got.toFixed(2)}`);
+  assert.ok(crowd.best <= DND_HEAL_PER_SECOND + 1e-6, `어느 1초를 재도 상한 안이다 (${crowd.best.toFixed(3)})`);
+  assert.equal(heal('firewall', 80, 5).got, 0, '방화벽은 채우지 않는다');
+  assert.ok(heal('do_not_disturb', 80, 5, 99.5).got <= 0.5 + 1e-9, '최대 체력까지만');
+});
+
+test('잔디 심기: 걸은 자리의 칸마다 하나씩 심고, 자랄수록 세지며, 멈춰도 날아가지 않는다. 이미 있던 발자국은 제 시간만큼 남는다', () => {
+  const { w, p } = quietWorld(404);
+  p.up = { commit_history: 8, side_project: 1 };
+  setInput(w, p.id, 1, 0);
+  for (let i = 0; i < 20; i++) tick(w, []);
+  const prints = w.zones.filter((z) => z.w === 'commit_history' && z.ttl > 0).length;
+  assert.ok(prints > 0);
+  evolveHere(w, p, 'grass');
+  assert.ok(w.zones.filter((z) => z.w === 'commit_history' && z.ttl > 0).length > 0, '진화해도 땅의 발자국은 바로 없어지지 않는다');
+  for (let i = 0; i < 20 * 3; i++) tick(w, []);
+  const grass = w.zones.filter((z) => z.w === 'grass');
+  assert.ok(grass.length >= 12, `${grass.length}칸`);
+  assert.ok(grass.every((z) => z.kind === 'trail'), '발자국과 같은 영역 종류 (통신 형식은 그대로)');
+  const cell = effectiveStats(p, 'grass').area * GRASS_CELL;
+  // 칸에 맞춰 심고, 한 칸에 하나다
+  const keys = new Set(grass.map((z) => `${Math.round(z.x / cell - 0.5)},${Math.round(z.y / cell - 0.5)}`));
+  assert.equal(keys.size, grass.length, '한 칸에 하나');
+  for (const z of grass) assert.ok(Math.abs(z.x / cell - 0.5 - Math.round(z.x / cell - 0.5)) < 1e-6, '줄이 맞는다');
+  assert.ok(decodeSnapshot(encodeSnapshot(buildSnapshot(w, p.id, w.tick - 20)!)).z.some((z) => ZONE_KINDS[z[1]] === 'trail' && z[7] === 1), '화면에는 진화한 발자국으로 간다');
+  // 멈춰도 날리지 않는다
+  setInput(w, p.id, 0, 0);
+  const before = grass.length;
+  tick(w, []);
+  assert.equal(w.shots.length, 0, '날아가는 커밋이 없다');
+  assert.ok(w.zones.filter((z) => z.w === 'grass' && z.ttl > 0).length >= before - 3, '그 자리에 남는다');
+
+  // 자란 만큼 세다: 갓 심은 것과 다 자란 것
+  const plot = w.zones.filter((z) => z.w === 'grass').at(-1)!;
+  const dmgAt = (age: number): number => {
+    plot.born = w.tick + 1 - Math.round(age / DT);
+    plot.ttl = 1;
+    w.zones = [plot];
+    const bug = enemy(w.nextId++, plot.x, plot.y);
+    tick(w, [bug]);
+    return 1e9 - bug.hp;
+  };
+  const base = effectiveStats(p, 'grass').dmg;
+  assert.ok(Math.abs(dmgAt(0) - base) < 1e-6, '갓 심은 잔디');
+  assert.ok(Math.abs(dmgAt(GRASS_STAGE_SECONDS) - base * (1 + GRASS_GROWTH)) < 1e-6, '한 단계');
+  assert.ok(Math.abs(dmgAt(60) - base * (1 + GRASS_GROWTH * (GRASS_STAGES - 1))) < 1e-6, '다 자라면 더 세지지 않는다');
+});
+
+test('잔디 심기: 한 자리를 맴돌아도 겹쳐 심지 않고, 한 사람 45칸·넷이면 30칸까지라 방의 영역 상한에 다른 무기의 자리가 남는다', () => {
+  for (const [people, most] of [[1, 45], [2, 45], [4, 30]] as const) {
+    const w = createWorld(405);
+    w.itemCd = w.magnetCd = 1e9;
+    const ps = Array.from({ length: people }, (_, i) => addPlayer(w, `p${i}`));
+    for (const [i, p] of ps.entries()) {
+      p.up = { grass: 1, git_fork: 2, keep_alive: 5, mech_keyboard: 5, coffee: 5 };
+      p.x = i * 2000;
+      setInput(w, p.id, 1, 0);
+    }
+    const peak = ps.map(() => 0);
+    let zones = 0;
+    for (let i = 0; i < 20 * 12; i++) {
+      tick(w, []);
+      for (const [k, p] of ps.entries()) peak[k] = Math.max(peak[k]!, w.zones.filter((z) => z.owner === p.id && z.ttl > 0).length);
+      zones = Math.max(zones, w.zones.filter((z) => z.ttl > 0).length);
+    }
+    for (const n of peak) assert.equal(n, most, `${people}명: 한 사람 ${n}칸`);
+    assert.ok(zones <= 120, `${people}명: 방 전체 ${zones}칸 (상한 200 가운데 80칸은 다른 무기의 자리)`);
+  }
+  // 제자리에서 맴돈다: 같은 칸에 두 번 심지 않는다
+  const { w, p } = quietWorld(406);
+  p.up = { grass: 1, git_fork: 2 };
+  for (let i = 0; i < 20 * 6; i++) {
+    setInput(w, p.id, Math.cos(i / 4), Math.sin(i / 4));
+    tick(w, []);
+    const live = w.zones.filter((z) => z.ttl > 0);
+    const cell = effectiveStats(p, 'grass').area * GRASS_CELL;
+    for (const [k, a] of live.entries()) for (const b of live.slice(k + 1)) assert.ok(Math.abs(a.x - b.x) > cell / 2 || Math.abs(a.y - b.y) > cell / 2, '겹친 칸');
+  }
+});
+
+/** 버그 하나에 계속 붙어 있을 때, seconds 동안 맞을 수 있는(무적도 방패도 아닌) 틱의 비율과 가장 오래 무적인 시간 */
+function guardUptime(up: Partial<Record<UpgradeId, number>>, seconds: number, char: (typeof CHARACTER_IDS)[number]): { open: number; longest: number; hurt: number } {
+  const { w, p } = quietWorld(407);
+  p.char = char;
+  p.up = { ...up };
+  let hurt = 0;
+  let safe = 0;
+  let longest = 0;
+  let open = 0;
+  const N = seconds * 20;
+  for (let i = 0; i < N; i++) {
+    p.hp = 1000;
+    const e = enemy(w.nextId++, p.x + 2, p.y, 'bug');
+    tick(w, [e]);
+    if (p.hp < 1000) {
+      hurt++;
+      safe = 0;
+    } else safe++;
+    longest = Math.max(longest, safe * DT);
+    if (p.iframe <= INVULN_SECONDS && p.charges === 0) open++;
+  }
+  return { open: open / N, longest, hurt };
+}
+
+test('보안 키: 방패 다섯이 2단계 인증보다 빨리 차고 둘레를 더 넓고 세게 쳐낸다. 진화하면 방패가 바로 가득 찬다', () => {
+  const { w, p } = quietWorld(408);
+  p.up = { two_factor: 7, mech_keyboard: 1 };
+  tick(w, []);
+  assert.equal(p.charges, 3);
+  p.charges = 1;
+  evolveHere(w, p, 'security_key');
+  assert.equal(p.charges, 5, '남은 방패와 상관없이 가득');
+  assert.equal(p.cd.security_key, effectiveStats(p, 'security_key').cd, '다 쓴 뒤에야 쿨다운이 흐르기 시작한다');
+  const [key, twoFa] = [weaponStats('security_key', 1), weaponStats('two_factor', 7)];
+  assert.ok(key.amount > twoFa.amount && key.cd < twoFa.cd && key.area > twoFa.area && key.dmg > twoFa.dmg);
+  assert.ok(key.dur <= twoFa.dur, '방패 하나의 무적은 더 길지 않다');
+  // 막으면 둘레를 쳐낸다 (2단계 인증은 닿지 않는 60)
+  const near = enemy(9880, p.x + 60, p.y);
+  const toucher = enemy(9881, p.x + 2, p.y);
+  near.kbTaken = 1;
+  w.enemies = [near, toucher];
+  p.iframe = 0;
+  tick(w, [near, toucher]);
+  assert.equal(p.charges, 4, '하나를 썼다');
+  assert.ok(near.hp < 1e9 && near.kbTime > 0, '60 밖의 버그도 맞고 밀린다');
+  assert.ok(p.iframe > INVULN_SECONDS && p.iframe <= key.dur + 1e-9);
+  assert.equal(decodeSnapshot(encodeSnapshot(buildSnapshot(w, p.id)!)).p[0]![11], 4, '방패 수가 3 보다 커도 화면에 간다');
+});
+
+test('보안 키: 기계식 키보드를 모두 모으고 쿨다운이 짧은 캐릭터여도 무적이 끊기지 않고 이어지지 않는다', () => {
+  for (const char of CHARACTER_IDS) {
+    const g = guardUptime({ security_key: 1, mech_keyboard: 5, keep_alive: 5, git_fork: 2 }, 60, char);
+    const st = effectiveStats({ up: { security_key: 1, mech_keyboard: 5, keep_alive: 5, git_fork: 2 }, char }, 'security_key');
+    // 방패를 다 쓴 뒤 다시 찰 때까지의 쿨다운이 마지막 방패의 무적보다 1초 넘게 길다
+    assert.ok(st.cd > st.dur + 1, `${char}: 쿨다운 ${st.cd.toFixed(2)} 무적 ${st.dur}`);
+    assert.ok(g.hurt >= 30, `${char}: 계속 붙어 있으면 1분에 ${g.hurt}번 맞는다`);
+    assert.ok(g.longest <= st.amount * st.dur + 0.5, `${char}: 가장 길게 안 맞은 시간 ${g.longest.toFixed(2)}초`);
+  }
+});
+
+test('해커톤: 스프린트에서 걸어 온 시간이 이어지고, 걸을수록 더 빨리 더 많이 세진다 (상한까지). 양옆을 고르게 벤다', () => {
+  const { w, p } = quietWorld(409);
+  p.up = { sprint: 8 };
+  setInput(w, p.id, 1, 0);
+  for (let i = 0; i < 20 * 5; i++) tick(w, []);
+  const walked = p.moveTime;
+  assert.ok(walked > 4.9);
+  evolveHere(w, p, 'hackathon');
+  assert.ok(p.moveTime > walked, '걸은 시간은 진화해도 0 으로 돌아가지 않는다');
+  delete p.up.coffee;
+  w.rng = () => 0.999; // 치명타 없이
+  /** 걸은 시간이 t 일 때 오른쪽·왼쪽의 버그가 한 번에 입는 피해 (가운데 줄만 닿게 작은 버그) */
+  const swing = (t: number): [number, number] => {
+    p.cd.hackathon = 0;
+    p.moveTime = t;
+    const pair = [enemy(w.nextId++, 0, 0, 'todo_swarm'), enemy(w.nextId++, 0, 0, 'todo_swarm')];
+    w.enemies = pair;
+    pair[0]!.x = p.x + 60;
+    pair[1]!.x = p.x - 60;
+    for (const e of pair) {
+      e.y = p.y;
+      e.spd = 0;
+    }
+    tick(w, pair);
+    return [1e9 - pair[0]!.hp, 1e9 - pair[1]!.hp];
+  };
+  const st = effectiveStats(p, 'hackathon');
+  const lines = (dmg: number, bonus: number): number => dmg / (st.dmg + bonus);
+  const [r0, l0] = swing(0);
+  assert.ok(r0 > 0 && Math.abs(r0 - l0) < 1e-6, `양옆이 같다 (${r0}, ${l0})`);
+  const k = lines(r0, HACKATHON_BONUS_RATE * DT);
+  assert.ok(Math.abs(k - Math.round(k)) < 1e-6, `줄 수 ${k}`);
+  const [r10] = swing(10);
+  assert.ok(Math.abs(lines(r10, HACKATHON_BONUS_RATE * (10 + DT)) - k) < 1e-6, `10초 걸으면 +${HACKATHON_BONUS_RATE * 10}`);
+  const [rMax] = swing(1000);
+  assert.ok(Math.abs(lines(rMax, HACKATHON_BONUS_MAX) - k) < 1e-6, '상한');
+  // 멈추면 처음부터
+  setInput(w, p.id, 0, 0);
+  tick(w, []);
+  assert.equal(p.moveTime, 0);
+  // 재료보다 자주, 길게. 걸어서 더해지는 상한도 크다
+  const old = weaponStats('sprint', 8);
+  assert.ok(st.cd < old.cd && st.area > old.area && st.dmg > old.dmg && HACKATHON_BONUS_MAX > 40);
+  // 화면이 복붙 코딩의 베기와 구분하게 추가 값의 맨 아래 비트를 켠다 (각도는 그대로: 0 과 128)
+  const aux = new Set(w.zones.filter((z) => z.w === 'hackathon').map((z) => z.aux));
+  for (const a of aux) assert.ok(a === 1 || a === 129, `추가 값 ${a}`);
+});
+
+test('통신: 1.1.0 의 진화 무기와 그 뒤로 밀린 패시브의 단계가 이진 스냅샷을 오간다', () => {
+  const { w, p } = quietWorld(410);
+  p.up = { code_review: 1, do_not_disturb: 1, grass: 1, security_key: 1, hackathon: 1, coffee: 5, snapshot: 1 };
+  tick(w, []);
+  const snap = buildSnapshot(w, p.id)!;
+  assert.deepEqual(decodeSnapshot(encodeSnapshot(snap)).me.up, snap.me.up);
+  // 1.0.1 까지의 기록(아이템 목록)은 그대로 읽히고, 새 무기가 든 기록도 읽힌다
+  assert.deepEqual(ownedUpgrades([{ id: 'rubber_duck', level: 8 }, { id: 'coffee', level: 5 }]), [{ id: 'rubber_duck', level: 8 }, { id: 'coffee', level: 5 }]);
+  assert.deepEqual(upgradesOf(p.up).map((u) => u.id), ['code_review', 'do_not_disturb', 'grass', 'security_key', 'hackathon', 'coffee', 'snapshot']);
 });

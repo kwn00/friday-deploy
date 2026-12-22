@@ -83,6 +83,31 @@ export const OVERTIME_PAY_MAX = 25;
  * 기본 속도로 1초 걸을 때 +1 이다 (combat.ts 의 sprint). 메뉴의 가진 아이템 목록도 이 값을 쓴다
  */
 export const SPRINT_BONUS_PER_LEVEL = 5;
+/**
+ * 해커톤(1.1.0, 스프린트의 진화)의 걸은 만큼 더해지는 피해: 기본 속도로 1초 걸을 때 +HACKATHON_BONUS_RATE, 상한은 HACKATHON_BONUS_MAX.
+ * 스프린트에서 걸어 온 시간은 진화해도 그대로 이어진다 (sim.ts 의 moveTime)
+ */
+export const HACKATHON_BONUS_RATE = 2;
+export const HACKATHON_BONUS_MAX = 60;
+/** 해커톤이 한 줄 베는 폭(px. 스프린트는 10). 서버 판정과 화면 그림이 같이 쓴다 */
+export const HACKATHON_WIDTH = 14;
+
+/**
+ * 방해 금지 모드(1.1.0, 방화벽의 진화): 버그를 한 번 태울 때마다 DND_HEAL_PER_BURN 씩 모아, 1초에 DND_HEAL_PER_SECOND 까지만 체력으로 준다.
+ * 상한이 없으면 버그가 많을수록 많이 차서, 둘러싸일수록 안 죽는 무기가 된다. 상한은 워라밸 3단계와 같다
+ */
+export const DND_HEAL_PER_BURN = 0.1;
+export const DND_HEAL_PER_SECOND = 1.5;
+
+/**
+ * 잔디 심기(1.1.0, 커밋 히스토리의 진화): 심은 잔디는 GRASS_STAGE_SECONDS 마다 한 단계 진해지고(GRASS_STAGES 단계까지),
+ * 한 단계마다 피해가 처음 피해의 GRASS_GROWTH 배씩 더해진다. 화면(render.ts)도 같은 값으로 진하기를 정한다
+ */
+export const GRASS_STAGES = 4;
+export const GRASS_STAGE_SECONDS = 0.6;
+export const GRASS_GROWTH = 0.3;
+/** 잔디 한 칸의 간격: 판정 반경의 배수. 판정하는 원이 옆 칸과 조금 겹쳐 버그가 칸 사이로 빠져나가지 않는다 (화면의 네모는 칸보다 조금 작다) */
+export const GRASS_CELL = 1.7;
 
 /** 코드 프리즈 광선의 폭(px). 서버 판정(combat.ts)과 화면 그림(render.ts)이 같이 쓴다 */
 export const FREEZE_BEAM_WIDTH = 16;

@@ -37,7 +37,7 @@ import { Sound } from './audio';
 import { magnetPeerText, magnetText, noticeRank, refillText } from './alerts';
 import { Toasts, type ToastKind, type ToastOptions } from './toasts';
 import { chestText } from './chest';
-import { evolveHint, readyMaterials } from './evolve';
+import { evolveHints, readyMaterials } from './evolve';
 import { Input } from './input';
 import { sendInvite, takeInvite } from './invite';
 import { resultHead } from './result';
@@ -728,20 +728,14 @@ el.levelup.addEventListener('keydown', (e) => {
   if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
 });
 
-/** 선택지 카드의 진화 안내 (이 무기·패시브를 재료로 쓰는 진화가 있고 아직 하지 않았으면) */
+/** 선택지 카드의 진화 안내 (이 무기·패시브를 재료로 쓰는 진화가 있고 아직 하지 않았으면. 패시브는 두 줄일 수 있다) */
 function refreshOfferHints(): void {
   for (const { id, btn } of offerCards) {
-    const hint = evolveHint(id, myUp);
-    let line = btn.querySelector<HTMLElement>('.offer__evo');
-    if (!hint) {
-      line?.remove();
-      continue;
-    }
-    if (!line) {
-      line = node('span', 'offer__evo');
-      btn.append(line);
-    }
-    if (line.textContent !== hint) line.textContent = hint;
+    const hints = evolveHints(id, myUp, true);
+    const lines = [...btn.querySelectorAll<HTMLElement>('.offer__evo')];
+    if (lines.length === hints.length && lines.every((line, i) => line.textContent === hints[i])) continue;
+    for (const line of lines) line.remove();
+    btn.append(...hints.map((hint) => node('span', 'offer__evo', hint)));
   }
 }
 

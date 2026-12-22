@@ -257,8 +257,8 @@ export type ShotKind = (typeof SHOT_KINDS)[number];
 
 /**
  * 바닥에 생기는 공격 영역 종류 (통신 번호 = 순서). 그리는 모양:
- * slash: 각도 a 방향으로 길이 r 인 베기 / pool: 반경 r 웅덩이 / bolt: 반경 r 번개 / wipe: 반경 r 전체 지우기 /
- * blast: 반경 r 폭발 / band: 폭 r 의 세로 띠 / trail: 반경 r 발자국 / beam: 각도 a 방향 길이 r 광선 / fire: 반경 r 불바다(금요일 배포) /
+ * slash: 각도 a 방향으로 길이 r 인 베기 (aux 의 맨 아래 비트가 1 이면 해커톤) / pool: 반경 r 웅덩이 / bolt: 반경 r 번개 / wipe: 반경 r 전체 지우기 /
+ * blast: 반경 r 폭발 / band: 폭 r 의 세로 띠 / trail: 반경 r 발자국 (진화한 것은 잔디) / beam: 각도 a 방향 길이 r 광선 / fire: 반경 r 불바다(금요일 배포) /
  * wave: 생긴 자리에서 반경 r 까지 남는 시간 동안 고르게 퍼지는 고리(패킷 플러딩. aux 는 그려 줄 고리 수).
  * wipe 의 aux 는 0 이면 git clean, 1 이면 rm -rf node_modules (색만 다르다). blast 의 aux 는 0 이면 주황, 1 이면 24시간 모니터링(청록)
  */
@@ -311,6 +311,12 @@ export const WEAPON_IDS = [
   'doomscroll',
   'absolute_zero',
   'fork_bomb',
+  // 1.1.0 에 더한 진화 (뒤에만 붙인다)
+  'code_review',
+  'do_not_disturb',
+  'grass',
+  'security_key',
+  'hackathon',
 ] as const;
 export type WeaponId = (typeof WEAPON_IDS)[number];
 
@@ -638,6 +644,36 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
   fork_bomb: W('포크 폭탄', '💣', '스레드가 끝없이 갈라진다. 여러 버그에게 한꺼번에 쏟아낸다.',
     { dmg: 45, cd: 1.0, amount: 6, area: 26, speed: 380, dur: 0.6, pierce: 3 }, [],
     { rarity: 0, kb: 1 }),
+  // 1.1.0 에 더한 진화 다섯: 상태를 따로 들고 있어 미뤄 두었던 무기들. 이제 모든 무기에 진화나 합치기가 있다.
+  // 재료 무기의 동작 갈래를 함께 쓰고, 재료가 들고 있던 상태(방패, 걸은 시간)를 이어받는다. 짝 패시브는 이미 다른 진화의 짝인 것을 함께 쓴다.
+  // 세기는 위와 같은 측정(걸으면서 버그 100마리)으로 재료 최대 단계의 3~4배쯤이고, 해커톤만 6.8배다 (재료인 스프린트가 가장 약한 무기라서.
+  // 초당 피해로는 HMR 과 비슷하다). 같은 씨앗의 봇으로 진화한 판과 그 진화만 없앤 판을 견주며 정했다
+  // 코드 리뷰 (러버덕 + keep-alive): 러버덕은 셋 중 하나쯤은 쉬는데, 쉬지 않고 도는 것이 몫이다. 한 번의 피해는 조금만 올렸다 (30 → 35).
+  // 오리는 7마리로 정해져 있다 (스냅샷이 3비트라 더 늘릴 수 없다: git fork 를 받지 않는다). 쿨다운은 오리 하나가 같은 버그를 다시 때리는 간격이다
+  code_review: W('코드 리뷰', '🧐', '오리들이 쉬지 않고 둘레를 돌며 지적한다. 고칠 때까지 놓아 주지 않는다.',
+    { dmg: 35, cd: 1.7, amount: 7, area: 56, speed: 4.4, dur: 0, pierce: 0 }, [],
+    { rarity: 0, kb: 1, ignores: ['amount', 'dur'], labels: { amount: '오리', cd: '같은 버그를 다시' } }),
+  // 방해 금지 모드 (방화벽 + 워라밸): 반경 60 → 92 (넓이 2.3배)와 태운 만큼의 회복(DND_HEAL_PER_BURN)이 몫이다. 방화벽이 이미 보스를 잘 밀치게
+  // 만들어서, 넉백·빙결 저항을 깎는 양과 간격(1초)은 방화벽 8단계 그대로 둔다 (combat.ts 의 hit). 반경은 듀얼 모니터를 다 모은 방화벽(90)보다 넓어야
+  // 화면이 동료의 것도 구분한다 (client 의 evolved-look.ts)
+  do_not_disturb: W('방해 금지 모드', '🔕', '퇴근했으니 아무도 가까이 못 온다. 더 넓게 태우고, 태울 때마다 체력이 조금 찬다.',
+    { dmg: 24, cd: 1.0, amount: 1, area: 92, speed: 0, dur: 0, pierce: 0 }, [],
+    { rarity: 0, kb: 0, ignores: ['speed', 'amount', 'dur'] }),
+  // 잔디 심기 (커밋 히스토리 + 사이드 프로젝트): 날리는 대신 심은 자리에서 자란다 (GRASS_GROWTH: 다 자라면 1.9배). 칸에 맞춰 세 줄로 심고 3.5초 남는다.
+  // 쿨다운은 심는 간격이다 (발자국의 간격과 같은 0.3초). 한 사람의 칸 수는 combat.ts 의 GRASS_MAX 가 묶는다
+  grass: W('잔디 심기', '🌱', '걸은 자리마다 잔디가 자라 버그를 다치게 한다. 오래 자랄수록 진하고 세다.',
+    { dmg: 38, cd: 0.3, amount: 3, area: 14, speed: 0, dur: 3.5, pierce: 0 }, [],
+    { rarity: 0, kb: 1, rehit: 1.0, ignores: ['speed'], labels: { cd: '심는 간격' } }),
+  // 보안 키 (2단계 인증 + 기계식 키보드): 방패 3 → 5, 쿨다운 6 → 4초, 반격 반경 48 → 72. 방패 하나의 무적은 길게 하지 않는다 (1.04 → 1초):
+  // 방패를 다 쓴 뒤의 쿨다운(가장 짧게 해도 2.2초: 기계식 키보드 5단계·스타트업)이 그보다 길어야 무적이 이어지지 않는다.
+  // 버그에 계속 붙어 있을 때 받는 피해가 2단계 인증의 60% 쯤이다 (측정). 처음의 4.5초·0.9초·반격 45 로는 진화한 판이 뚜렷이 낫지 않았다
+  security_key: W('보안 키', '🔑', '방패가 더 많이, 더 빨리 찬다. 막을 때마다 둘레의 버그를 멀리 쳐낸다.',
+    { dmg: 70, cd: 4.0, amount: 5, area: 72, speed: 0, dur: 1.0, pierce: 0 }, [],
+    { rarity: 0, kb: 3, ignores: ['amount', 'area', 'speed', 'dur'], labels: { dmg: '반격 피해', amount: '방패', dur: '무적' } }),
+  // 해커톤 (스프린트 + 아이스 아메리카노): 쿨다운 2 → 1초, 길이 80 → 110, 걸어서 더해지는 피해의 상한 40 → 60 (두 배로 빨리 오른다: HACKATHON_BONUS_RATE)
+  hackathon: W('해커톤', '🌃', '밤새 달리며 양옆을 크게, 자주 벤다. 쉬지 않고 걸을수록 더 세진다.',
+    { dmg: 30, cd: 1.0, amount: 8, area: 110, speed: 0, dur: 0.3, pierce: 0 }, [],
+    { rarity: 0, kb: 0.1, crit: { chance: 0.1, mult: 2 }, ignores: ['speed', 'dur'] }),
 
   /* ── 패시브 (뱀서의 Wings, Empty Tome, Spinach, Attractorb, Hollow Heart, Candelabrador, Armor, Pummarola, Bracer,
    *    Spellbinder, Duplicator, Clover, Crown, Skull O'Maniac, Tiragisu 순서) ── */
@@ -694,6 +730,12 @@ export const EVOLUTIONS: readonly Evolution[] = [
   { id: 'doomscroll', from: ['infinite_scroll'], with: 'dual_monitor' },
   { id: 'absolute_zero', from: ['code_freeze'], with: 'coffee' },
   { id: 'fork_bomb', from: ['logic_bomb'], with: 'git_fork' },
+  // 1.1.0: 짝으로 쓰지 않은 패시브가 스냅샷(다 쓰면 칸에서 빠진다)뿐이라, 이미 다른 진화의 짝인 패시브를 함께 쓴다
+  { id: 'code_review', from: ['rubber_duck'], with: 'keep_alive' },
+  { id: 'do_not_disturb', from: ['firewall'], with: 'work_life' },
+  { id: 'grass', from: ['commit_history'], with: 'side_project' },
+  { id: 'security_key', from: ['two_factor'], with: 'mech_keyboard' },
+  { id: 'hackathon', from: ['sprint'], with: 'coffee' },
 ];
 
 const EVOLVED = new Map<UpgradeId, Evolution>(EVOLUTIONS.map((e) => [e.id, e]));

@@ -1,13 +1,13 @@
 /**
- * 전투: 무기 23종과 진화한 무기 9종의 동작, 투사체·소환물, 바닥 영역, 피해와 처치.
+ * 전투: 무기 23종과 진화한 무기 21종의 동작, 투사체·소환물, 바닥 영역, 피해와 처치.
  * 서버에서만 "진짜"로 돈다. 클라이언트에는 결과(위치, 영역, 피격 표시)만 스냅샷으로 간다.
  *
  * 0.1 CPU 서버를 위해: 적은 틱마다 공간 격자에 넣고, 투사체·영역·오라는 주변 칸의 적만 본다.
  */
-import { DT, ENEMY_VIEW_RADIUS, FREEZE_BEAM_WIDTH, GEM_PULL_SPEED, HEAL_DROP_CHANCE, HEAL_DROP_COOLDOWN, MAX_CHESTS, MAX_FLASHES, MAX_GEMS, MAX_HEALS, MAX_SHOTS, MAX_ZONES, PLAYER_BASE_SPEED, SPRINT_BONUS_PER_LEVEL } from './constants';
+import { DND_HEAL_PER_BURN, DND_HEAL_PER_SECOND, DT, ENEMY_VIEW_RADIUS, FREEZE_BEAM_WIDTH, GEM_PULL_SPEED, GRASS_CELL, GRASS_GROWTH, GRASS_STAGES, GRASS_STAGE_SECONDS, HACKATHON_BONUS_MAX, HACKATHON_BONUS_RATE, HACKATHON_WIDTH, HEAL_DROP_CHANCE, HEAL_DROP_COOLDOWN, MAX_CHESTS, MAX_FLASHES, MAX_GEMS, MAX_HEALS, MAX_SHOTS, MAX_ZONES, PLAYER_BASE_SPEED, SPRINT_BONUS_PER_LEVEL } from './constants';
 import { ENEMIES, ENEMY_IDS, UPGRADES, WEAPON_IDS, weaponStats, type ShotKind, type WeaponDef, type WeaponId, type WeaponStats, type ZoneKind } from './content';
 import type { Enemy, Gem, Player, Shot, World, Zone } from './sim';
-import { areaMultOf, cooldownMultOf, durationMultOf, effectiveStats, luckOf, lv, moveSpeedOf, speedMultOf } from './stats';
+import { areaMultOf, cooldownMultOf, durationMultOf, effectiveStats, luckOf, lv, maxHpOf, moveSpeedOf, speedMultOf } from './stats';
 
 /** 적 정의를 지역 상수로 잡아 둔다 (모듈 경계 너머의 이름은 틱마다 수천 번 읽으면 그 자체로 무겁다) */
 const EN = ENEMIES;
@@ -140,8 +140,8 @@ export function hit(world: World, e: Enemy, dmg: number, by: Player | undefined,
   damage(world, e, dmg, by, crit);
   if (e.hp <= 0) return;
   const ed = EN[e.type];
-  if (w === 'firewall' && !ed.debuffRes) {
-    // 방화벽에 맞을 때마다 더 잘 밀리고(상한까지) 더 잘 언다 (뱀서 Garlic)
+  if ((w === 'firewall' || w === 'do_not_disturb') && !ed.debuffRes) {
+    // 방화벽에 맞을 때마다 더 잘 밀리고(상한까지) 더 잘 언다 (뱀서 Garlic). 방해 금지 모드도 똑같이 한다 (더 세게 하지는 않는다)
     e.kbTaken = Math.min(ed.kbMax, e.kbTaken + 0.3);
     e.resFreeze = Math.max(0, e.resFreeze - 0.1);
   }
@@ -412,14 +412,22 @@ export function updateZones(world: World, grid: Grid, dt: number): void {
       sweepWave(world, grid, z, owner, dt);
       continue;
     }
+    // 잔디는 오래 자란 것일수록 세다
+    const dmg = z.w === 'grass' ? z.dmg * grassMult(world, z) : z.dmg;
     const fn = (e: Enemy): void => {
-      if (lock(e, z.id, world.time, z.every)) hit(world, e, z.dmg, owner, z.w);
+      if (lock(e, z.id, world.time, z.every)) hit(world, e, dmg, owner, z.w);
     };
     // 세로 띠(무한 스크롤)는 직사각형, 나머지는 원
     if (z.kind === 'band') strip(grid, z.x, z.y - z.aux * 2, 0, 1, z.aux * 4, z.r, fn);
     else grid.near(z.x, z.y, z.r, fn);
   }
   world.zones = world.zones.filter((z) => z.ttl > 0);
+}
+
+/** 잔디가 자란 만큼의 피해 배율: 심은 때 1, GRASS_STAGE_SECONDS 마다 GRASS_GROWTH 씩 (GRASS_STAGES 단계까지) */
+function grassMult(world: World, z: Zone): number {
+  const stage = Math.min(GRASS_STAGES - 1, Math.floor(((world.tick - z.born) * DT + EPS) / GRASS_STAGE_SECONDS));
+  return 1 + GRASS_GROWTH * stage;
 }
 
 /**
@@ -468,11 +476,16 @@ export interface DuckState {
   speed: number;
 }
 
+/** 스냅샷에 실을 수 있는 오리 수 (3비트). 러버덕은 git fork 까지 모아도 6마리라, 7마리는 코드 리뷰뿐이다 (화면이 이것으로 구분한다: client 의 evolved-look.ts) */
+const DUCKS_MAX = 7;
+
 export function duckState(p: Player): DuckState {
-  if (lv(p, 'rubber_duck') === 0 || !p.alive) return { n: 0, radius: 0, speed: 0 };
-  const st = effectiveStats(p, 'rubber_duck');
+  const w = lv(p, 'code_review') > 0 ? 'code_review' : 'rubber_duck';
+  if (lv(p, w) === 0 || !p.alive) return { n: 0, radius: 0, speed: 0 };
+  const st = effectiveStats(p, w);
   return {
-    n: p.duckOn > 0 ? Math.min(7, st.amount) : 0,
+    // 코드 리뷰의 오리는 쉬지 않는다
+    n: w === 'code_review' || p.duckOn > 0 ? Math.min(DUCKS_MAX, st.amount) : 0,
     radius: Math.min(255, Math.round(st.area)),
     speed: Math.min(25.5, Math.round(st.speed * 10) / 10),
   };
@@ -488,10 +501,24 @@ export function duckOffset(time: number, i: number, n: number, radius: number, s
   return [Math.cos(a) * r, Math.sin(a) * r];
 }
 
-/** 방화벽 반경 (px, 정수. 없으면 0) */
+/** 방화벽(방해 금지 모드) 반경 (px, 정수. 없으면 0) */
 export function auraRadius(p: Player): number {
-  if (lv(p, 'firewall') === 0 || !p.alive) return 0;
-  return Math.min(255, Math.round(effectiveStats(p, 'firewall').area));
+  const w = lv(p, 'do_not_disturb') > 0 ? 'do_not_disturb' : 'firewall';
+  if (lv(p, w) === 0 || !p.alive) return 0;
+  return Math.min(255, Math.round(effectiveStats(p, w).area));
+}
+
+/** 지금 방패를 주는 무기 (2단계 인증 또는 그 진화인 보안 키) */
+export const shieldWeapon = (p: Player): 'two_factor' | 'security_key' => (lv(p, 'security_key') > 0 ? 'security_key' : 'two_factor');
+
+/**
+ * 보물상자에서 보안 키로 진화하는 순간: 방패를 바로 가득 채우고 쿨다운을 건다 (다 쓴 뒤에야 다시 채우기 시작한다).
+ * 쿨다운을 0 으로 두면, 남아 있던 방패를 다 쓰는 순간 기다리지 않고 한 번 더 가득 찬다
+ */
+export function insertKey(p: Player): void {
+  const st = effectiveStats(p, 'security_key');
+  p.charges = Math.max(p.charges, st.amount);
+  p.cd.security_key = st.cd;
 }
 
 /** 카나리아·부엉이가 도는 반경 (뱀서: 공격 범위는 폭탄 크기만 키우고 원의 크기는 그대로) */
@@ -569,6 +596,14 @@ const TRAIL_INTERVAL = 0.3;
  * 8단계 혼자는 12 개, git fork·keep-alive 를 모두 가져도 35 개 안팎이라 기계식 키보드·아메리카노까지 모은 빌드만 닿는다
  */
 const TRAIL_MAX = 30;
+/**
+ * 잔디 심기(1.1.0)의 잔디 수: 발자국보다 오래 남고 세 줄로 심어서 한 사람에 45 개까지 둔다.
+ * 다만 방의 잔디가 모두 GRASS_ROOM 개를 넘지 않게 사람 수로 나눈다: 넷이 모두 잔디여도 30 개씩 120 이라, 위와 같은 까닭으로 다른 무기의 자리가 남는다
+ */
+const GRASS_MAX = 45;
+const GRASS_ROOM = 120;
+/** 해커톤의 베기 줄 사이의 간격(px). 스프린트는 8 이고 한쪽은 위로, 한쪽은 아래로만 늘어선다 */
+const HACKATHON_GAP = 12;
 
 const rehitOf = (w: WeaponId): number => (UPGRADES[w] as WeaponDef).rehit ?? 0.5;
 
@@ -587,16 +622,24 @@ export function runWeapons(world: World, grid: Grid, p: Player, dt: number): voi
     const st = effectiveStats(p, w);
 
     // 쿨다운과 상관없이 계속 붙어 있는 것들
-    if (w === 'firewall') {
+    if (w === 'firewall' || w === 'do_not_disturb') {
       // 쿨다운 = 같은 적을 다시 태우는 간격 (뱀서 Garlic). 밀어내지는 않고 약하게 만든다.
       // 다른 쿨다운처럼 틱 중간에 끝난 몫을 넘긴다 (dt 를 넘긴다)
       grid.near(p.x, p.y, st.area, (e) => {
-        if (lock(e, ownKey(p, w), world.time, st.cd, dt)) hit(world, e, st.dmg, p, w);
+        if (!lock(e, ownKey(p, w), world.time, st.cd, dt)) return;
+        hit(world, e, st.dmg, p, w);
+        if (w === 'do_not_disturb') p.calm = Math.min(DND_HEAL_PER_SECOND, p.calm + DND_HEAL_PER_BURN);
       });
+      // 방해 금지 모드: 태운 만큼 모은 체력을 조금씩 준다. 모아 두는 양도 1초 몫까지라, 어느 1초를 재도 상한을 넘지 않는다
+      if (p.calm > 0) {
+        const heal = Math.min(p.calm, DND_HEAL_PER_SECOND * dt);
+        p.calm -= heal;
+        p.hp = Math.min(Math.max(p.hp, maxHpOf(p)), p.hp + heal);
+      }
       continue;
     }
-    if (w === 'rubber_duck') {
-      runDucks(world, grid, p, st, dt);
+    if (w === 'rubber_duck' || w === 'code_review') {
+      runDucks(world, grid, p, w, st, dt);
       continue;
     }
     if (w === 'canary' || w === 'night_owl') {
@@ -609,15 +652,18 @@ export function runWeapons(world: World, grid: Grid, p: Player, dt: number): voi
       continue;
     }
     // 2단계 인증: 이번 틱에 방패가 한 대를 막았으면 내 둘레(범위 48, 듀얼 모니터는 받지 않는다)의 버그를 때리고 밀쳐 낸다 (0.4.0).
-    // 방패가 남아 있는 동안은 쿨다운이 돌지 않는다 (다 쓰면 다시 채우기 시작)
-    if (w === 'two_factor' && p.parry) {
+    // 방패가 남아 있는 동안은 쿨다운이 돌지 않는다 (다 쓰면 다시 채우기 시작). 보안 키도 같은 규칙이다: 방패를 다 쓴 뒤에는
+    // 언제나 쿨다운만큼 비어 있고, 쿨다운이 방패 하나의 무적보다 길어서 무적이 끊기지 않고 이어질 수 없다
+    const shields = w === 'two_factor' || w === 'security_key';
+    if (shields && p.parry) {
       p.parry = false;
       blast(world, grid, p, w, p.x, p.y, st.area, st.dmg);
     }
-    if (w === 'two_factor' && p.charges > 0) continue;
+    if (shields && p.charges > 0) continue;
     // 커밋 히스토리: 쿨다운은 날리기만 막는다. 발자국은 쿨다운 중에도 남긴다 (0.4.0. 예전에는 날린 뒤 6초 동안 발자국이 끊겨 멈출수록 약했다)
-    if (w === 'commit_history') {
-      runTrail(world, grid, p, st, dt, moving, stopped);
+    // 잔디 심기는 날리지 않는다: 심은 자리에서 계속 자란다
+    if (w === 'commit_history' || w === 'grass') {
+      runTrail(world, grid, p, w, st, dt, moving, stopped);
       continue;
     }
 
@@ -630,31 +676,36 @@ export function runWeapons(world: World, grid: Grid, p: Player, dt: number): voi
     // 이번 틱에 쿨다운이 끝나 쐈으면 넘친 몫을 다음 쿨다운에서 뺀다 (평균 간격이 st.cd). 쏠 것이 없으면 0 에 머물러 기다리고,
     // 기다리다 쏘면 다음은 온전한 st.cd 다 (몰아 쏘지 않는다).
     // 2단계 인증은 넘기지 않는다: 다시 채운 뒤에는 방패를 다 쓸 때까지 쿨다운이 멈춰 있어, 다음 쿨다운이 이어서 시작하지 않는다
-    if (useWeapon(world, grid, p, w, st)) p.cd[w] = st.cd + (w === 'two_factor' ? 0 : spill(prev, dt));
+    if (useWeapon(world, grid, p, w, st)) p.cd[w] = st.cd + (shields ? 0 : spill(prev, dt));
     else p.cd[w] = 0;
   }
 }
 
-function runDucks(world: World, grid: Grid, p: Player, st: WeaponStats, dt: number): void {
-  // 뱀서 King Bible: (쿨다운 + 단계의 지속 시간) × 쿨다운 배율마다 새로 켜지고, 켜지면 지속 시간 × keep-alive 배율 동안 돈다.
-  // keep-alive 로 켜져 있는 시간이 주기보다 길어지면 계속 돈다.
-  // 주기는 쿨다운처럼 넘친 몫을 넘긴다. 도는 시간은 켜진 틱부터 잰다 (주기가 다시 켜 주므로 올림이 쌓이지 않는다)
-  const levelDur = weaponStats('rubber_duck', lv(p, 'rubber_duck')).dur;
-  if (p.duckOn > 0) p.duckOn = Math.max(0, p.duckOn - dt);
-  const prev = p.cd.rubber_duck ?? 0;
-  const cd = prev - dt;
-  if (cd <= EPS) {
-    p.cd.rubber_duck = (weaponStats('rubber_duck', lv(p, 'rubber_duck')).cd + levelDur) * cooldownMultOf(p) + spill(prev, dt);
-    p.duckOn = Math.max(p.duckOn, levelDur * durationMultOf(p));
-  } else p.cd.rubber_duck = cd;
+function runDucks(world: World, grid: Grid, p: Player, w: 'rubber_duck' | 'code_review', st: WeaponStats, dt: number): void {
+  if (w === 'rubber_duck') {
+    // 뱀서 King Bible: (쿨다운 + 단계의 지속 시간) × 쿨다운 배율마다 새로 켜지고, 켜지면 지속 시간 × keep-alive 배율 동안 돈다.
+    // keep-alive 로 켜져 있는 시간이 주기보다 길어지면 계속 돈다.
+    // 주기는 쿨다운처럼 넘친 몫을 넘긴다. 도는 시간은 켜진 틱부터 잰다 (주기가 다시 켜 주므로 올림이 쌓이지 않는다)
+    const levelDur = weaponStats('rubber_duck', lv(p, 'rubber_duck')).dur;
+    if (p.duckOn > 0) p.duckOn = Math.max(0, p.duckOn - dt);
+    const prev = p.cd.rubber_duck ?? 0;
+    const cd = prev - dt;
+    if (cd <= EPS) {
+      p.cd.rubber_duck = (weaponStats('rubber_duck', lv(p, 'rubber_duck')).cd + levelDur) * cooldownMultOf(p) + spill(prev, dt);
+      p.duckOn = Math.max(p.duckOn, levelDur * durationMultOf(p));
+    } else p.cd.rubber_duck = cd;
+  }
+  // 코드 리뷰(1.1.0)는 켜고 끄는 때가 없다: 진화한 순간부터 쉬지 않고 돈다
   const ds = duckState(p);
   // 오리 크기도 듀얼 모니터로 커진다 (0.4.0: 6 → 10)
   const hitR = DUCK_HIT_R * areaMultOf(p);
+  // 같은 적을 다시 때리는 간격: 러버덕은 1.7초로 정해져 있고 (뱀서 King Bible 의 hitbox delay), 코드 리뷰는 쿨다운이다 (방화벽처럼. 쉬는 시간이 없다)
+  const every = w === 'code_review' ? st.cd : rehitOf(w);
   for (let i = 0; i < ds.n; i++) {
     const [ox, oy] = duckOffset(world.time, i, ds.n, ds.radius, ds.speed);
     grid.near(p.x + ox, p.y + oy, hitR, (e) => {
-      // 오리마다 따로, 같은 적을 1.7초에 한 번 (뱀서 King Bible 의 hitbox delay)
-      if (lock(e, ownKey(p, 'rubber_duck') - i * 4096, world.time, rehitOf('rubber_duck'))) hit(world, e, st.dmg, p, 'rubber_duck');
+      // 오리마다 따로
+      if (lock(e, ownKey(p, w) - i * 4096, world.time, every)) hit(world, e, st.dmg, p, w);
     });
   }
 }
@@ -728,14 +779,16 @@ function dropBombs(world: World, grid: Grid, p: Player, w: WeaponId, [bx, by]: [
  * - 움직이는 동안 0.3초 × 쿨다운 배율 ÷ 이동 속도 배율마다 발자국을 남긴다. 쿨다운 중에도 남긴다
  *   (뱀서 Shadow Pinion: 움직이는 동안 생기고, 이동 속도가 빠를수록 자주 생긴다. 간격 0.3초는 위키의 interval).
  *   멈춰 있는 동안은 간격이 흐르지 않는다. 간격도 쿨다운처럼 넘친 몫을 넘긴다
+ * - 잔디 심기(1.1.0)도 걷는 동안 같은 간격으로 심는다. 다만 멈춰도 날리지 않는다 (심은 자리에서 자란다)
  */
-function runTrail(world: World, grid: Grid, p: Player, st: WeaponStats, dt: number, moving: boolean, stopped: boolean): void {
-  const w = 'commit_history';
-  const cd = (p.cd[w] ?? 0) - dt;
-  p.cd[w] = cd > EPS ? cd : 0;
-  if (stopped && p.cd[w] === 0) {
-    launchTrail(world, p, st);
-    return;
+function runTrail(world: World, grid: Grid, p: Player, w: 'commit_history' | 'grass', st: WeaponStats, dt: number, moving: boolean, stopped: boolean): void {
+  if (w === 'commit_history') {
+    const cd = (p.cd[w] ?? 0) - dt;
+    p.cd[w] = cd > EPS ? cd : 0;
+    if (stopped && p.cd[w] === 0) {
+      launchTrail(world, p, st);
+      return;
+    }
   }
   if (!moving) return;
   const before = p.on[w] ?? 0;
@@ -744,7 +797,9 @@ function runTrail(world: World, grid: Grid, p: Player, st: WeaponStats, dt: numb
     p.on[w] = spawn;
     return;
   }
-  p.on[w] = (TRAIL_INTERVAL * cooldownMultOf(p)) / (moveSpeedOf(p) / PLAYER_BASE_SPEED) + spill(before, dt);
+  // 잔디는 쿨다운이 곧 심는 간격이다 (날리지 않으므로)
+  const every = w === 'grass' ? st.cd : TRAIL_INTERVAL * cooldownMultOf(p);
+  p.on[w] = every / (moveSpeedOf(p) / PLAYER_BASE_SPEED) + spill(before, dt);
   useWeapon(world, grid, p, w, st);
 }
 
@@ -765,6 +820,19 @@ function launchTrail(world: World, p: Player, st: WeaponStats): void {
   p.cd.commit_history = st.cd;
   p.trailX = Number.NaN;
   p.trailY = Number.NaN;
+}
+
+/** 한 사람의 발자국(잔디)이 max 개만 남게 가장 오래된 것부터 지운다 (영역은 생긴 순서대로 쌓여 있다). 화면에도 지우라고 알린다 */
+function trimTrail(world: World, p: Player, max: number): void {
+  let mine = 0;
+  for (const z of world.zones) if (z.owner === p.id && z.kind === 'trail' && z.ttl > 0) mine++;
+  for (let k = 0; k < world.zones.length && mine > max; k++) {
+    const z = world.zones[k]!;
+    if (z.owner !== p.id || z.kind !== 'trail' || z.ttl <= 0) continue;
+    z.ttl = 0;
+    world.gone.push({ id: z.id, tick: world.tick });
+    mine--;
+  }
 }
 
 /** 무작위 적 하나 (보이는 난수) */
@@ -990,16 +1058,7 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       return true;
     }
     case 'commit_history': {
-      // 한 사람의 발자국이 TRAIL_MAX 를 넘지 않게 가장 오래된 것부터 지운다 (영역은 생긴 순서대로 쌓여 있다)
-      let mine = 0;
-      for (const z of world.zones) if (z.owner === p.id && z.kind === 'trail' && z.ttl > 0) mine++;
-      for (let k = 0; k < world.zones.length && mine + n > TRAIL_MAX; k++) {
-        const z = world.zones[k]!;
-        if (z.owner !== p.id || z.kind !== 'trail' || z.ttl <= 0) continue;
-        z.ttl = 0;
-        world.gone.push({ id: z.id, tick: world.tick });
-        mine--;
-      }
+      trimTrail(world, p, TRAIL_MAX - n);
       // 개수만큼 조금씩 비켜서 남긴다
       for (let i = 0; i < n; i++) {
         const off = (i - (n - 1) / 2) * 8;
@@ -1007,6 +1066,25 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       }
       p.trailX = p.x;
       p.trailY = p.y;
+      return true;
+    }
+    case 'grass': {
+      // 잔디 심기 (1.1.0): 바둑판 칸에 맞춰, 걷는 쪽에 수직으로 개수만큼 나란히 심는다 (GitHub 의 잔디밭처럼 줄이 맞는다).
+      // 이미 내 잔디가 있는 칸에는 심지 않는다: 같은 자리를 맴돌아도 겹쳐서 세지지 않고, 먼저 심은 것이 계속 자란다
+      const cell = st.area * GRASS_CELL;
+      const cells: [number, number][] = [];
+      for (let i = 0; i < n; i++) {
+        const off = (i - (n - 1) / 2) * cell;
+        const x = (Math.floor((p.x - p.fy * off) / cell) + 0.5) * cell;
+        const y = (Math.floor((p.y + 4 + p.fx * off) / cell) + 0.5) * cell;
+        const taken = (ox: number, oy: number): boolean => Math.abs(ox - x) < cell / 2 && Math.abs(oy - y) < cell / 2;
+        if (cells.some(([cx, cy]) => taken(cx, cy)) || world.zones.some((z) => z.owner === p.id && z.w === w && z.ttl > 0 && taken(z.x, z.y))) continue;
+        cells.push([x, y]);
+      }
+      let bodies = 0;
+      for (const q of world.players.values()) if (q.alive) bodies++;
+      trimTrail(world, p, Math.min(GRASS_MAX, Math.floor(GRASS_ROOM / bodies)) - cells.length);
+      for (const [x, y] of cells) addZone(world, { kind: 'trail', w, owner: p.id, x, y, r: st.area, aux: 0, ttl: st.dur, dmg: st.dmg, every: rehitOf(w) });
       return true;
     }
     case 'code_freeze':
@@ -1031,7 +1109,8 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       }
       return true;
     }
-    case 'two_factor': {
+    case 'two_factor':
+    case 'security_key': {
       // 방패를 다시 채운다 (맞을 때 하나씩 쓰인다: sim.ts)
       p.charges = n;
       return true;
@@ -1046,6 +1125,20 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
         const y = p.y + (i % 2 === 0 ? -1 : 1) * Math.ceil(i / 2) * 8;
         strip(grid, p.x, y, side, 0, st.area, 10, (e) => hit(world, e, st.dmg + bonus, p, w));
         flash(world, p, w, 'slash', p.x + (side * st.area) / 2, y, st.area, angleByte(side > 0 ? 0 : Math.PI), st.dur);
+      }
+      return true;
+    }
+    case 'hackathon': {
+      // 해커톤 (1.1.0): 스프린트처럼 걸은 만큼 고정 피해가 더해지되 더 빨리, 더 많이 오른다. 한 줄이 더 넓고,
+      // 양옆 모두 가운데부터 위아래로 번갈아 늘어선다 (스프린트는 한쪽이 위로만, 한쪽이 아래로만 늘어선다)
+      const bonus = Math.min(HACKATHON_BONUS_MAX, (HACKATHON_BONUS_RATE * p.moveTime * moveSpeedOf(p)) / PLAYER_BASE_SPEED);
+      for (let i = 0; i < n; i++) {
+        const side = i % 2 === 0 ? p.face : -p.face;
+        const row = i >> 1;
+        const y = p.y + (row % 2 === 0 ? 1 : -1) * Math.ceil(row / 2) * HACKATHON_GAP;
+        strip(grid, p.x, y, side, 0, st.area, HACKATHON_WIDTH, (e) => hit(world, e, st.dmg + bonus, p, w));
+        // 각도의 맨 아래 비트를 켜서 복붙 코딩의 베기와 다르게 그리게 한다 (render.ts)
+        flash(world, p, w, 'slash', p.x + (side * st.area) / 2, y, st.area, angleByte(side > 0 ? 0 : Math.PI) | 1, st.dur);
       }
       return true;
     }
@@ -1070,7 +1163,9 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       return true;
     }
     case 'firewall':
+    case 'do_not_disturb':
     case 'rubber_duck':
+    case 'code_review':
     case 'monitoring':
       return true;
   }

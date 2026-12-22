@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_STARTER, STARTER_WEAPONS, UPGRADES } from '@friday-deploy/shared';
-import { evolveHint } from './evolve';
+import { evolveHints } from './evolve';
 import { STARTER_STORE, readStarter, rosterStarter, starterLine, starterOptions, starterTip } from './starter';
 
 /** 화면에서 차지하는 폭의 어림 (한글 2칸, 이모지 2칸, 나머지 1칸) */
@@ -18,7 +18,7 @@ test('시작 무기 고르기: 후보마다 번호·아이콘·이름·짧은 �
     assert.equal(o.name, UPGRADES[o.id].name);
     assert.equal(o.desc, UPGRADES[o.id].desc, '자세한 설명은 선택지 카드와 같은 문구');
     assert.ok(o.blurb.length > 0, `${o.id} 짧은 설명`);
-    assert.equal(o.evolve, evolveHint(o.id, {}), '진화 안내는 레벨업 카드와 같은 규칙');
+    assert.deepEqual([o.evolve], evolveHints(o.id, {}), '진화 안내는 레벨업 카드와 같은 규칙 (시작 무기는 모두 진화가 하나씩 있다)');
     const tip = starterTip(o).split('\n');
     assert.deepEqual(tip, [o.name, o.desc, ...(o.evolve ? [o.evolve] : [])], '마우스를 올렸을 때: 이름, 설명, (있으면) 진화');
   }

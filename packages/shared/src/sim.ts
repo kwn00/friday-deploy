@@ -73,7 +73,7 @@ import {
 } from './content';
 import { DEFAULT_STARTER, isStarter, type StarterId } from './content';
 import { DEFAULT_CHARACTER, isCharacter, type CharacterId } from './characters';
-import { Grid, auraRadius, duckState, hatchWatch, petPosition, runWeapons, updateShots, updateZones } from './combat';
+import { Grid, auraRadius, duckState, hatchWatch, insertKey, petPosition, runWeapons, shieldWeapon, updateShots, updateZones } from './combat';
 import { curseOf, effectiveStats, extraOfferChanceOf, growthOf, healAmountOf, hitDamage, luckOf, lv, maxHpOf, moveSpeedOf, pickupOf, recoveryOf } from './stats';
 import type { Offer, Snapshot } from './protocol';
 import { derivedSecret, sfc32, type Rand, type Seed } from './rng';
@@ -151,12 +151,14 @@ export interface Player {
   shield: number;
   /** 한 대 맞은 뒤(또는 레벨업 선택·상자·방패 직후) 피해를 받지 않는 남은 시간(초) */
   iframe: number;
-  /** 2단계 인증 방패: 남은 수. 맞을 때 피해 대신 하나 줄고 잠깐 무적이 된다 */
+  /** 2단계 인증(보안 키) 방패: 남은 수. 맞을 때 피해 대신 하나 줄고 잠깐 무적이 된다 */
   charges: number;
   /** 이번 틱에 방패가 한 대를 막았다: 이어서 도는 무기 차례에 둘레로 반격한다 (combat.ts 의 runWeapons) */
   parry: boolean;
-  /** 쉬지 않고 움직인 시간(초). 스프린트가 세지는 데 쓴다 */
+  /** 쉬지 않고 움직인 시간(초). 스프린트와 해커톤이 세지는 데 쓴다 */
   moveTime: number;
+  /** 방해 금지 모드가 버그를 태워 모은, 아직 주지 않은 체력 (1초 몫까지. combat.ts 의 runWeapons) */
+  calm: number;
   /** 러버덕이 돌고 있는 남은 시간(초). 0 이면 쉬는 중 */
   duckOn: number;
   /** 코드 프리즈가 다음에 쏠 방향 (시곗바늘 12칸 중 하나) */
@@ -489,6 +491,7 @@ export function addPlayer(
     charges: 0,
     parry: false,
     moveTime: 0,
+    calm: 0,
     duckOn: 0,
     freezeDir: 0,
     trailX: Number.NaN,
@@ -806,7 +809,8 @@ function openChest(world: World, p: Player, odds: ChestOdds): void {
 /**
  * 진화: 재료 무기를 칸에서 빼고 진화한 무기를 넣는다 (짝 패시브는 그대로). 바로 한 번 쓴다.
  * 24시간 모니터링은 재료를 빼기 전에 감시 새를 띄운다: 카나리아의 id 와 각도를 이어받아, 이 틱의 스냅샷부터 같은 새로 보인다
- * (예전에는 다음에 무기가 돌 때 정해져서, 진화한 틱과 곧바로 레벨업을 고르는 동안 새가 보이지 않았다)
+ * (예전에는 다음에 무기가 돌 때 정해져서, 진화한 틱과 곧바로 레벨업을 고르는 동안 새가 보이지 않았다).
+ * 보안 키는 방패를 바로 가득 채운다. 걸은 시간(해커톤)은 플레이어의 것이라 그대로 이어지고, 이미 땅에 있던 발자국은 제 시간만큼 남는다
  */
 function evolve(world: World, p: Player, evo: Evolution): void {
   if (evo.id === 'monitoring') hatchWatch(world, p);
@@ -817,6 +821,7 @@ function evolve(world: World, p: Player, evo: Evolution): void {
   }
   p.up[evo.id] = 1;
   p.cd[evo.id] = 0;
+  if (evo.id === 'security_key') insertKey(p);
 }
 
 /** 쓰러질 순간에 부활을 하나 써서 그 자리에서 되살아난다 */
@@ -1283,7 +1288,7 @@ function advance(world: World, dt: number): void {
     // 2단계 인증 방패가 있으면 피해 대신 하나를 쓰고 더 오래 무적이 된다. 이어서 도는 무기 차례에 둘레로 반격한다 (runWeapons)
     if (target.charges > 0) {
       target.charges--;
-      target.iframe = Math.max(INVULN_SECONDS, effectiveStats(target, 'two_factor').dur);
+      target.iframe = Math.max(INVULN_SECONDS, effectiveStats(target, shieldWeapon(target)).dur);
       target.parry = true;
       continue;
     }
