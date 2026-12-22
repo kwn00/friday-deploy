@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import net from 'node:net';
-import { describe, it } from 'node:test';
+import { describe, it, type TestContext } from 'node:test';
 import pg from 'pg';
 import { STAGE_TIME } from '@friday-deploy/shared';
 import { Leaderboard, bestPerPlayer, compareRuns, type RunRecord } from './leaderboard';
@@ -9,7 +9,7 @@ import { createPostgresStore } from './store-postgres';
 
 /**
  * 진짜 PostgreSQL 이 있어야 돌아가는 테스트.
- *  - TEST_DATABASE_URL: 테스트용 DB 주소 (없으면 전부 건너뛴다)
+ *  - TEST_DATABASE_URL: 테스트용 DB 주소 (없으면 가짜 DB 로 하는 확인 둘만 돌고 나머지는 건너뛴다)
  *  - TEST_PG_CTL: 실행 파일 경로. `<경로> stop` / `<경로> start` 로 DB 서버를 껐다 켤 수 있어야 한다
  *    (없으면 DB 를 끄는 테스트만 건너뛴다)
  */
@@ -108,6 +108,58 @@ async function startPooler(target: { host: string; port: number }): Promise<{ po
         server.close(() => res());
       }),
   };
+}
+/** 연결을 비정상으로 끊는 방법: 소켓만 정상으로 닫거나(FIN), 곧바로 끊는다(RST) */
+const HOWS = ['fin', 'rst'] as const;
+type How = (typeof HOWS)[number];
+const cutSocket = (s: net.Socket, how: How): void => void (how === 'rst' ? s.resetAndDestroy() : s.end());
+
+/**
+ * DB 앞에서 고른 순간에 연결을 비정상으로 끊는 중계기. DB 를 껐다 켜는 것(TEST_PG_CTL)으로는 볼 수 없는 경우다:
+ * PostgreSQL 은 꺼질 때 끝낸다는 메시지를 먼저 보내서, 소켓만 뚝 끊기는 것과 다른 길을 탄다.
+ *  - when: 지나가는 데이터마다 부른다. true 를 돌려주면 그 데이터는 넘기지 않고 그 연결을 끊는다
+ *  - cutAll: 지금 열려 있는 연결을 모두 끊는다
+ */
+async function startCutter(
+  target: { host: string; port: number },
+  how: How,
+  when: (data: Buffer, from: 'server' | 'db') => boolean = () => false,
+): Promise<{ port: number; opened: () => number; cutAll: () => void; close: () => Promise<void> }> {
+  let opened = 0;
+  const cuts = new Map<net.Socket, () => void>();
+  const relay = net.createServer((client) => {
+    opened++;
+    const upstream = net.connect(target.port, target.host);
+    const cut = (): void => {
+      cuts.delete(client);
+      upstream.destroy();
+      cutSocket(client, how);
+    };
+    cuts.set(client, cut);
+    client.on('error', () => {});
+    upstream.on('error', () => {});
+    client.on('data', (d) => void (when(d, 'server') ? cut() : upstream.write(d)));
+    upstream.on('data', (d) => void (when(d, 'db') ? cut() : client.write(d)));
+    client.on('close', () => (cuts.delete(client), upstream.destroy()));
+    upstream.on('close', () => client.end());
+  });
+  await new Promise<void>((res) => relay.listen(0, '127.0.0.1', res));
+  return {
+    port: (relay.address() as net.AddressInfo).port,
+    opened: () => opened,
+    cutAll: () => [...cuts.values()].forEach((cut) => cut()),
+    close: () =>
+      new Promise<void>((res) => {
+        for (const client of cuts.keys()) client.destroy();
+        relay.close(() => res());
+      }),
+  };
+}
+
+/** console.error 를 가로채 "DB 연결 오류" 로그만 모은다 */
+function lostLogs(t: TestContext): () => string[] {
+  const errors = t.mock.method(console, 'error', () => {});
+  return () => errors.mock.calls.map((c) => c.arguments.join(' ')).filter((line) => line.startsWith('[leaderboard] DB 연결 오류'));
 }
 /** 테스트 DB 주소에서 호스트·포트만 바꾼 주소 */
 function through(port: number): string {
@@ -905,6 +957,155 @@ describe('PostgreSQL 저장소: 연결 풀러와 시간 제한', { skip: skipAll
       await store.close();
     }
   });
+});
+
+/**
+ * 풀은 빌려준 연결에서 'error' 리스너를 뗀다. 그 자리에 리스너가 없으면 작업 도중의 끊김이 처리되지 않은 예외가 되어
+ * 서버 프로세스가 죽고, 진행 중인 모든 판이 사라진다 (1.0.0 까지 그랬다).
+ */
+describe('PostgreSQL 저장소: 작업 도중 연결이 비정상으로 끊기는 상황', () => {
+  // 진짜 DB 없이도 늘 도는 확인: 접속만 받아 주고, 첫 쿼리가 오면 답하지 않고 끊는 가짜 DB
+  for (const how of HOWS) {
+    it(`쿼리를 하던 연결이 끊겨도(${how}) 프로세스는 죽지 않고 그 작업만 reject 된다. 끊긴 연결은 다시 쓰지 않는다`, async (t) => {
+      const crashes = watchCrashes();
+      const logs = lostLogs(t);
+      let opened = 0;
+      const db = net.createServer((client) => {
+        opened++;
+        client.on('error', () => {});
+        // AuthenticationOk + ReadyForQuery(대기 중)
+        client.once('data', () => {
+          client.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49]));
+          client.once('data', () => cutSocket(client, how));
+        });
+      });
+      await new Promise<void>((res) => db.listen(0, '127.0.0.1', res));
+      const store = await createPostgresStore(`postgres://tester:hidden-pw@127.0.0.1:${(db.address() as net.AddressInfo).port}/hidden-db`);
+      try {
+        for (let n = 1; n <= 3; n++) {
+          await assert.rejects(store.save(run(1)), /Connection terminated unexpectedly|ECONNRESET/);
+          await sleep(20);
+          assert.equal(opened, n, '끊긴 연결을 풀에 돌려주지 않고 새로 연결한다');
+          assert.equal(logs().length, n, '로그는 끊긴 연결마다 한 줄');
+        }
+        assert.doesNotMatch(logs().join('\n'), /hidden|tester|127\.0\.0\.1/, '주소·이름·비밀번호를 로그에 남기지 않는다');
+        assert.deepEqual(crashes.events, []);
+      } finally {
+        await store.close();
+        await new Promise<void>((res) => db.close(() => res()));
+        crashes.stop();
+      }
+    });
+  }
+
+  for (const how of HOWS) {
+    it(`어느 작업을 하다 끊겨도(${how}) 그 작업만 reject 되고, 다시 하면 된다`, { skip: skipAll }, async (t) => {
+      const crashes = watchCrashes();
+      const logs = lostLogs(t);
+      const season = newSeason();
+      const saved = run(season);
+      const counts = { runs: 1, since: 9, upgrades: {} };
+      let marker = '';
+      const cutter = await startCutter(targetOf(), how, (d, from) => {
+        if (from !== 'server' || !marker || !d.includes(marker)) return false;
+        marker = ''; // 한 번만 끊는다
+        return true;
+      });
+      const store = await createPostgresStore(through(cutter.port));
+      try {
+        // [끊을 문장, 작업]. 테이블 준비는 처음 한 번만 하므로 맨 앞에 둔다
+        const steps: [string, () => Promise<unknown>][] = [
+          ['CREATE TABLE IF NOT EXISTS leaderboard_runs', () => store.load('solo', season, 5)],
+          ['INSERT INTO leaderboard_runs', () => store.save(saved)],
+          ['FROM leaderboard_runs WHERE board', () => store.load('solo', season, 5)],
+          ['SELECT DISTINCT season', () => store.seasons()],
+          ['INSERT INTO stat_runs_by_version', () => store.addStats(season, '1.0.0', counts, `cut-${season}`)],
+          ['FROM upgrade_stats_by_version', () => store.loadStats(season)],
+        ];
+        for (const [i, [sql, work]] of steps.entries()) {
+          marker = sql;
+          await assert.rejects(work(), /Connection terminated unexpectedly|ECONNRESET/, sql);
+          assert.equal(marker, '', `${sql} 에서 끊었다`);
+          await work();
+          assert.equal(logs().length, i + 1, `${sql}: 로그는 끊긴 연결마다 한 줄`);
+        }
+        assert.equal(cutter.opened(), steps.length + 1, '끊긴 연결만 새로 연결하고, 멀쩡한 연결은 이어서 쓴다');
+        assert.deepEqual(await store.load('solo', season, 5), [saved]);
+        assert.equal((await store.loadStats(season))['1.0.0']!.runs, 1, '반만 더한 통계는 되돌려지고 한 번만 더해진다');
+        assert.deepEqual(crashes.events, []);
+      } finally {
+        await store.close();
+        await cutter.close();
+        crashes.stop();
+      }
+    });
+
+    it(`저장은 끝났는데 확인 응답을 받기 전에 끊겨도(${how}) Leaderboard 가 다시 시도하고, 기록은 하나만 남는다`, { skip: skipAll }, async (t) => {
+      const crashes = watchCrashes();
+      const logs = lostLogs(t);
+      const season = newSeason();
+      let armed = false;
+      let committing = false;
+      let cuts = 0;
+      const cutter = await startCutter(targetOf(), how, (d, from) => {
+        if (from === 'server') {
+          if (armed && d.includes('COMMIT')) committing = true;
+          return false;
+        }
+        if (!committing) return false;
+        armed = committing = false;
+        cuts++;
+        return true;
+      });
+      const lb = new Leaderboard(await createPostgresStore(through(cutter.port)), season);
+      const direct = await createPostgresStore(URL!);
+      try {
+        await lb.init();
+        await lb.seasons(); // 뒤에서 읽는 시즌 목록까지 끝난 뒤에 끊을 준비를 한다
+        armed = true;
+        assert.equal(lb.record({ id: `cut-${season}`, board: 'solo', names: ['가'], time: 120, kills: 1, level: 2, pausedSeconds: 0, endedAt: 1_700_000_000_000 }), 1);
+        for (let i = 0; i < 100 && cuts === 0; i++) await sleep(10);
+        await sleep(50);
+        assert.equal(lb.unsaved, 1, '확인 응답을 못 받았으니 아직 저장하지 못한 것으로 친다');
+        assert.equal((await direct.load('solo', season, 5)).length, 1, 'DB 에는 이미 저장됐다');
+        for (let i = 0; i < 40 && lb.unsaved > 0; i++) await sleep(100); // 재시도는 1초 뒤
+        assert.equal(lb.unsaved, 0);
+        assert.deepEqual((await direct.load('solo', season, 5)).map((r) => r.id), [`cut-${season}`]);
+        assert.equal(cuts, 1);
+        assert.equal(logs().length, 1);
+        assert.deepEqual(crashes.events, []);
+      } finally {
+        await lb.close();
+        await direct.close();
+        await cutter.close();
+        crashes.stop();
+      }
+    });
+
+    it(`쉬는 연결이 끊기면(${how}) 로그를 한 줄만 남기고, 다음 저장은 새로 연결해서 한다`, { skip: skipAll }, async (t) => {
+      const crashes = watchCrashes();
+      const logs = lostLogs(t);
+      const season = newSeason();
+      const cutter = await startCutter(targetOf(), how);
+      const store = await createPostgresStore(through(cutter.port));
+      try {
+        for (let n = 1; n <= 2; n++) {
+          await store.save(run(season, { time: 100 - n }));
+          assert.equal(cutter.opened(), n);
+          cutter.cutAll();
+          for (let i = 0; i < 100 && logs().length < n; i++) await sleep(10);
+          await sleep(50); // 같은 끊김으로 한 줄이 더 나오지 않는지 잠시 본다
+          assert.equal(logs().length, n);
+        }
+        assert.deepEqual((await store.load('solo', season, 5)).map((r) => r.time), [99, 98]);
+        assert.deepEqual(crashes.events, []);
+      } finally {
+        await store.close();
+        await cutter.close();
+        crashes.stop();
+      }
+    });
+  }
 });
 
 describe('PostgreSQL 저장소: DB 가 꺼지는 상황', { skip: skipCtl }, () => {

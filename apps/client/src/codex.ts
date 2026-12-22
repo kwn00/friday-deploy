@@ -64,6 +64,17 @@ export function serializeCodex(codex: Codex): string {
   });
 }
 
+/**
+ * from 에 있는 것을 into 에 더한다. 새로 더한 것이 있으면 true. 도감은 늘기만 하므로 합치면 어느 쪽도 잃지 않는다
+ * (탭을 여러 개 열어 두었을 때 서로 덮어쓰지 않게, 저장하기 직전에 저장된 값을 다시 읽어 합친다: main.ts)
+ */
+export function mergeCodex(into: Codex, from: Codex): boolean {
+  const before = into.u.size + into.e.size;
+  for (const id of from.u) into.u.add(id);
+  for (const id of from.e) into.e.add(id);
+  return into.u.size + into.e.size !== before;
+}
+
 /** 내 강화 단계(스냅샷의 me.up)에서 가진 것을 적는다. 새로 적은 것이 있으면 true */
 export function recordUpgrades(codex: Codex, up: Partial<Record<UpgradeId, number>>): boolean {
   let changed = false;

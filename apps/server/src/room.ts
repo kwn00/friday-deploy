@@ -685,8 +685,9 @@ export class Room {
         sid: conn.sid,
         run: this.runs,
         name: p.name,
-        // 도중에 들어온 사람에게 판 전체의 시간을 서명해 주지 않는다: 본인이 함께 한 시간만
-        time: Math.floor(Math.max(0, this.world.time - conn.joinedAt)),
+        // 도중에 들어온 사람에게 판 전체의 시간을 서명해 주지 않는다: 본인이 함께 한 시간만.
+        // 순위표에 처음부터 함께 한 사람으로 오르면(시작 직후에 들어왔다) 순위표와 같은 시간을 준다: 30분을 버티고 1위인데 29:58 로 실패처럼 보이지 않게
+        time: Math.floor(ranked?.crew.has(conn) ? this.world.time : Math.max(0, this.world.time - conn.joinedAt)),
         kills: p.kills,
         level: p.level,
         endedAt,

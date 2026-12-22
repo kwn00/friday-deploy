@@ -7,11 +7,13 @@ import {
   BASEMENT_ONLY,
   achievementEntries,
   achievementProgress,
+  achievementSummary,
   achievementText,
   charLocked,
   charUnlockedBy,
   emptyProgress,
   grandfather,
+  mergeProgress,
   parseProgress,
   recordRun,
   serializeProgress,
@@ -114,6 +116,54 @@ test('업적: 저장 형식은 되읽을 수 있고, 망가졌거나 모르는 �
   }
   const odd = parseProgress('{"v":1,"a":["first_run","nope","__proto__",3],"c":["hacker","devops"],"b":true}');
   assert.deepEqual([[...odd.a], [...odd.c], odd.b], [['first_run'], ['devops'], false], 'b 는 1 만');
+});
+
+test('업적: 다른 탭이 저장한 것과 합치면 어느 쪽도 잃지 않는다 (업적, 캐릭터, 지하실 표시)', () => {
+  // 탭 1 은 먼저 열려 있었고, 그사이 탭 2 가 15분을 버텨 저장했다
+  const tab1 = parseProgress('{"v":1,"a":["first_run"],"c":["junior"]}');
+  const stored = '{"v":1,"a":["first_run","office_15"],"c":["senior"],"b":1}';
+  assert.equal(stageLockedBy(tab1, 'basement'), true);
+  recordRun(tab1, run({ kills: 500, ended: true }), emptyCodex());
+  assert.equal(mergeProgress(tab1, parseProgress(stored)), true);
+  assert.deepEqual(JSON.parse(serializeProgress(tab1)), { v: 1, a: ['first_run', 'office_15', 'kills_500'], c: ['junior', 'senior'], b: 1 });
+  assert.equal(stageLockedBy(tab1, 'basement'), false, '다른 탭에서 연 지하실이 열려 있다');
+  assert.equal(mergeProgress(tab1, parseProgress(stored)), false, '더할 것이 없으면 false');
+  // 지하실 표시만 더해져도 알린다. 이미 있는 표시는 지우지 않는다
+  const only = emptyProgress();
+  assert.equal(mergeProgress(only, parseProgress('{"v":1,"a":[],"c":[],"b":1}')), true);
+  assert.equal(mergeProgress(only, emptyProgress()), false);
+  assert.equal(only.b, true);
+  // 저장이 막혔거나(null) 망가졌거나 모르는 형식이면 이 탭의 것을 그대로 둔다
+  const before = serializeProgress(tab1);
+  for (const bad of [null, '', '{', '[]', 'null', '{"v":2,"a":["kills_5000"]}', '{"v":1,"a":["nope"],"c":3}']) {
+    assert.equal(mergeProgress(tab1, parseProgress(bad)), false, String(bad));
+    assert.equal(serializeProgress(tab1), before, String(bad));
+  }
+});
+
+test('업적: 여러 탭에서 한 명씩 끝낸 캐릭터도 합치면 올스타', () => {
+  const p = emptyProgress();
+  p.c.add(CHARACTER_IDS[0]);
+  mergeProgress(p, { a: new Set(), c: new Set(CHARACTER_IDS.slice(2)), b: false });
+  assert.ok(recordRun(p, run({ char: CHARACTER_IDS[1], ended: true }), emptyCodex()).includes('all_chars'));
+});
+
+test('업적: 결과 화면에는 무엇이 열렸는지 한 줄씩, 나머지는 한 줄에 모아 적는다', () => {
+  const name = (u: { char?: CharacterId; stage?: string }): string => (u.char ? '🧓 시니어 개발자' : '🕯️ 레거시 지하실');
+  /** 줄이 바뀌지 않게 넣은 빈칸(nbsp)을 보통 빈칸으로 */
+  const summary = (...ids: Parameters<typeof achievementSummary>[0]): { unlocks: string[]; others: string } => {
+    const s = achievementSummary(ids, name);
+    return { unlocks: s.unlocks.map((x) => x.replace(/\u00a0/g, ' ')), others: s.others.replace(/\u00a0/g, ' ') };
+  };
+  assert.deepEqual(summary(), { unlocks: [], others: '' });
+  assert.deepEqual(summary('office_30'), { unlocks: ['🌙 첫 퇴근 · 🧓 시니어 개발자가 열렸어요'], others: '' });
+  assert.deepEqual(summary('first_run', 'office_15', 'level_30', 'office_30'), {
+    unlocks: ['🕒 반차 생존 · 🕯️ 레거시 지하실이 열렸어요', '🌙 첫 퇴근 · 🧓 시니어 개발자가 열렸어요'],
+    others: '🏁 첫 출근, 📈 승진 대상자',
+  });
+  // 좁은 화면에서 줄이 바뀔 수 있는 곳은 · 와 쉼표 뒤뿐
+  assert.equal(achievementSummary(['office_30'], name).unlocks[0]!.split(' ').length, 3);
+  assert.equal(achievementSummary(['first_run', 'level_30'], name).others.split(' ').length, 2);
 });
 
 test('업적: 0.9.0 전에 지하실을 해 본 브라우저는 지하실이 열려 있다', () => {

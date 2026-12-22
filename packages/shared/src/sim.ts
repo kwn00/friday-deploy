@@ -938,6 +938,9 @@ function shuffleOffers(world: World, picked: UpgradeId[]): void {
 /** 함께 하는 사람 수에 따른 적 배율 (사람이 늘면 적도 는다: 우리 게임의 규칙) */
 const coopOf = (alive: number): number => 0.6 + 0.4 * alive;
 
+/** 이만큼 멀어진 적은 화면 바로 밖으로 다시 데려온다 (px. advance 의 적 이동) */
+const RECALL_DIST = 520;
+
 /**
  * 적 하나를 낸다. 위치는 보이는 난수로: 살아 있는 사람 중 하나의 둘레 300~360px (화면 바로 밖).
  * 체력은 그 사람의 저주(바로 적용)와, HP x Level 인 적이면 그 사람의 레벨을 곱한다. 속도는 이번 분의 저주.
@@ -1155,6 +1158,8 @@ function advance(world: World, dt: number): void {
 
   // 선택 중인 플레이어는 이동/피격/공격 없음
   const active = alive.filter((p) => p.offers === null);
+  // 함께 하기에서 고르느라 서 있는 사람. 혼자면 고르는 동안 월드가 멈추므로 여기까지 오지 않는다 (늘 비어 있다)
+  const choosing = alive.filter((p) => p.offers !== null);
 
   for (const p of active) {
     // 워라밸: 가만히 있어도 조금씩 찬다
@@ -1245,8 +1250,10 @@ function advance(world: World, dt: number): void {
       touching = segmentDist(target.x, target.y, x0, y0, e.x, e.y) < reach;
     } else {
       // 너무 멀어진 적은 화면 바로 밖으로 다시 데려온다 (맵이 무한이므로. 보스도 체력을 그대로 가지고 돌아온다).
-      // 이벤트로 나온 적은 데려오지 않는다 (수명이 다하면 사라진다)
-      if (dist > 520 && e.life <= 0) {
+      // 이벤트로 나온 적은 데려오지 않는다 (수명이 다하면 사라진다).
+      // 고르는 중인 사람 곁에 있는 적은 멀어진 것이 아니다: 그대로 걷게 둔다. 쫓는 대상은 고르지 않는 사람뿐이라,
+      // 이것이 없으면 동료가 레벨업을 고르는 순간 그 둘레의 적이 모두 멀리 있는 나에게 한 틱 만에 옮겨 왔다
+      if (dist > RECALL_DIST && e.life <= 0 && !choosing.some((q) => (q.x - e.x) ** 2 + (q.y - e.y) ** 2 <= RECALL_DIST ** 2)) {
         const a = world.rng() * Math.PI * 2;
         e.x = target.x + Math.cos(a) * 320;
         e.y = target.y + Math.sin(a) * 320;

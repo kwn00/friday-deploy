@@ -41,6 +41,7 @@ import {
   speedMultOf,
   upgradeText,
   weaponStats,
+  type CharacterId,
   type HasUpgrades,
   type PassiveId,
   type StatKind,
@@ -135,6 +136,7 @@ const NONE: HasUpgrades = { up: {} };
 /**
  * 패시브의 지금 효과: 그 패시브 하나만 지금 단계로 가진 것처럼 공용 함수에 넣어, 기본값과 비교한다.
  * (사이드 프로젝트의 20·40 레벨 보너스처럼 레벨에 따라 잠깐 붙는 것은 넣지 않는다).
+ * 캐릭터의 특기는 넣지 않는다: 곱하거나(체력·이동·줍기·쿨다운·경험치·피해량) 더해지는(방어) 몫이 따로 있어서, 어느 캐릭터든 패시브 하나의 몫은 같다.
  * 생존·편의 패시브(SUPPORT_PASSIVES)는 본래 효과 뒤에 모든 무기의 피해량 보너스를 붙인다
  */
 function passiveEffects(id: PassiveId, level: number, revives: number): Effect[] {
@@ -224,8 +226,8 @@ export interface DuckCycle {
  * runDucks 와 같은 공용 함수(weaponStats, cooldownMultOf, durationMultOf)를 같은 식으로 조합한다.
  * 실제 시뮬레이션과 어긋나지 않는지는 loadout.test.ts 가 판을 돌려 잰다 (runDucks 를 바꾸면 그 테스트가 실패한다).
  */
-export function duckCycleOf(up: Levels): DuckCycle {
-  const me: HasUpgrades = { up };
+export function duckCycleOf(up: Levels, char?: CharacterId): DuckCycle {
+  const me: HasUpgrades = { up, char };
   const s = weaponStats('rubber_duck', lv(me, 'rubber_duck'));
   return { on: s.dur * durationMultOf(me), period: (s.cd + s.dur) * cooldownMultOf(me) };
 }
@@ -234,8 +236,8 @@ export function duckCycleOf(up: Levels): DuckCycle {
 const NO_REST = 1e-9;
 
 /** 러버덕의 지속(도는 시간)과 쉬는 시간. keep-alive 로 도는 시간이 주기 이상이면 쉬지 않고 계속 돈다 */
-function duckEffects(up: Levels): Effect[] {
-  const { on, period } = duckCycleOf(up);
+function duckEffects(up: Levels, char?: CharacterId): Effect[] {
+  const { on, period } = duckCycleOf(up, char);
   const rest = period - on;
   return [
     { label: '지속', value: `${num(on)}초` },
@@ -244,14 +246,14 @@ function duckEffects(up: Levels): Effect[] {
 }
 
 /**
- * 무기의 지금 수치: 내 강화 전체(패시브 포함)로 effectiveStats 를 그대로 쓴다 (러버덕의 쿨다운·지속만 예외: duckCycleOf).
+ * 무기의 지금 수치: 내 강화 전체(패시브 포함)와 캐릭터로 effectiveStats 를 그대로 쓴다 (러버덕의 쿨다운·지속만 예외: duckCycleOf).
  * 그 무기에 뜻이 있는 것만: 무기가 받지 않는 패시브의 능력치(ignores)는 빼고 (따로 이름을 붙인 것은 남긴다: 2단계 인증의 방패·무적),
  * 기본값이 0 이라 쓰지 않는 것도 뺀다. 범위·속도는 px 이 뜻이 없으니 그 무기 1단계·패시브 없음 대비로, 늘지 않았으면 뺀다.
  * 순서는 레벨업 선택지 문구(upgradeText)와 같다.
  */
-function weaponEffects(id: WeaponId, up: Levels, overtimePay: number): Effect[] {
+function weaponEffects(id: WeaponId, up: Levels, overtimePay: number, char?: CharacterId): Effect[] {
   const def = UPGRADES[id] as WeaponDef;
-  const me: HasUpgrades = { up, overtimePay };
+  const me: HasUpgrades = { up, overtimePay, char };
   const s = effectiveStats(me, id);
   const first = weaponStats(id, 1);
   const ignores: readonly StatKind[] = def.ignores ?? [];
@@ -276,7 +278,7 @@ function weaponEffects(id: WeaponId, up: Levels, overtimePay: number): Effect[] 
     const d = s[k] / first[k] - 1;
     if (!zeroPct(d)) out.push({ label: name(k, fallback), value: signedPct(d) });
   }
-  if (duck) out.push(...duckEffects(up));
+  if (duck) out.push(...duckEffects(up, char));
   else if (shown('dur') && s.dur > 0) out.push({ label: name('dur', '지속'), value: `${num(s.dur)}초` });
   if (s.pierce > 0) out.push({ label: name('pierce', '관통'), value: s.pierce >= PIERCE_ENDLESS ? '무한' : num(s.pierce) });
   // 언제나 걸리는 확률(rm -rf node_modules 는 늘 남긴다)은 뜻이 없다
@@ -289,7 +291,7 @@ function weaponEffects(id: WeaponId, up: Levels, overtimePay: number): Effect[] 
 
 const label = (id: UpgradeId): string => `${UPGRADES[id].icon} ${UPGRADES[id].name}`;
 
-function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>, revives: number, overtimePay: number): LoadoutItem {
+function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>, revives: number, overtimePay: number, char?: CharacterId): LoadoutItem {
   const def = UPGRADES[id];
   const evo = evolutionOf(id);
   const evolved = evo !== undefined;
@@ -316,7 +318,7 @@ function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>,
     evolved,
     ready: ready.has(id),
     desc: def.desc,
-    now: def.kind === 'weapon' ? weaponEffects(id as WeaponId, up, overtimePay) : passiveEffects(id as PassiveId, level, revives),
+    now: def.kind === 'weapon' ? weaponEffects(id as WeaponId, up, overtimePay, char) : passiveEffects(id as PassiveId, level, revives),
     next: evolved || maxed || once ? null : { tag: `다음 Lv.${level + 1}`, text: upgradeText(id, level + 1) },
     evo: lines,
   };
@@ -325,14 +327,15 @@ function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>,
 /**
  * 메뉴에 보여 줄 가진 아이템. 순서는 게임 화면의 칩과 같다 (무기 먼저, 각각 UPGRADE_IDS 순).
  * up: 서버가 스냅샷에 실어 보낸 내 강화 단계 / revives: 되살아날 수 있는 횟수 (백업 + 스냅샷) / overtimePay: 야근 수당을 받은 횟수
+ * char: 내 캐릭터 (서버가 사람 목록에 실어 준 것). 캐릭터의 특기가 무기의 피해·쿨다운을 바꾼다. 넘기지 않으면 특기가 없는 신입으로 본다
  */
-export function loadoutOf(up: Levels, revives: number, overtimePay = 0): Loadout {
+export function loadoutOf(up: Levels, revives: number, overtimePay = 0, char?: CharacterId): Loadout {
   const ready = readyMaterials(up);
   const n = Number.isInteger(revives) && revives > 0 ? revives : 0;
   const pay = overtimePayOf({ up, overtimePay: Number.isInteger(overtimePay) ? overtimePay : 0 });
   const me: HasUpgrades = { up, overtimePay: pay };
   const items = (ids: readonly UpgradeId[]): LoadoutItem[] =>
-    ids.filter((id) => lv(me, id) > 0).map((id) => itemOf(id, lv(me, id), up, ready, n, pay));
+    ids.filter((id) => lv(me, id) > 0).map((id) => itemOf(id, lv(me, id), up, ready, n, pay, char));
   const weapons = items(WEAPON_IDS);
   const passives = items(PASSIVE_IDS);
   return {

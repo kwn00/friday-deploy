@@ -23,7 +23,7 @@ export function parseChest(raw: unknown): ChestMsg | null {
 }
 
 /** 띄어쓰기에서 줄이 바뀌지 않게 (좁은 화면에서 "듀얼 / 모니터 +1" 처럼 한 항목이 갈라지지 않도록) */
-const keep = (text: string): string => text.replace(/ /g, '\u00a0');
+export const keep = (text: string): string => text.replace(/ /g, '\u00a0');
 
 /**
  * 보물상자를 열었을 때의 알림 문구. 같은 것이 여러 번 오르면 묶는다 (러버덕 +2). 진화한 것은 앞에 따로 알린다.

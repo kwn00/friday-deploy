@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ENEMY_IDS, EVOLUTIONS, PASSIVE_IDS, UPGRADE_IDS, WEAPON_IDS } from '@friday-deploy/shared';
-import { codexProgress, codexSections, emptyCodex, parseCodex, recipeText, recordEnemies, recordUpgrades, serializeCodex } from './codex';
+import { codexProgress, codexSections, emptyCodex, mergeCodex, parseCodex, recipeText, recordEnemies, recordUpgrades, serializeCodex } from './codex';
 
 test('도감: 가진 무기·진화·패시브를 적고, 새로 적은 것이 있을 때만 true', () => {
   const c = emptyCodex();
@@ -37,6 +37,24 @@ test('도감: 저장한 것을 그대로 다시 읽는다. 망가졌거나 모�
   const mixed = parseCodex(JSON.stringify({ v: 1, u: ['agi', 'nope', 3, null, '__proto__'], e: 'bug' }));
   assert.deepEqual([...mixed.u], ['agi']);
   assert.equal(mixed.e.size, 0);
+});
+
+test('도감: 다른 탭이 저장한 것과 합치면 어느 쪽도 잃지 않는다. 망가졌거나 모르는 형식은 아무것도 바꾸지 않는다', () => {
+  // 탭 1 은 먼저 열려 있었고, 그사이 탭 2 가 롤백과 버그 하나를 저장했다
+  const tab1 = parseCodex(null);
+  recordUpgrades(tab1, { console_log: 1 });
+  const tab2 = emptyCodex();
+  recordUpgrades(tab2, { rollback: 3 });
+  recordEnemies(tab2, [[1, 3, 0, 0, 0, 0]]);
+  const stored = serializeCodex(tab2);
+  assert.equal(mergeCodex(tab1, parseCodex(stored)), true);
+  assert.deepEqual([[...tab1.u].sort(), [...tab1.e]], [['console_log', 'rollback'], [ENEMY_IDS[3]]]);
+  assert.equal(mergeCodex(tab1, parseCodex(stored)), false, '더할 것이 없으면 false');
+  const before = serializeCodex(tab1);
+  for (const bad of [null, '', '{', 'null', '[]', '{"v":2,"u":["agi"]}', '{"v":1,"u":["nope"],"e":"x"}']) {
+    assert.equal(mergeCodex(tab1, parseCodex(bad)), false, String(bad));
+    assert.equal(serializeCodex(tab1), before, String(bad));
+  }
 });
 
 test('도감 화면: 무기·진화·패시브·버그 묶음, 모두 합치면 아이템과 버그의 수. 찾지 못한 것은 ??? (진화는 재료만)', () => {

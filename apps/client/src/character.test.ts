@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CHARACTERS, CHARACTER_IDS, DEFAULT_CHARACTER } from '@friday-deploy/shared';
 import { emptyProgress } from './achievements';
-import { boardCharacters, characterLabel, characterLine, characterOptions, characterTip, readCharacter, rosterCharacter } from './character';
+import { boardCharacters, characterBrief, characterLabel, characterLine, characterOptions, characterTip, readCharacter, rosterCharacter } from './character';
 import { CHARACTER_ART, DEV_FRAMES, DEV_H, DEV_W, PAL } from './art';
 
 test('캐릭터 고르기: 진행이 없으면 모두 열려 있고, 처음 진행에서는 신입만 열려 있다 (잠긴 것은 여는 방법을 보인다)', () => {
@@ -30,6 +30,7 @@ test('캐릭터: 사람 목록의 값은 목록에 있는 것만, 이름과 아�
   for (const bad of [0, null, undefined, 'nope', { id: 'devops' }, '<b>']) assert.equal(rosterCharacter(bad), null, String(bad));
   assert.equal(characterLabel('senior'), `${CHARACTERS.senior.icon} ${CHARACTERS.senior.name}`);
   assert.equal(characterLine('senior'), `${CHARACTERS.senior.icon} ${CHARACTERS.senior.name} · ${CHARACTERS.senior.blurb}`);
+  assert.equal(characterBrief('senior'), `${CHARACTERS.senior.icon} ${CHARACTERS.senior.short} · ${CHARACTERS.senior.blurb}`);
 });
 
 test('캐릭터 그림 (1.0.0): 캐릭터마다 걷는 그림 4장, 크기가 같고 팔레트에 있는 색만 쓰며 서로 다르다', () => {

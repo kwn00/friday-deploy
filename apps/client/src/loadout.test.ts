@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  CHARACTER_IDS,
   DT,
   EVOLUTIONS,
   PASSIVE_IDS,
@@ -34,6 +35,7 @@ import {
   step,
   upgradeText,
   weaponStats,
+  type CharacterId,
   type UpgradeId,
   type WeaponDef,
 } from '@friday-deploy/shared';
@@ -265,10 +267,52 @@ test('가진 아이템: 러버덕은 쿨다운 대신 지속과 쉬는 시간 (�
   assert.deepEqual(duckCycleOf({ rubber_duck: 8 }), { on: 4, period: 6.5 }, '8단계: 쿨다운 2.5 + 지속 3 + 0.5 + 0.5');
 });
 
+test('가진 아이템: 무기의 수치에 캐릭터의 특기가 들어간다 (네 명 모두 effectiveStats 와 같다)', () => {
+  const passives: Levels = { mech_keyboard: 3, stack_overflow: 2, work_life: 1, dual_monitor: 1, keep_alive: 1 };
+  const changed = new Set<CharacterId>();
+  for (const char of CHARACTER_IDS) {
+    for (const id of WEAPON_IDS) {
+      const up: Levels = { ...passives, [id]: UPGRADES[id].max };
+      const at = `${char} ${id}`;
+      const it = loadoutOf(up, 0, 3, char).groups[0].items.find((x) => x.id === id)!;
+      const now = (label: string): string | undefined => it.now.find((e) => e.label === label)?.value;
+      const s = effectiveStats({ up, overtimePay: 3, char }, id);
+      const labels = (UPGRADES[id] as WeaponDef).labels;
+      const dmg = now(labels?.dmg ?? '피해');
+      if (dmg !== undefined) assert.ok(Math.abs(numberIn(dmg) - s.dmg) <= 0.05 + 1e-9, `${at}: 피해 ${dmg} ≠ ${s.dmg}`);
+      const cd = now(labels?.cd ?? '쿨다운');
+      if (cd !== undefined) assert.ok(Math.abs(numberIn(cd) - s.cd) <= 0.005 + 1e-9, `${at}: 쿨다운 ${cd} ≠ ${s.cd}`);
+      if (it.now.map(effectText).join() !== loadoutOf(up, 0, 3).groups[0].items.find((x) => x.id === id)!.now.map(effectText).join()) changed.add(char);
+    }
+  }
+  // 피해나 쿨다운을 바꾸는 특기가 있는 캐릭터만 신입과 다르다
+  const expected = CHARACTER_IDS.filter((char) => mightOf({ up: {}, char }) !== mightOf({ up: {} }) || cooldownMultOf({ up: {}, char }) !== cooldownMultOf({ up: {} }));
+  assert.deepEqual([...changed], expected);
+  assert.ok(expected.length >= 2, '스타트업(쿨다운), 데브옵스(피해)');
+});
+
+test('가진 아이템: 패시브 하나의 몫은 어느 캐릭터든 같다 (최대 체력·이동·줍는 범위·경험치는 배율로, 방어·회복은 더한 양으로 보여 준다)', () => {
+  for (const char of CHARACTER_IDS) {
+    const none = { up: {}, char };
+    for (const id of PASSIVE_IDS) {
+      const now = (c?: CharacterId): string[] => loadoutOf({ [id]: 2 }, 0, 0, c).groups[1].items[0]!.now.map(effectText);
+      assert.deepEqual(now(char), now(), `${char} ${id}`);
+    }
+    // 화면의 배율이 그 캐릭터의 실제 값에도 맞는지
+    for (const [id, f] of [['dark_mode', maxHpOf], ['coffee', moveSpeedOf], ['npm_install', pickupOf], ['side_project', growthOf]] as const) {
+      const only = { up: { [id]: 2 }, char };
+      assert.ok(Math.abs(f(only) / f(none) - f({ up: { [id]: 2 } }) / f({ up: {} })) < 1e-9, `${char} ${id}`);
+    }
+    for (const [id, f] of [['test_coverage', armorOf], ['work_life', recoveryOf]] as const) {
+      assert.ok(Math.abs(f({ up: { [id]: 2 }, char }) - f(none) - (f({ up: { [id]: 2 } }) - f({ up: {} }))) < 1e-9, `${char} ${id}`);
+    }
+  }
+});
+
 /** 실제 판에서 잰 러버덕: 도는 구간·쉬는 구간의 평균 길이와 다시 나오는 평균 주기 (초). 첫 구간과 마지막 구간은 잘렸을 수 있어 뺀다 */
-function measureDuck(up: Levels, seconds: number): { on: number[]; rest: number[]; period: number; cycles: number } {
+function measureDuck(up: Levels, seconds: number, char?: CharacterId): { on: number[]; rest: number[]; period: number; cycles: number } {
   const w = createWorld(311);
-  const p = addPlayer(w, 'a');
+  const p = addPlayer(w, 'a', false, undefined, char);
   // 스폰·아이템·레벨업이 끼어들지 않게 (cooldown.test.ts 와 같은 차림)
   p.xpNext = 1e12;
   p.shield = 1e9;
@@ -341,6 +385,19 @@ test('가진 아이템: 러버덕의 지속·쉬는 시간이 실제 판(runDuck
       assert.ok(Math.abs(mean(m.rest) - numberIn(rest)) <= DT + 0.005, `${at}: 판의 쉬는 시간 ${mean(m.rest)} ≠ 화면 ${rest}`);
     }
   }
+});
+
+test('가진 아이템: 러버덕의 쉬는 시간은 캐릭터마다 실제 판에서 잰 것과 같다 (스타트업은 쿨다운이 짧아 덜 쉰다)', () => {
+  const up: Levels = { rubber_duck: 8, keep_alive: 3 };
+  for (const char of CHARACTER_IDS) {
+    const { period } = duckCycleOf(up, char);
+    const m = measureDuck(up, 80, char);
+    assert.ok(Math.abs(m.period - period) <= DT / m.cycles + 1e-9, `${char}: 주기 ${m.period} ≠ ${period}`);
+    const rest = loadoutOf(up, 0, 0, char).groups[0].items[0]!.now.find((e) => e.label === '쉬는 시간')!.value;
+    const measured = m.rest.reduce((x, y) => x + y, 0) / m.rest.length;
+    assert.ok(Math.abs(measured - numberIn(rest)) <= DT + 0.005, `${char}: 판의 쉬는 시간 ${measured} ≠ 화면 ${rest}`);
+  }
+  assert.ok(duckCycleOf(up, 'startup').period < duckCycleOf(up, 'junior').period);
 });
 
 test('가진 아이템: 단계 표시, 다음 단계, 최대 단계, 진화', () => {

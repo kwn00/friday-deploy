@@ -7,6 +7,7 @@
  */
 import { CHARACTERS, CHARACTER_IDS, DEFAULT_CHARACTER, characterIndex, isCharacter, type CharacterId } from '@friday-deploy/shared';
 import { ACHIEVEMENTS, charLocked, charUnlockedBy, type Progress } from './achievements';
+import { lockLine } from './unlock';
 
 /** 브라우저 저장소(localStorage)의 키 */
 export const CHARACTER_STORE = 'char';
@@ -24,6 +25,8 @@ export interface CharacterOption {
   locked: boolean;
   /** 잠겼으면 여는 방법 ("🌙 첫 퇴근: 금요일 사무실에서 30분 버티기"), 아니면 빈 문자열 */
   how: string;
+  /** 잠긴 타일을 눌렀을 때 보여 주는 한 줄 ("🔒 시니어: 금요일 사무실에서 30분 버티면 열려요"), 아니면 빈 문자열 */
+  lock: string;
 }
 
 /** 고를 수 있는 캐릭터들 (통신 번호 순서). 진행을 넘기지 않으면 모두 열린 것으로 본다 */
@@ -33,7 +36,7 @@ export function characterOptions(progress?: Progress): CharacterOption[] {
     const locked = progress ? charLocked(progress, id) : false;
     const by = charUnlockedBy(id);
     const how = locked && by ? `${ACHIEVEMENTS[by].icon} ${ACHIEVEMENTS[by].name}: ${ACHIEVEMENTS[by].desc}` : '';
-    return { id, index: characterIndex(id), icon: def.icon, name: def.name, short: def.short, blurb: def.blurb, locked, how };
+    return { id, index: characterIndex(id), icon: def.icon, name: def.name, short: def.short, blurb: def.blurb, locked, how, lock: locked ? lockLine(def.short, by) : '' };
   });
 }
 
@@ -52,6 +55,12 @@ export function readCharacter(raw: string | null | undefined, progress?: Progres
 export function characterLine(id: CharacterId): string {
   const def = CHARACTERS[id];
   return `${def.icon} ${def.name} · ${def.blurb}`;
+}
+
+/** 세로가 모자란 화면의 한 줄: 타일과 같은 짧은 이름으로 ("🧓 시니어 · 체력 +40%, 방어 +1 / 이동 -7%") */
+export function characterBrief(id: CharacterId): string {
+  const def = CHARACTERS[id];
+  return `${def.icon} ${def.short} · ${def.blurb}`;
 }
 
 /** 캐릭터 이름 (보상 안내 등): "🧓 시니어 개발자" */

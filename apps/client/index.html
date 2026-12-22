@@ -38,14 +38,14 @@
         <p class="prompt">~/prod <span class="branch">(main)</span> $</p>
         <h1 id="title-text" class="logo">FRIDAY DEPLOY</h1>
         <p id="tagline-text" class="tagline"></p>
-        <!-- 닉네임과 시작 무기: 세로 화면은 위아래로, 낮은 가로 화면은 나란히 (style.css 의 .setup) -->
+        <!-- 닉네임과 시작 무기: 세로 화면은 위아래로, 낮은 가로 화면은 두 칸으로 (style.css 의 "세로가 모자란 화면") -->
         <div class="setup">
           <label class="field">
             <span>git config user.name</span>
             <input id="name-input" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="닉네임" />
           </label>
-          <!-- 시작 무기: 타일(네이티브 radio)은 main.ts 가 목록(STARTER_WEAPONS)으로 만든다. 고른 무기의 이름과 짧은 설명이 아래 한 줄에 (낮은 가로 화면은 위).
-               세로가 모자란 화면은 legend 대신 타일 왼쪽의 짧은 이름표를 보인다 (style.css) -->
+          <!-- 시작 무기: 타일(네이티브 radio)은 main.ts 가 목록(STARTER_WEAPONS)으로 만든다. 고른 무기의 이름과 짧은 설명이 아래 한 줄에.
+               세로가 모자란 화면은 이 줄 대신 pick-desc 한 줄을 쓰고, legend 대신 타일 왼쪽의 짧은 이름표를 보인다 (style.css) -->
           <fieldset id="starter-title" class="starter">
             <legend class="starter__legend">시작 무기</legend>
             <span class="starter__label" aria-hidden="true">시작 무기</span>
@@ -53,9 +53,9 @@
             <p class="starter__desc" aria-live="polite"></p>
           </fieldset>
         </div>
-        <!-- 캐릭터와 스테이지: 세로 화면은 위아래로, 낮은 가로 화면은 나란히 (style.css 의 .picks) -->
         <div class="picks">
-          <!-- 캐릭터 (0.9.0): 이름표 + 타일(아이콘과 짧은 이름) 한 줄. 잠긴 캐릭터는 자물쇠 (업적으로 열린다). 설명 줄은 세로가 넉넉한 화면에만 -->
+          <!-- 캐릭터 (0.9.0): 이름표 + 타일(아이콘과 짧은 이름) 한 줄. 잠긴 캐릭터는 자물쇠 (업적으로 열린다. 누르면 설명 줄에 여는 방법).
+               설명 줄은 세로가 넉넉한 화면에만 -->
           <fieldset id="char-title" class="starter starter--stage">
             <legend class="starter__legend">캐릭터</legend>
             <span class="starter__label" aria-hidden="true">캐릭터</span>
@@ -71,27 +71,33 @@
             <p class="starter__desc" aria-live="polite"></p>
           </fieldset>
         </div>
+        <!-- 세로가 모자란 화면의 설명 줄: 가장 최근에 고르거나 누른 것 하나만 (위의 세 설명 줄 대신) -->
+        <p id="pick-desc" class="picks__desc" aria-live="polite"></p>
         <div class="buttons">
           <button id="btn-solo" class="btn btn--primary" type="button">▶ npm run solo</button>
           <button id="btn-create" class="btn" type="button">👥 pair programming <small>방 만들기</small></button>
           <!-- 리더보드와 도감, 업적은 한 줄에 (타이틀 패널이 더 길어지지 않게) -->
           <div class="buttons__pair">
-            <button id="btn-board" class="btn btn--sm" type="button">🏆 git log --top <small>리더보드</small></button>
+            <button id="btn-board" class="btn btn--sm" type="button">🏆 <span class="btn__cmd">git log --top</span> <small>리더보드</small></button>
             <button id="btn-codex" class="btn btn--sm" type="button">📖 <small>도감</small></button>
             <button id="btn-achv" class="btn btn--sm" type="button">🎖️ <small>업적</small></button>
           </div>
         </div>
         <div class="join">
           <input id="code-input" type="text" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="방 코드" aria-label="참가할 방 코드" />
-          <button id="btn-join" class="btn" type="button">git checkout <small>참가</small></button>
+          <button id="btn-join" class="btn" type="button"><span class="btn__cmd">git checkout</span> <small>참가</small></button>
         </div>
-        <p class="hint hint--touch">화면을 드래그해서 이동 · 공격은 자동</p>
-        <p class="hint hint--keys">WASD / 방향키로 이동 · 공격은 자동</p>
-        <p id="status-text" class="status" role="status"></p>
-        <!-- 버전 표기: 화면 오른쪽 아래 구석 (화면이 낮아 패널이 구석까지 차지할 때는 패널 안쪽 구석). 누르면 새 소식이 열린다 -->
-        <button id="btn-version" class="version" type="button" aria-haspopup="dialog"></button>
-        <!-- 소리 켜고 끄기: 버전 표기의 반대쪽 구석 (효과음과 음악을 한꺼번에. 따로는 게임 중 메뉴에서) -->
-        <button id="btn-sound" class="version version--left" type="button"></button>
+        <div class="title__foot">
+          <!-- 소리 켜고 끄기: 버전 표기의 반대쪽 구석 (효과음과 음악을 한꺼번에. 따로는 게임 중 메뉴에서) -->
+          <button id="btn-sound" class="version version--left" type="button"></button>
+          <div>
+            <p class="hint hint--touch">화면을 드래그해서 이동 · 공격은 자동</p>
+            <p class="hint hint--keys">WASD / 방향키로 이동 · 공격은 자동</p>
+            <p id="status-text" class="status" role="status"></p>
+          </div>
+          <!-- 버전 표기: 화면 오른쪽 아래 구석 (세로가 모자란 화면에서는 소리 버튼과 함께 패널의 맨 아래 줄). 누르면 새 소식이 열린다 -->
+          <button id="btn-version" class="version" type="button" aria-haspopup="dialog"></button>
+        </div>
       </div>
     </section>
 
@@ -100,7 +106,7 @@
         <h2 class="panel__title">👥 pair programming</h2>
         <p class="panel__sub">같이 할 사람에게 이 코드를 알려주세요 (최대 4명)</p>
         <p id="lobby-code" class="code" aria-label="방 코드"></p>
-        <!-- 초대 링크와 내 시작 무기: 세로 화면은 위아래로, 낮은 가로 화면은 나란히 (style.css 의 .lobby__top) -->
+        <!-- 초대 링크와 내 시작 무기 (화면 크기마다 놓이는 자리는 style.css 의 "세로가 모자란 화면") -->
         <div class="lobby__top">
           <div class="buttons">
             <button id="btn-invite" class="btn" type="button">🔗 초대 링크 복사</button>
@@ -125,9 +131,10 @@
           <div class="starter__tiles"></div>
         </fieldset>
         <ul id="lobby-players" class="players"></ul>
-        <p id="lobby-status" class="hint"></p>
-        <div class="buttons">
-          <button id="btn-start" class="btn btn--primary" type="button">▶ git push --force <small>시작</small></button>
+        <!-- 대기실의 안내. 고를 수 없는 타일을 눌렀을 때의 까닭(여는 방법 등)도 여기에 -->
+        <p id="lobby-status" class="hint" role="status"></p>
+        <div class="buttons lobby__go">
+          <button id="btn-start" class="btn btn--primary" type="button"><span class="btn__cmd">▶ git push --force</span> <small>시작</small></button>
           <button id="btn-leave" class="btn" type="button">✕ 나가기</button>
         </div>
       </div>
@@ -174,12 +181,14 @@
 
     <section id="screen-over" class="screen hidden">
       <div class="panel panel--over">
-        <h2 class="panel__title panel__title--danger">Segmentation fault</h2>
-        <p class="panel__sub">(core dumped) — 장애 회고는 월요일에</p>
+        <!-- 제목은 main.ts 가 결과에 맞춰 바꾼다: 30분을 버텼으면 성공으로 (result.ts) -->
+        <h2 id="over-title" class="panel__title panel__title--danger">Segmentation fault</h2>
+        <p id="over-sub" class="panel__sub">(core dumped) — 장애 회고는 월요일에</p>
         <dl id="result" class="result"></dl>
         <p id="result-place" class="place hidden"></p>
         <p id="result-hint" class="hint hint--result hidden"></p>
-        <p id="result-achv" class="hint hint--result hidden"></p>
+        <!-- 새 업적: 무엇이 열린 업적은 하나에 한 줄씩, 나머지는 한 줄에 모아서 -->
+        <div id="result-achv" class="newachv hidden"></div>
         <div class="buttons">
           <button id="btn-retry" class="btn btn--primary" type="button">↻ git revert &amp;&amp; retry</button>
           <button id="btn-result-board" class="btn hidden" type="button">🏆 순위표 보기 <small>리더보드</small></button>

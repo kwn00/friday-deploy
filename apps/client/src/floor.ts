@@ -147,6 +147,16 @@ export const FLOOR_PROPS = {
     // 구겨진 종이
     ['.kkk.', 'kwlwk', 'klwlk', 'kwllk', '.kkk.'],
   ],
+  newyear: [
+    // 복주머니: 주름 잡힌 입을 금색 끈으로 묶었다 (자석·빨간 경험치·버그와 헷갈리지 않게 가라앉은 빨강, 다리처럼 삐져나온 곳 없이)
+    ['.kkkkkkk.', 'kRERERERk', '.kRERERk.', '..kYYYkk.', '.kRRRRkYk', 'kRRRRRRYk', 'kRRYYRRYk', 'kRRYYRRRk', '.kEEEEEk.', '..kkkkk..'],
+    // 떡국 그릇
+    ['...kkkkkkk...', '.kkvWWvvWWkk.', 'kvWWvYYvvvvvk', 'kvvvvvGvWWvvk', 'kllvWWvvvvllk', 'knlllllllllnk', '.kBllBBllBnk.', '..knnnnnnnk..', '...kkkkkkk...'],
+    // 새해 달력: 1일
+    ['.k.k.k.k.', 'kRRRRRRRk', 'kEEEEEEEk', 'kvvvvvvvk', 'kvvvEvvvk', 'kvvEEvvvk', 'kvvvEvvvk', 'kvvvEvvvk', 'kvvvvvvvk', 'kkkkkkkkk'],
+    // 방패연: 가운데에 구멍, 아래로 실
+    ['kkkkkkkkk', 'kvRRRRRvk', 'kvvRRRvvk', 'kvvkkkvvk', 'kvvk.kvvk', 'kvvkkkvvk', 'kBvvvvvBk', 'kBBvvvBBk', 'kkkkkkkkk', '....n....', '.....n...', '....n....'],
+  ],
   basement: [
     // 물웅덩이
     ['..kkkkk...', '.kbbbbbkk.', 'kbwbbbbbbk', '.kbbbbbbk.', '..kkkkkk..'],

@@ -10,6 +10,7 @@ import {
   type StageId,
   type UpgradeId,
 } from '@friday-deploy/shared';
+import { keep } from './chest';
 import { codexProgress, type Codex } from './codex';
 
 /**
@@ -160,6 +161,19 @@ export function serializeProgress(p: Progress): string {
   });
 }
 
+/**
+ * from 에 있는 것을 into 에 더한다. 새로 더한 것이 있으면 true.
+ * 진행은 늘기만 하므로 합치면 어느 쪽도 잃지 않는다: 탭을 여러 개 열어 두었을 때, 먼저 연 탭이 저장하면서
+ * 다른 탭이 그사이 적은 것을 지우지 않게 저장하기 직전에 저장된 값을 다시 읽어 합친다 (main.ts)
+ */
+export function mergeProgress(into: Progress, from: Progress): boolean {
+  const before = into.a.size + into.c.size + Number(into.b);
+  for (const id of from.a) into.a.add(id);
+  for (const id of from.c) into.c.add(id);
+  into.b ||= from.b;
+  return into.a.size + into.c.size + Number(into.b) !== before;
+}
+
 /** 레거시 지하실에만 나오는 버그 (첫 스테이지에는 없는 것) */
 export const BASEMENT_ONLY: ReadonlySet<EnemyId> = (() => {
   const of = (stage: StageId): Set<EnemyId> => {
@@ -223,8 +237,28 @@ export function stageLockedBy(p: Progress, stage: StageId): boolean {
 
 /** 업적을 이뤘을 때의 알림. 예: "🎖️ 업적: 🌙 첫 퇴근 · 🧓 시니어 개발자가 열렸어요" */
 export function achievementText(id: AchievementId, unlockName?: string): string {
-  const def: AchievementDef = ACHIEVEMENTS[id];
-  return `🎖️ 업적: ${def.icon} ${def.name}${unlockName ? ` · ${unlockName}${josa(unlockName)} 열렸어요` : ''}`;
+  return `🎖️ 업적: ${titleOf(id)}${unlockName ? ` · ${openedText(unlockName)}` : ''}`;
+}
+const titleOf = (id: AchievementId): string => `${ACHIEVEMENTS[id].icon} ${ACHIEVEMENTS[id].name}`;
+const openedText = (unlockName: string): string => `${unlockName}${josa(unlockName)} 열렸어요`;
+
+/**
+ * 결과 화면에 적을 새 업적. unlocks: 무엇이 열린 업적은 하나에 한 줄씩, others: 나머지는 한 줄에 모아서 (없으면 빈 문자열).
+ * 예: "🌙 첫 퇴근 · 🧓 시니어 개발자가 열렸어요". 첫 긴 판에서는 업적이 여럿 한꺼번에 나온다: 모두 한 줄씩 적으면 작은 화면에서
+ * 버튼이 멀리 밀려난다. 좁은 화면에서는 이름이나 열린 것의 중간이 아니라 · 와 쉼표 뒤에서만 줄이 바뀐다
+ */
+export function achievementSummary(
+  ids: readonly AchievementId[],
+  rewardName: (u: { char?: CharacterId; stage?: StageId }) => string,
+): { unlocks: string[]; others: string } {
+  const unlocks: string[] = [];
+  const others: string[] = [];
+  for (const id of ids) {
+    const u = (ACHIEVEMENTS[id] as AchievementDef).unlocks;
+    if (u) unlocks.push(`${keep(titleOf(id))} · ${keep(openedText(rewardName(u)))}`);
+    else others.push(keep(titleOf(id)));
+  }
+  return { unlocks, others: others.join(', ') };
 }
 
 /** 받침에 따라 "이" 또는 "가" */

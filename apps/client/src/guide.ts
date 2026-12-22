@@ -1,5 +1,7 @@
+import { STAGE_TIME } from '@friday-deploy/shared';
+
 /**
- * 첫 판 안내: 처음 하는 사람에게 움직이기 → 경험치 줍기 → 레벨업 → 자석을 한 줄씩 차례로 알려 준다.
+ * 첫 판 안내: 처음 하는 사람에게 움직이기 → 목표(30분 버티기) → 경험치 줍기 → 레벨업 → 자석을 한 줄씩 차례로 알려 준다.
  * 다 보면 브라우저에 기억해서(DONE_KEY) 다음 판부터는 나오지 않는다. 판이 중간에 끝나면 다음 판에서 처음부터 다시 나온다.
  *
  * 화면(DOM)과 저장소를 쓰지 않는 순수한 상태 기계라 단위 테스트에서 검사한다. 판정은 아무것도 하지 않는다:
@@ -9,12 +11,14 @@
 /** 다 봤는지 기억하는 브라우저 저장소의 키 (값 '1') */
 export const GUIDE_DONE_KEY = 'guide-done';
 
-export type GuideStep = 'move' | 'gems' | 'levelup' | 'magnet';
-export const GUIDE_STEPS: readonly GuideStep[] = ['move', 'gems', 'levelup', 'magnet'];
+export type GuideStep = 'move' | 'goal' | 'gems' | 'levelup' | 'magnet';
+export const GUIDE_STEPS: readonly GuideStep[] = ['move', 'goal', 'gems', 'levelup', 'magnet'];
 
 /** 안내 문구 (쉬운 말로, 한 줄에 하나) */
 export const GUIDE_TEXT: Record<GuideStep, string> = {
   move: '👆 화면을 끌거나 방향키·WASD 로 움직여요. 무기는 저절로 쏴요',
+  // 목표는 움직이는 법 바로 뒤에: 첫 판은 짧게 끝나기 쉬워서, 뒤에 두면 못 보고 끝난다. 할 일이 없는 줄이라 가장 짧게 적는다
+  goal: `🌙 ${STAGE_TIME / 60}분을 버티면 퇴근이에요!`,
   gems: '💎 버그를 잡으면 경험치가 떨어져요. 가까이 가면 주워져요',
   levelup: '⬆️ 경험치가 차면 레벨업! 강화를 하나 골라요',
   magnet: '🧲 자석이 떨어지면 꼭 주워요. 맵의 경험치가 모두 끌려와요',

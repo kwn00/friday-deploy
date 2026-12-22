@@ -5,6 +5,7 @@
  *   md  ≥ 768px  태블릿
  *   lg  ≥ 1024px 데스크톱
  *   xl  ≥ 1440px 와이드
+ * 타이틀과 대기실은 높이도 본다: 799px 이하면 한 화면에 들어가게 줄인다 (아래의 "세로가 모자란 화면")
  * 캔버스(게임 월드)는 JS 에서 정수 배율로 적응형 스케일링한다 (view.ts).
  * HUD 배치: 손가락이 화면 아래쪽에 있는 터치 기기는 정보를 위쪽에 모으고 (가진 무기·패시브도 체력바 아래에),
  * 데스크톱은 미니맵을 익숙한 오른쪽 아래에, 가진 무기·패시브를 왼쪽 아래에 둔다.
@@ -380,7 +381,7 @@ body {
 
 .logo {
   margin: 4px 0;
-  font-size: clamp(26px, 9vw, 48px);
+  font-size: clamp(26px, 9vw, 42px); /* 폭 768 아래는 패널이 420 이라 더 키우면 두 줄로 꺾인다 */
   line-height: 1.1;
   letter-spacing: 1px;
   color: var(--yellow);
@@ -508,8 +509,8 @@ body {
   color: var(--muted);
   word-break: keep-all;
 }
-/* 넓은 화면: 타일에 이름도 (아이콘 아래) */
-@media (min-width: 480px) {
+/* 넓은 화면: 타일에 이름도 (아이콘 아래). 폭 768 아래는 패널이 420 이라 console.log() 가 들어가지 않는다 */
+@media (min-width: 768px) {
   .starter__tile {
     padding: 4px;
   }
@@ -525,90 +526,12 @@ body {
     line-height: 1.2;
   }
 }
-/* 타이틀의 시작 무기 이름표(타일 왼쪽)는 세로가 모자란 화면에서만 쓴다 (아래). 다른 화면은 legend 가 타일 위에 보인다 */
+/* 타이틀의 시작 무기 이름표(타일 왼쪽)는 세로가 모자란 화면에서만 쓴다 (아래의 "세로가 모자란 화면"). 다른 화면은 legend 가 타일 위에 보인다 */
 .panel--title .starter__label {
   display: none;
 }
-/* 세로가 모자란 화면(짧은 세로 화면, 낮은 가로 화면): 타이틀의 시작 무기 이름표를 대기실처럼 타일 왼쪽에 두 줄로 둔다.
- * 위 한 줄(legend)을 아낀다. 화면 낭독기는 legend 를 읽는다. 설명 줄은 두 칸에 걸쳐 (세로 화면은 아래, 가로 화면은 위) */
-@media (orientation: portrait) and (max-height: 600px), (orientation: landscape) and (max-height: 720px) {
-  .panel--title .starter {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    column-gap: 8px;
-  }
-  .panel--title .starter__legend {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .panel--title .starter__label {
-    display: block;
-  }
-  .panel--title .starter__desc {
-    grid-column: 1 / -1;
-  }
-}
-/* 짧은 세로 화면(320×568, 브라우저 막대를 뺀 360×536·320×460 등): 시작 무기 줄이 늘어난 만큼 둘레를 줄여 타이틀이 한 화면에 들어가게.
- * 큰 버튼은 터치 최소 크기(44px)로 */
-@media (orientation: portrait) and (max-height: 600px) {
-  .panel--title .logo {
-    margin: 2px 0;
-  }
-  .panel--title .tagline {
-    margin: 2px 0 6px;
-  }
-  .panel--title .field {
-    margin-bottom: 6px;
-  }
-  .panel--title .starter {
-    margin-bottom: 8px;
-  }
-  .starter__legend {
-    margin-bottom: 2px;
-  }
-  .starter__desc {
-    margin-top: 2px;
-  }
-  .panel--title .buttons {
-    gap: 6px;
-  }
-  .panel--title .btn,
-  .panel--title .join input {
-    min-height: 44px;
-    padding-block: 8px;
-  }
-  .panel--title .hint {
-    margin-top: 6px;
-  }
-  /* 대기실(4명이 다 들어와도 시작 버튼이 한 화면에): 시작 무기 줄만큼 사람 목록과 방 코드 둘레를 줄인다 */
-  .panel--lobby .panel__sub {
-    margin-bottom: 8px;
-  }
-  .panel--lobby .code {
-    margin-bottom: 6px;
-    padding: 6px;
-  }
-  .panel--lobby .players {
-    margin-top: 8px;
-  }
-  .panel--lobby .players__item {
-    padding: 3px 10px;
-  }
-  .panel--lobby .starter--lobby {
-    margin-top: 6px;
-  }
-  .panel--lobby .btn {
-    min-height: 44px;
-    padding-block: 8px;
-  }
-}
-/* 스테이지 고르기 (타이틀·대기실): 늘 한 줄로 (이름표 + 타일). 타일에는 아이콘과 이름을 나란히 (스테이지는 몇 개뿐이라 이름이 들어간다).
- * 타이틀의 설명 줄은 두 칸에 걸쳐 아래에, 세로가 모자란 화면에서는 두지 않는다 (아래 미디어 쿼리. 설명은 타일의 title 로) */
+/* 캐릭터와 스테이지 고르기 (타이틀·대기실): 늘 한 줄로 (이름표 + 타일). 타일은 아이콘 위, 짧은 이름 아래:
+ * 나란히 두면 휴대폰 폭에서 이름이 잘린다 (320px 에서 이름 칸이 7px 이었다). 넓은 화면에서만 나란히 (아래) */
 .starter--stage {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -632,9 +555,7 @@ body {
   grid-auto-columns: minmax(0, 1fr);
 }
 .starter--stage .starter__tile {
-  flex-direction: row;
-  gap: 6px;
-  padding: 4px 6px;
+  padding: 4px 0;
 }
 .starter--stage .starter__icon {
   font-size: 18px;
@@ -648,43 +569,33 @@ body {
   clip-path: none;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.2;
 }
 .starter--stage .starter__desc {
   grid-column: 1 / -1;
 }
-/* 아직 열리지 않은 스테이지 (해금. 지금은 없다) */
+@media (min-width: 768px) and (min-height: 800px) {
+  .starter--stage .starter__tile {
+    flex-direction: row;
+    gap: 6px;
+    padding: 4px 6px;
+  }
+  .starter--stage .starter__name {
+    font-size: 12px;
+  }
+}
+/* 아직 열리지 않은 캐릭터·스테이지 (업적으로 열린다). 누르면 고르는 대신 여는 방법을 보여 준다 (main.ts 의 setBlocked) */
 .starter__tile--locked {
-  opacity: 0.45;
+  opacity: 0.6;
+}
+/* 대기실에서 방장이 아닌 사람의 스테이지: 방장이 고른 것만 밝게 */
+.starter__tile--view:not(.starter__tile--on) {
+  opacity: 0.6;
+}
+.starter__radio[aria-disabled='true'] {
   cursor: not-allowed;
 }
-.starter__tile--locked .starter__radio,
-.starter__radio:disabled {
-  cursor: not-allowed;
-}
-/* 대기실에서 방장이 아닌 사람: 방장이 고른 것만 밝게 */
-.starter--stage .starter__radio:disabled + .starter__icon {
-  filter: grayscale(0.3);
-}
-@media (orientation: portrait) and (max-height: 600px), (orientation: landscape) and (max-height: 720px) {
-  .panel--title .starter--stage .starter__desc {
-    display: none;
-  }
-}
-@media (orientation: landscape) and (max-height: 720px) {
-  .panel--title .starter--stage .starter__tile {
-    min-height: calc(40px + var(--px) * 2);
-  }
-  .panel--title .starter--stage {
-    margin-bottom: var(--gap);
-  }
-  /* 대기실: 초대 링크·내 시작 무기 줄 아래에 (그 줄의 .starter--lobby 는 여백이 없다) */
-  .panel--lobby .starter--stage {
-    margin-top: 6px;
-  }
-}
-
 /* 대기실: 한 줄로 작게 (이름표 + 타일, 설명 줄 없음). 화면 낭독기는 legend 를 읽고, 화면에는 짧은 이름표를 보인다 */
 .starter--lobby {
   display: grid;
@@ -701,12 +612,22 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* 이름표 칸은 가장 긴 '스테이지'(네 글자)에 맞춘다: 좁으면 끝 글자가 타일 밑으로 들어간다. 모든 줄이 같은 폭이라 타일의 왼쪽 끝도 맞는다 */
 .starter__label {
-  width: 2.6em;
+  width: 4.2em;
   font-size: 11px;
   line-height: 1.3;
   color: var(--blue);
   word-break: keep-all;
+}
+/* 폭 320 화면: 타일에 '스타트업' 네 글자가 다 들어가게 이름표와 사이를 조금 줄인다 */
+@media (max-width: 359px) {
+  .starter__label {
+    font-size: 10px;
+  }
+  .starter--stage .starter__tiles {
+    gap: 4px;
+  }
 }
 
 .buttons {
@@ -783,6 +704,7 @@ body {
 }
 .players__item em {
   margin-left: 8px;
+  white-space: nowrap;
   font-style: normal;
   font-size: 10px;
   color: var(--blue);
@@ -825,13 +747,19 @@ body {
   cursor: pointer;
   touch-action: manipulation;
 }
+/* 버튼의 작은 한글 설명: 버튼 글자색을 그대로 쓰고 조금만 옅게 (회색 --muted 는 버튼 바탕에서 3.2:1 이라 읽기 어려웠다) */
 .btn small {
-  color: var(--muted);
-  font-size: 10px;
+  color: inherit;
+  font-size: 11px;
+  opacity: 0.85;
 }
 .btn--primary {
   background: var(--green);
   color: var(--line);
+}
+/* 초록 버튼: 밝은 바탕의 어두운 글자라 옅게 하지 않는다 */
+.btn--primary small {
+  opacity: 1;
 }
 .btn:active {
   transform: translateY(var(--px));
@@ -984,6 +912,16 @@ body {
   opacity: 0.5;
   pointer-events: none;
 }
+/* 카드가 막 떠서 아직 누름을 받지 않는 동안 (0.4초, main.ts 의 guardOffers): 흐리게 두었다가 받기 시작하면 밝힌다 */
+.levelup--guard .offer,
+.levelup--guard .reroll__btn {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.offer,
+.reroll__btn {
+  transition: opacity 0.12s;
+}
 /* 새로고침 버튼: 카드와 헷갈려 누르지 않게 카드 아래에 떨어뜨려 작게 */
 .reroll {
   display: flex;
@@ -1045,6 +983,29 @@ body {
 }
 .hint--result {
   margin: -6px 0 12px;
+}
+/* 결과 화면의 새 업적. 열린 것이 있는 줄은 눈에 띄게: 30분을 채운 판은 알림을 볼 틈이 없어 여기서 처음 안다 */
+.newachv {
+  margin: 0 0 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+  word-break: keep-all;
+  background: var(--bg-2);
+  border: var(--px) solid var(--line);
+}
+.newachv p {
+  margin: 0;
+}
+/* 좁은 화면에서 한 업적이 두 줄이 되어도 어디까지가 하나인지 보이게 조금 띄운다 */
+.newachv p + p {
+  margin-top: 3px;
+}
+.newachv .newachv__title {
+  font-size: 11px;
+  color: var(--muted);
+}
+.newachv .newachv__unlock {
+  color: var(--yellow);
 }
 
 /* 순위표 오버레이: 목록만 패널 안에서 스크롤되고, 머리(제목·탭·닫기)는 항상 보인다 */
@@ -1371,6 +1332,9 @@ body {
     max-width: 560px;
     padding: 28px 26px;
   }
+  .logo {
+    font-size: 48px;
+  }
   /* 선택지 수(보통 3, 배포 기도로 4, 거의 다 최대면 1~2)만큼 나란히 */
   .offers {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1490,64 +1454,6 @@ body {
   }
 }
 
-/* 낮은 가로 화면(가로 폰, 그리고 높이 720 이하의 태블릿·노트북 창: 1024×552, 1280×600, 1366×657, 화면을 반으로 나눈 683×657 등):
- * 타이틀의 닉네임과 시작 무기, 대기실의 초대 링크와 내 시작 무기를 나란히 둔다 (시작 무기 줄만큼 세로가 늘지 않게) */
-@media (orientation: landscape) and (max-height: 720px) and (max-width: 767px) {
-  /* 폭 768 아래는 패널이 420 으로 좁아 나란히 두면 설명이 들어가지 않는다: 가로 폰처럼 넓힌다 */
-  .panel--title,
-  .panel--lobby {
-    max-width: 620px;
-  }
-}
-@media (orientation: landscape) and (max-height: 720px) {
-  /* 위 줄(닉네임 이름표 · 고른 무기 설명)과 입력칸·타일의 높이가 같아 나란히 맞는다 (타일 높이 = 입력칸: 글자 24 + 여백 16 + 테두리).
-   * 시작 무기 쪽의 "시작 무기" 이름표는 타일 왼쪽에 (위). 그래서 나란히 둔 줄의 높이가 닉네임 칸과 같다 */
-  .setup {
-    display: grid;
-    /* 닉네임은 12자라 좁아도 된다. 시작 무기 쪽을 넓혀 설명이 한 줄에 들어가게 (568px 폭에서도. 그보다 좁으면 아래에서 더 넓힌다) */
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: 10px;
-    align-items: start;
-    margin-bottom: var(--gap);
-  }
-  .setup .field,
-  .setup .starter {
-    margin-bottom: 0;
-  }
-  .setup .starter__tile {
-    min-height: calc(40px + var(--px) * 2);
-  }
-  /* 설명은 타일 위, 닉네임 이름표와 같은 줄에. 늘 한 줄: 고르는 무기에 따라 두 줄로 꺾여 아래 버튼들이 오르내리지 않게
-   * (넘치면 … 으로. 자세한 설명은 타일의 title) */
-  .setup .starter__desc {
-    order: -1;
-    margin: 0 0 4px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  /* 대기실: 초대 링크 버튼 옆의 빈 칸에 내 시작 무기를 둔다 (세로 공간이 늘지 않게) */
-  .lobby__top {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 8px;
-    align-items: center;
-  }
-  .lobby__top .buttons {
-    grid-template-columns: 1fr;
-  }
-  .starter--lobby {
-    margin: 0;
-  }
-  /* 타일은 아이콘만 (타일 높이를 입력칸과 같게). 이름은 아래 설명 줄에 */
-  .starter__name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-}
-
 @media (orientation: landscape) and (max-height: 480px) {
   .panel {
     max-width: 620px;
@@ -1558,29 +1464,6 @@ body {
   }
   .panel--menu .buttons {
     grid-template-columns: repeat(3, 1fr);
-  }
-  .field {
-    margin-bottom: 6px;
-  }
-  .setup {
-    margin-bottom: 6px;
-  }
-  .join {
-    margin-top: 6px;
-  }
-  .code {
-    margin-bottom: 6px;
-    font-size: clamp(22px, 9vh, 32px);
-  }
-  .players {
-    grid-template-columns: 1fr 1fr;
-    margin-top: 6px;
-  }
-  .logo {
-    font-size: clamp(22px, 9vh, 36px);
-  }
-  .tagline {
-    margin: 4px 0 8px;
   }
   .buttons {
     grid-template-columns: 1fr 1fr;
@@ -1675,27 +1558,21 @@ body {
   .board__close {
     order: 2;
   }
-  .panel--title .status {
-    min-height: 0;
-    margin-top: 4px;
-  }
-  /* 방 코드 칸·참가 버튼 아래(안내 한 줄 + 상태줄 + 여백)가 구석 버튼의 누르는 높이(44px)보다 낮으면,
-   * 구석 버튼이 그 모서리를 덮어 눌리지 않는다. 아래 여백을 늘려 그만큼 자리를 둔다 (6 + 16.5 + 4 + 20 ≥ 44) */
-  .panel--title {
-    padding-bottom: 20px;
-  }
-  .panel--title .btn small {
-    display: block;
-  }
-  /* 타이틀: 세 버튼을 한 줄에 놓아 세로 공간을 아낀다 */
-  .panel--title .buttons {
-    grid-template-columns: repeat(3, 1fr);
-  }
   /* 결과 화면: 보이는 버튼(2개, 순위에 오르면 '순위표 보기'까지 3개)을 모두 한 줄에. 두 줄이면 셋째('처음으로')가 화면 밖으로 밀린다 */
   .panel--over .buttons {
     grid-template-columns: none;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
+  }
+  /* 버틴 시간·처치 수·레벨을 한 줄에: 순위와 새 업적이 함께 나와도 '다시 하기'가 스크롤 없이 보이게 (업적이 여럿이면 스크롤로 닿는다) */
+  .panel--over .result {
+    grid-template-columns: repeat(3, auto auto);
+    justify-content: center;
+    margin-bottom: 8px;
+    padding: 6px 10px;
+  }
+  .panel--over .result dd + dt {
+    margin-left: 16px;
   }
   /* 칸이 좁아 글자가 두 줄이 되므로, 작은 글씨('리더보드')는 낱말 중간에서 끊기지 않게 아랫줄에 (타이틀 버튼과 같다) */
   .panel--over .btn {
@@ -1711,6 +1588,10 @@ body {
   .hint--result {
     margin: -2px 0 8px;
   }
+  .newachv {
+    margin-bottom: 8px;
+    padding: 4px 10px;
+  }
 }
 
 /* 좁은 가로 화면(480×320 등): 왼쪽 위 새로고침 버튼이 제목·안내 글자를 가리지 않게 글자를 그만큼 오른쪽으로 비켜 둔다 */
@@ -1720,13 +1601,6 @@ body {
     padding-left: 132px;
   }
 }
-/* 좁은 가로 화면(폭 560 아래): 타이틀의 시작 무기 쪽을 더 넓혀 가장 긴 설명(console.log() 의 257px)도 480px 폭에서 한 줄에 다 보이게 */
-@media (orientation: landscape) and (max-width: 559px) {
-  .setup {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  }
-}
-
 /* 입력 장치에 따른 안내 문구 (화면 크기가 아니라 포인터 종류 기준) */
 @media (hover: hover) and (pointer: fine) {
   .hint--touch {
@@ -1744,13 +1618,16 @@ body {
   .bar i {
     transition: none;
   }
+  /* 카드는 흐려졌다 밝아지는 과정 없이 바로 바뀐다 (누름을 받지 않는다는 표시는 남긴다) */
+  .offer,
+  .reroll__btn {
+    transition: none;
+  }
 }
 
 /* ───────────── 버전 표기와 새 소식(릴리즈노트) ───────────── */
-/* 타이틀 화면의 오른쪽 아래 구석. 글자는 작게, 누르는 영역은 손가락 크기로 */
-.panel--title {
-  position: relative;
-}
+/* 타이틀 화면의 오른쪽 아래 구석. 글자는 작게, 누르는 영역은 손가락 크기로.
+ * 세로가 모자란 화면에서는 패널의 맨 아래 줄로 들어간다 (아래의 "세로가 모자란 화면") */
 .version {
   position: fixed;
   right: calc(var(--safe-r) + 2px);
@@ -1898,6 +1775,18 @@ body {
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 8px;
 }
+/* 패널이 좁은 화면과 낮은 가로 화면: 세 버튼 모두 짧은 이름만 (git log --top 까지 쓰면 두세 줄이 된다) */
+@media (max-width: 767px), (orientation: landscape) and (max-height: 799px) {
+  .buttons__pair {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .buttons__pair .btn {
+    padding-inline: 4px;
+  }
+  .buttons__pair .btn__cmd {
+    display: none;
+  }
+}
 
 /* 업적 (0.9.0): 한 줄에 하나씩 (아이콘, 이름, 설명, 열리는 것). 아직 이루지 않은 것은 흐리게 */
 .achv__list {
@@ -1943,77 +1832,457 @@ body {
   color: var(--muted);
 }
 
-/* 캐릭터와 스테이지 (타이틀): 세로 화면은 위아래로. 낮은 가로 화면은 나란히 (캐릭터 4칸이 더 넓게) */
-.picks {
-  display: grid;
-  gap: 0;
+/* 고른 것의 설명 한 줄 (타이틀, 세로가 모자란 화면): 세 고르기의 설명 줄 대신, 가장 최근에 고르거나 누른 것 하나만.
+ * 넓은 화면은 고르기마다 제 설명 줄이 있어 쓰지 않는다 */
+.picks__desc {
+  display: none;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--muted);
+  word-break: keep-all;
 }
-@media (orientation: landscape) and (max-height: 720px) {
-  .picks {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    column-gap: 10px;
-    align-items: start;
+/* 타이틀의 맨 아래: 소리 버튼 · 안내와 상태 · 버전. 평소에는 두 버튼이 화면 구석에 떠 있고(.version) 안내만 여기에 보인다 */
+.title__foot {
+  /* 긴 상태 문구가 두 줄이 되어도 화면 구석의 두 버튼 밑으로 들어가지 않게 양옆을 비운다 */
+  padding-inline: 34px;
+}
+
+/* ───────────── 세로가 모자란 화면: 타이틀과 대기실 ─────────────
+ * 휴대폰 브라우저의 막대를 뺀 세로 화면(390×664, 360×640), 가로로 든 휴대폰(568×320 ~ 844×390), 낮은 노트북 창(1366×657)에서
+ * 시작 버튼이 스크롤 없이 보이고 되도록 한 화면에 다 들어가게 한다. 이름표를 타일 왼쪽에 두고, 설명은 한 줄로 합치고,
+ * 구석의 소리·버전 버튼을 패널의 맨 아래 줄에 넣는다 (떠 있으면 스크롤되는 버튼을 덮는다).
+ *   세로 화면(높이 799 이하): 위에서 아래로 한 줄씩. 폭 479 이하는 높이보다 넓어도 세로로 본다:
+ *     휴대폰에서 닉네임을 넣느라 글자판이 올라오면 화면이 360×340 처럼 되는데, 그때 배치가 뒤바뀌지 않게
+ *   가로 화면(높이 799 이하): 왼쪽에 이름과 시작 버튼, 오른쪽에 고르기. 높이 480 이하는 더 촘촘하게
+ * 누르는 것은 어디서나 44px 이상이다 (layout.test.ts) */
+@media (max-height: 799px) {
+  .panel--title .starter {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 8px;
+  }
+  .panel--title .starter__legend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .panel--title .starter__label {
+    display: block;
+  }
+  .panel--title .starter__desc {
+    display: none;
+  }
+  .picks__desc {
+    display: block;
+  }
+  .title__foot {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 0;
+  }
+  .title__foot .version {
+    position: static;
+    padding: 0;
+    text-align: right;
+  }
+  .title__foot .version--left {
+    text-align: left;
+  }
+  .title__foot .hint,
+  .title__foot .status {
+    min-height: 0;
+    margin: 0;
+    line-height: 1.35;
+    word-break: keep-all;
+  }
+  /* 글자가 두 줄이 되어도 44px 안에 들어가고, 낱말 중간이나 명령 중간에서 꺾이지 않게 */
+  .panel--title .btn,
+  .panel--lobby .btn {
+    line-height: 1.25;
+    word-break: keep-all;
+  }
+  .btn__cmd,
+  .panel--title .btn small,
+  .panel--lobby .btn small {
+    white-space: nowrap;
+  }
+  .panel--lobby .code {
+    display: grid;
+    place-content: center;
+  }
+  /* 안내는 두 줄 자리를 늘 둔다: 문구가 바뀌어도 아래의 시작 버튼이 오르내리지 않게 */
+  .panel--lobby .hint {
+    display: grid;
+    align-content: center;
+    min-height: 3em;
+    word-break: keep-all;
+  }
+  /* 상태 문구(연결 중, 오류)가 뜨면 조작 안내의 자리를 쓴다: 줄이 늘어 아래가 밀리지 않게 */
+  .title__foot .hint:has(~ .status:not(:empty)) {
+    display: none;
   }
 }
 
-/* 화면이 낮으면 타이틀 패널이 화면 구석까지 차지한다. 그때는 버전 표기를 패널 안쪽 구석에 붙인다 (패널 테두리에 걸치지 않게) */
-@media (max-height: 540px) {
-  .version {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    padding: 18px 10px 8px 14px;
+@media (orientation: portrait) and (max-height: 799px), (max-width: 479px) and (max-height: 799px) {
+  #screen-title,
+  #screen-lobby {
+    padding: calc(var(--safe-t) + 8px) calc(var(--safe-r) + 8px) calc(var(--safe-b) + 8px) calc(var(--safe-l) + 8px);
   }
-  .version--left {
-    right: auto;
-    left: 0;
-    padding: 14px 14px 6px 10px;
-  }
-}
-@media (orientation: portrait) and (max-height: 540px) {
-  /* 좁고 낮은 화면: 안내 문구가 여러 줄로 내려와도 겹치지 않게 패널 아래에 버전 표기 자리(누르는 높이 44px)를 둔다.
-   * 비어 있는 상태줄은 높이를 차지하지 않는다 (가로 화면과 같다). 그 자리는 아래 여백이 대신한다 (상태줄 위 여백 6 + 38 = 44) */
   .panel--title {
-    padding-bottom: 38px;
-  }
-  .panel--title .status {
-    min-height: 0;
-  }
-  /* 브라우저 막대를 뺀 실제 높이(360×536, 320×460 등)에서도 타이틀이 한 화면에 들어가게 로고와 줄 사이를 조금 더 줄인다 */
-  .panel--title .logo {
-    font-size: clamp(26px, 8vw, 48px);
+    padding-block: 8px 2px;
   }
   .panel--title .prompt {
-    margin-bottom: 2px;
+    margin: 0;
+  }
+  .panel--title .logo {
+    margin: 2px 0;
   }
   .panel--title .tagline {
-    margin: 2px 0 4px;
+    margin: 8px 0;
   }
-  .panel--title .field {
-    margin-bottom: 4px;
-  }
+  .panel--title .field,
   .panel--title .starter {
     margin-bottom: 6px;
+  }
+  .panel--title .buttons {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .panel--title .btn,
+  .panel--title .join input,
+  .panel--lobby .btn {
+    min-height: 44px;
+    padding-block: 6px;
+  }
+  #btn-solo {
+    min-height: 48px;
   }
   .panel--title .join {
     margin-top: 6px;
   }
-  .panel--title .hint {
-    margin-top: 4px;
+  .buttons__pair {
+    gap: 6px;
   }
-  /* 대기실: 4명이 다 들어와도 시작 버튼이 320×460 에서 보이게 */
-  .panel--lobby .starter--lobby {
-    margin-top: 4px;
+  .picks__desc {
+    margin-bottom: 6px;
   }
-  .panel--lobby .players {
-    margin-top: 6px;
+  /* 대기실: 방 코드와 초대 버튼을 한 줄에 */
+  .panel--lobby {
+    display: flex;
+    flex-wrap: wrap;
+    padding-block: 10px;
+  }
+  .panel--lobby > *,
+  .lobby__top .starter {
+    flex: 0 0 100%;
+  }
+  .lobby__top {
+    display: contents;
+  }
+  .panel--lobby .panel__sub {
+    margin-bottom: 8px;
+  }
+  .panel--lobby .code {
+    flex: 0 0 auto;
+    margin: 0 8px 0 0;
+    padding: 6px 4px 6px 10px;
+    font-size: 26px;
+  }
+  .lobby__top .buttons {
+    flex: 1 1 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lobby__top .btn {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+  /* 화면이 아주 낮아 스크롤되더라도(320×460 에 4명) 시작 버튼은 늘 화면 아래에 붙어 보인다 */
+  .lobby__go {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel);
   }
 }
-@media (orientation: landscape) and (max-height: 540px) {
-  /* 가운데 정렬된 안내 문구가 길어져도 구석의 버전 표기와 겹치지 않게 양옆을 비워 둔다 */
-  .panel--title .status,
-  .panel--title .hint {
-    padding-inline: 52px;
+/* 시작과 나가기를 한 줄에 둘 때 (아래의 짧은 세로 화면과 가로 휴대폰): 나가기는 제 글자만큼, 나머지는 시작이 쓴다 */
+.lobby__go .btn {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+.lobby__go .btn--primary {
+  flex: 100 1 0;
+  white-space: normal;
+}
+/* 폭 360 아래에서는 설명이 두 줄로 꺾이는 것이 있다: 고를 때마다 아래 버튼이 오르내리지 않게 두 줄 자리를 늘 둔다 */
+@media (max-width: 359px) and (max-height: 799px) {
+  .picks__desc {
+    min-height: 3em;
+  }
+}
+/* 짧은 세로 화면(320×568 등): 둘레를 더 줄인다. 대기실은 4명이 다 들어와도 시작 버튼이 보이게 시작과 나가기를 한 줄에 */
+@media (orientation: portrait) and (max-height: 620px), (max-width: 479px) and (max-height: 620px) {
+  .panel--title .prompt {
+    display: none;
+  }
+  .panel--title .tagline {
+    margin: 4px 0 2px;
+  }
+  #btn-solo {
+    min-height: 44px;
+  }
+  .lobby__go .btn {
+    padding-inline: 8px;
+  }
+  .panel--lobby .starter--lobby {
+    margin-top: 6px;
+  }
+  .panel--lobby .players {
+    gap: 3px;
+    margin-top: 6px;
+  }
+  .panel--lobby .players__item {
+    padding-block: 3px;
+  }
+  .lobby__go {
+    display: flex;
+  }
+}
+
+@media (orientation: landscape) and (min-width: 480px) and (max-height: 799px) {
+  /* 두 칸 격자. 안쪽 묶음(.setup, .picks, .buttons)은 풀어서(contents) 그 안의 것들을 바로 놓는다. 누르는 것의 높이는 모두 --row */
+  .panel--title,
+  .panel--lobby {
+    --row: 48px;
+    max-width: 820px;
+    padding: 14px 20px;
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 8px 18px;
+  }
+  .panel--title > *,
+  .panel--lobby > * {
+    grid-column: 1 / -1;
+    margin-block: 0;
+  }
+  .setup,
+  .picks,
+  .panel--title > .buttons,
+  .lobby__top {
+    display: contents;
+  }
+  .panel--title .btn,
+  .panel--title .field input,
+  .panel--title .join input,
+  .panel--title .starter__tile,
+  .panel--lobby .btn,
+  .panel--lobby .starter__tile {
+    min-height: var(--row);
+    padding-block: 2px;
+  }
+  .panel--title .starter,
+  .panel--title .field,
+  .panel--lobby .starter {
+    margin: 0;
+  }
+  /* 시작 무기 타일은 아이콘만 (타일 높이를 다른 줄과 같게). 이름은 설명 줄에 */
+  .starter .starter__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .starter--stage .starter__name {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  /* 타이틀: 왼쪽에 닉네임 · 혼자 · 함께 · 참가, 오른쪽에 설명 · 무기 · 캐릭터 · 스테이지 · 리더보드 줄 */
+  .panel--title .logo {
+    margin-bottom: 4px;
+  }
+  .panel--title .tagline {
+    margin-bottom: 8px;
+  }
+  .panel--title .field {
+    grid-area: 4 / 1 / span 2;
+  }
+  /* 설명은 고르기들 위, 닉네임 이름표와 같은 줄에. 늘 한 줄이라 고를 때마다 아래가 오르내리지 않는다 (넘치면 … 으로) */
+  .picks__desc {
+    grid-area: 4 / 2;
+    margin-bottom: -4px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #starter-title {
+    grid-area: 5 / 2;
+  }
+  #btn-solo {
+    grid-area: 6 / 1;
+  }
+  #char-title {
+    grid-area: 6 / 2;
+  }
+  #btn-create {
+    grid-area: 7 / 1;
+  }
+  #stage-title {
+    grid-area: 7 / 2;
+  }
+  .panel--title .join {
+    grid-area: 8 / 1;
+  }
+  .buttons__pair {
+    grid-area: 8 / 2;
+  }
+  .title__foot {
+    grid-row: 9;
+  }
+
+  /* 대기실: 왼쪽에 방 코드 · 초대 · 사람들, 오른쪽에 내가 고르는 것 · 안내 · 시작.
+   * 사람 목록이 길어져도 남는 높이는 마지막 줄(1fr)이 받아서 시작 버튼은 그 자리에 있다 */
+  .panel--lobby {
+    grid-template-rows: repeat(7, auto) minmax(0, 1fr);
+  }
+  .panel--lobby .panel__sub {
+    margin-bottom: 4px;
+  }
+  .panel--lobby .code {
+    grid-area: 3 / 1;
+    padding-block: 4px;
+    font-size: 32px;
+  }
+  .lobby__top .buttons {
+    grid-area: 4 / 1;
+    grid-template-columns: 1fr;
+  }
+  #starter-lobby {
+    grid-area: 3 / 2;
+  }
+  #char-lobby {
+    grid-area: 4 / 2;
+  }
+  #stage-lobby {
+    grid-area: 5 / 2;
+  }
+  .panel--lobby .players {
+    grid-area: 5 / 1 / 9;
+    align-content: start;
+  }
+  .panel--lobby .hint {
+    grid-area: 6 / 2;
+  }
+  .lobby__go {
+    grid-area: 7 / 2;
+  }
+}
+/* 가로로 든 휴대폰: 제목과 문구를 한 줄에 두고 모든 것을 촘촘하게 */
+@media (orientation: landscape) and (min-width: 480px) and (max-height: 480px) {
+  #screen-title,
+  #screen-lobby {
+    padding: calc(var(--safe-t) + 2px) calc(var(--safe-r) + 8px) calc(var(--safe-b) + 2px) calc(var(--safe-l) + 8px);
+  }
+  .panel--title,
+  .panel--lobby {
+    --row: 44px;
+    padding: 4px 10px 6px;
+    gap: 6px 12px;
+  }
+  .panel--title {
+    padding-block: 0; /* 위쪽은 비어 있는 두 줄(1, 2)의 사이가, 아래쪽은 44px 짜리 맨 아래 줄이 여백 노릇을 한다 */
+    row-gap: 4px;
+  }
+  .panel--title .field {
+    gap: 0;
+  }
+  .panel--title .prompt {
+    display: none;
+  }
+  .panel--title .logo {
+    grid-area: 3 / 1;
+    margin: 0;
+    font-size: clamp(20px, 8vh, 30px);
+    white-space: nowrap;
+  }
+  .panel--title .tagline {
+    grid-area: 3 / 2;
+    align-self: center;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.3;
+    text-align: right;
+  }
+  .starter--stage .starter__tile {
+    gap: 1px;
+  }
+  .panel--lobby .panel__title {
+    grid-area: 1 / 1;
+    font-size: 18px;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .panel--lobby .panel__sub {
+    grid-area: 1 / 2;
+    align-self: center;
+    margin: 0;
+    text-align: right;
+  }
+  .panel--lobby .code {
+    font-size: 26px;
+  }
+  .panel--lobby .players {
+    gap: 3px;
+  }
+  .panel--lobby .players__item {
+    padding-block: 3px;
+    font-size: 12px;
+  }
+  .lobby__go {
+    display: flex;
+  }
+}
+/* 폭이 좁은 가로 화면(568×320, 667×331): 고르기 쪽을 넓혀 가장 긴 설명(여는 방법)도 한 줄에 들어가게 하고,
+ * 참가 버튼을 짧게 해서 방 코드 여섯 글자가 다 보이게 */
+@media (orientation: landscape) and (min-width: 480px) and (max-width: 699px) and (max-height: 799px) {
+  .panel--title,
+  .panel--lobby {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
+  }
+  .join .btn__cmd {
+    display: none;
+  }
+  /* 글꼴이 넓으면 가장 긴 설명이 넘친다: 자르지 않고 두 줄로 */
+  .picks__desc {
+    white-space: normal;
+  }
+}
+/* 그보다 좁으면(480×320 등) 설명이 두 줄이 된다. 타일이 44px 보다 좁아지지 않게 사이도 줄인다 */
+@media (orientation: landscape) and (min-width: 480px) and (max-width: 559px) and (max-height: 799px) {
+  .panel--title,
+  .panel--lobby {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .starter__label {
+    font-size: 10px;
+  }
+  .starter__tiles {
+    gap: 4px;
+  }
+  #btn-create,
+  .lobby__go .btn {
+    padding-inline: 5px;
+  }
+  .panel--lobby .panel__title {
+    font-size: 15px;
   }
 }
 

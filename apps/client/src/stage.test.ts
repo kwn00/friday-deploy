@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_STAGE, STAGES, STAGE_IDS } from '@friday-deploy/shared';
 import { emptyProgress } from './achievements';
-import { readStage, rosterStage, stageIndex, stageLine, stageLocked, stageOptions } from './stage';
+import { readStage, rosterStage, stageBrief, stageIndex, stageLine, stageLocked, stageOptions, stageTip } from './stage';
 import { ALL_THEMES, STAGE_FLOORS, floorOf } from './themes';
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 
-test('스테이지 고르기: 후보마다 번호·아이콘·이름·설명이 있고, 통신 번호 순서다. 지금은 모두 열려 있다', () => {
+test('스테이지 고르기: 후보마다 번호·아이콘·이름·설명이 있고, 통신 번호 순서다. 진행을 넘기지 않으면 모두 열려 있다', () => {
   const opts = stageOptions();
   assert.deepEqual(opts.map((o) => [o.id, o.index]), STAGE_IDS.map((id, i) => [id, i]));
   for (const o of opts) {
@@ -16,6 +16,7 @@ test('스테이지 고르기: 후보마다 번호·아이콘·이름·설명이 
     assert.equal(o.how, '', o.id);
     assert.equal(stageIndex(o.id), o.index);
     assert.equal(stageLine(o.id), STAGES[o.id].blurb);
+    assert.equal(stageBrief(o.id), `${o.icon} ${o.name} · ${o.blurb}`);
   }
   assert.equal(stageLocked(DEFAULT_STAGE), false, '첫 스테이지는 늘 열려 있다');
 });
@@ -25,6 +26,9 @@ test('스테이지 고르기 (0.9.0): 처음 진행에서는 지하실이 잠겨
   const basement = stageOptions(p).find((o) => o.id === 'basement')!;
   assert.equal(basement.locked, true);
   assert.match(basement.how, /사무실에서 15분/);
+  assert.match(stageTip(basement), /^🔒 레거시 지하실\n여는 방법: /);
+  // 대기실에서 방장이 아니면 방장이 고른 스테이지를 그대로 보여 준다 (내가 아직 열지 못했어도)
+  assert.equal(stageTip(basement, false), `${basement.name}\n${basement.blurb}`);
   assert.equal(stageLocked(DEFAULT_STAGE, p), false);
   assert.equal(readStage('basement', p), DEFAULT_STAGE);
   p.a.add('office_15');
