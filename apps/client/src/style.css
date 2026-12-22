@@ -2260,15 +2260,16 @@ body {
   .join .btn__cmd {
     display: none;
   }
+  /* 글꼴이 넓으면 가장 긴 설명이 넘친다: 자르지 않고 두 줄로 */
+  .picks__desc {
+    white-space: normal;
+  }
 }
-/* 그보다 좁으면(480×320 등) 설명이 한 줄에 다 들어가지 않는다: 자르지 않고 두 줄로. 타일이 44px 보다 좁아지지 않게 사이도 줄인다 */
+/* 그보다 좁으면(480×320 등) 설명이 두 줄이 된다. 타일이 44px 보다 좁아지지 않게 사이도 줄인다 */
 @media (orientation: landscape) and (min-width: 480px) and (max-width: 559px) and (max-height: 799px) {
   .panel--title,
   .panel--lobby {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  }
-  .picks__desc {
-    white-space: normal;
   }
   .starter__label {
     font-size: 10px;

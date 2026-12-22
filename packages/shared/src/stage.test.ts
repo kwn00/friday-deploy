@@ -79,7 +79,7 @@ test('처음 몇 분에 급격한 벽이 없다: 떼어 놓을 수 없는 빠른
       if (m >= 9) break;
       const fast = (w.min * w.types.filter((t) => ENEMIES[t].speed >= PLAYER_BASE_SPEED).length) / w.types.length;
       if (m < 4) assert.equal(fast, 0, `${id} ${m}분: 플레이어만큼 빠른 적이 벌써 나온다`);
-      else assert.ok(fast <= 20, `${id} ${m}분: 플레이어만큼 빠른 적이 ${fast}마리`);
+      else assert.ok(fast <= 18, `${id} ${m}분: 플레이어만큼 빠른 적이 ${fast}마리`);
       if (m < 5) assert.ok(hpPerSecond(id, m) <= 150, `${id} ${m}분: 1초에 체력 ${hpPerSecond(id, m).toFixed(0)}`);
     }
   }

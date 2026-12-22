@@ -646,6 +646,26 @@ test('리더보드: 관전으로 들어온 사람은 판이 시작된 직후에 
   assert.deepEqual([over.place, over.unranked], [undefined, 'watched']);
 });
 
+test('결과: 시작 직후에 들어와 순위표에 함께 오르는 사람은 순위표와 같은 시간을 받고, 더 늦게 온 사람은 본인이 함께 한 시간만 받는다', () => {
+  const reports: RunReport[] = [];
+  const rooms = new RoomManager((r) => (reports.push(r), 1));
+  const room = rooms.create('coop')!;
+  const a = join(room, 'host');
+  room.onStart(a.conn);
+  advance(2000);
+  const early = join(room, 'early');
+  advance(8000);
+  const late = join(room, 'late');
+  survive(room, [a.conn, early.conn, late.conn], 35);
+  for (const c of [a, early, late]) down(room, c.conn);
+  advance(100);
+  assert.deepEqual([...reports[0]!.names].sort(), ['early', 'host']);
+  const time = (c: typeof a): number => (last(c.ws, 'over')!.result as RunResult).time;
+  assert.equal(time(a), reports[0]!.time);
+  assert.equal(time(early), reports[0]!.time);
+  assert.ok(time(late) <= time(a) - 9, `늦게 온 사람 ${time(late)}s / 처음부터 한 사람 ${time(a)}s`);
+});
+
 /* ───────────── 끊긴 연결 다시 붙기 ───────────── */
 
 /** 통신이 끊겼다 (스스로 나간 것이 아니다): 소켓이 닫히고, 서버의 연결 처리가 방에 알린다. 자리를 지켜 두었으면 true */

@@ -102,6 +102,19 @@ test('알림: 쓰러지면 아이템·업적 소식을 치우고 동료의 소�
   assert.deepEqual(watch(t, 11_000, 20_000), []);
 });
 
+test('알림: 줄이 넘치면 보통 알림을 먼저 버린다 (어느 쪽이 먼저 와도 업적은 빠지지 않는다)', () => {
+  const all = Array.from({ length: TOAST_WAITING + 1 }, (_, i) => `업적 ${i}`);
+  const before = new Toasts();
+  for (const text of all) before.push(text, 'item', { pinned: true }, 0);
+  before.push('피자가 떨어졌어요', 'item', {}, 100);
+  assert.deepEqual(watch(before, 100, 60_000), [...all, '']);
+  const between = new Toasts();
+  for (const text of all.slice(0, -1)) between.push(text, 'item', { pinned: true }, 0);
+  between.push('피자가 떨어졌어요', 'item', {}, 50);
+  between.push(all.at(-1)!, 'item', { pinned: true }, 100);
+  assert.deepEqual(watch(between, 100, 60_000), [...all, '']);
+});
+
 test('알림: 한꺼번에 많이 와도 줄은 길어지지 않고, 한참 멈췄다 돌아오면(다른 탭) 늦은 소식은 버린다', () => {
   const t = new Toasts();
   for (let i = 0; i <= 9; i++) t.push(`업적 ${i}`, 'item', { pinned: true }, 0);

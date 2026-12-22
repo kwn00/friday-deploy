@@ -9,7 +9,7 @@ import { createPostgresStore } from './store-postgres';
 
 /**
  * 진짜 PostgreSQL 이 있어야 돌아가는 테스트.
- *  - TEST_DATABASE_URL: 테스트용 DB 주소 (없으면 전부 건너뛴다)
+ *  - TEST_DATABASE_URL: 테스트용 DB 주소 (없으면 가짜 DB 로 하는 확인 둘만 돌고 나머지는 건너뛴다)
  *  - TEST_PG_CTL: 실행 파일 경로. `<경로> stop` / `<경로> start` 로 DB 서버를 껐다 켤 수 있어야 한다
  *    (없으면 DB 를 끄는 테스트만 건너뛴다)
  */

@@ -337,16 +337,22 @@ function noteAchievements(facts: Omit<RunFacts, 'stage' | 'coop' | 'char'>): voi
 
 /** 다른 탭이 적은 업적과 도감을 이 탭에도 합친다. 업적이 늘었으면 잠금 표시를 다시 그린다 */
 function takeStored(achievements: string | null, codexRaw: string | null): void {
-  mergeCodex(codex, parseCodex(codexRaw));
-  if (!mergeProgress(progress, parseProgress(achievements))) return;
+  const stored = parseProgress(achievements);
+  const storedCodex = parseCodex(codexRaw);
+  mergeCodex(codex, storedCodex);
+  const more = mergeProgress(progress, stored);
+  // 1.0.0 화면을 띄워 둔 탭은 합치지 않고 덮어쓴다: 이 탭이 더 많이 알고 있으면 되살린다.
+  // 읽지 못한 값(비었거나 모르는 형식)은 건드리지 않는다: 형식이 다른 두 버전의 탭이 서로 끝없이 고쳐 쓰지 않게
+  if (stored.a.size > 0 && mergeProgress(stored, progress)) store.set(ACHIEVEMENTS_KEY, serializeProgress(progress));
+  if (storedCodex.u.size > 0 && mergeCodex(storedCodex, codex)) store.set(CODEX_KEY, serializeCodex(codex));
+  if (!more) return;
   refreshLocks();
   // 대기실의 스테이지는 방장만 고를 수 있다: 새로 만든 타일에도 그 표시를 다시 한다
   if (phase === 'lobby') renderLobby();
 }
 // 다른 탭이 저장하면 바로 온다 (이 탭이 저장한 것은 오지 않는다). 쉬고 있던 탭은 받지 못할 수 있어 화면으로 돌아올 때도 읽는다 (onBack)
 window.addEventListener('storage', (e) => {
-  if (e.key === ACHIEVEMENTS_KEY) takeStored(e.newValue, null);
-  else if (e.key === CODEX_KEY) takeStored(null, e.newValue);
+  if (e.key === ACHIEVEMENTS_KEY || e.key === CODEX_KEY) takeStored(store.get(ACHIEVEMENTS_KEY), store.get(CODEX_KEY));
 });
 
 /* 주의: 서버에서 온 문자열은 전부 textContent 로만 넣는다 (innerHTML 금지 → XSS 차단) */
@@ -947,9 +953,14 @@ function onPickTile(radio: HTMLInputElement, pick: () => void, tell: (why: strin
   // 방향키로 옮겨 갈 때도 브라우저가 click 을 보낸다. 취소하면 브라우저가 전에 고른 것으로 되돌리고 change 는 오지 않는다
   radio.addEventListener('click', (e) => {
     const why = blocked.get(radio);
-    if (!why) return;
-    e.preventDefault();
-    tell(why);
+    if (why) {
+      e.preventDefault();
+      return tell(why);
+    }
+    // 이미 고른 것을 다시 누르면 change 가 오지 않는다: 설명 줄에 남은 '여는 방법'을 지금 고른 것의 설명으로 되돌린다
+    if (!radio.parentElement?.classList.contains('starter__tile--on')) return;
+    if (phase === 'lobby') renderLobby();
+    else pick();
   });
   radio.addEventListener('change', () => {
     if (radio.checked && !blocked.has(radio)) pick();
@@ -1119,6 +1130,7 @@ showCharPicker(titleChar, myCharacter);
 
 /** 업적으로 잠금이 풀리면 타일을 새로 그린다 (잠금은 풀리기만 하므로 고른 것이 잠기는 일은 없다) */
 function refreshLocks(): void {
+  const focused = document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'radio' ? document.activeElement : null;
   blocked.clear();
   titleStage = buildStagePicker('stage-title', chooseStage);
   lobbyStage = buildStagePicker('stage-lobby', pickLobbyStage, lobbySay);
@@ -1130,6 +1142,8 @@ function refreshLocks(): void {
   showCharPicker(lobbyChar, myCharacter);
   // 방금 열린 것의 '여는 방법'이 남아 있지 않게
   el.pickDesc.textContent = characterBrief(myCharacter);
+  // 다른 탭에서 열리면 고르는 도중에도 온다. 타일을 새로 만들면 키보드 초점이 사라지므로 같은 타일로 되돌린다
+  if (focused && !focused.isConnected) document.querySelector<HTMLInputElement>(`input[name="${focused.name}"][value="${focused.value}"]`)?.focus({ preventScroll: true });
 }
 
 /* ───────────── 대기실 ───────────── */

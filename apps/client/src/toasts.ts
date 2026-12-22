@@ -72,7 +72,11 @@ export class Toasts {
     } else {
       this.wait = [...this.wait.filter((w) => w.pinned), entry];
     }
-    while (this.wait.length > TOAST_WAITING) this.wait.shift();
+    // 넘치면 보통 알림(언제나 맨 뒤)을 먼저 버리고, 없으면 가장 오래 기다린 것을 버린다
+    while (this.wait.length > TOAST_WAITING) {
+      if (this.wait.at(-1)!.pinned) this.wait.shift();
+      else this.wait.pop();
+    }
   }
 
   /** 지금 띄울 알림과 다음에 바뀔 때까지 남은 시간(ms). 없으면 null */

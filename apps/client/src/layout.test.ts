@@ -250,6 +250,16 @@ test('화면: 잠긴 타일의 여는 방법이 보이는 자리가 어느 화�
   assert.ok(!/radio\.disabled\s*=/.test(main), 'radio.disabled 를 쓰지 않는다');
 });
 
+test('화면: 레벨업 카드는 막 떴을 때 누름을 받지 않고, 선택창과 메뉴는 누르고 있던 이동 키를 잊지 않는다 (main.ts 에 이어 붙인 자리)', () => {
+  const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
+  const body = (name: string): string => main.slice(main.indexOf(`function ${name}(`), main.indexOf('\n}\n', main.indexOf(`function ${name}(`)));
+  assert.match(body('showOffers'), /performance\.now\(\) < offersReadyAt\) return;/);
+  for (const name of ['showOffers', 'showMenu']) {
+    assert.ok(body(name).length > 100, name);
+    assert.ok(!body(name).includes('input.reset('), `${name}: 키까지 비우면 닫힌 뒤 멈춰 선다 (release 를 쓴다)`);
+  }
+});
+
 /** WCAG 대비 (글자색, 바탕색: [r, g, b]) */
 function contrast(a: number[], b: number[]): number {
   const lum = (c: number[]): number => {
