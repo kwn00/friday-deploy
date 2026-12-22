@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import type { WebSocket } from 'ws';
-import { OFFER_REROLLS, SnapshotDecoder, UPGRADES, maxHpOf, xpForLevel, type RunResult, type ServerMsg, type Snapshot } from '@friday-deploy/shared';
+import { OFFER_REROLLS, STAGE_TIME, SnapshotDecoder, UPGRADES, maxHpOf, xpForLevel, type RunResult, type ServerMsg, type Snapshot } from '@friday-deploy/shared';
 import { characterIndex, starterIndex, type StarterId } from '@friday-deploy/shared';
 import { Leaderboard, MemoryStore, type RunReport } from './leaderboard';
 import { RoomManager, type Conn, type Room } from './room';
@@ -499,6 +499,75 @@ test('리더보드: 대기실에만 있다가 나간 사람은 인원으로 세�
   down(room, d.conn);
   advance(100);
   assert.deepEqual([reports[4]!.board, reports[4]!.names], ['coop', ['host']]);
+});
+
+test('리더보드: 함께 하기 방에서 혼자 한 판은 누가 구경해도 혼자 순위표로 간다. 캐릭터를 가지고 함께 했으면 함께 순위표 (1.1.1)', () => {
+  const reports: RunReport[] = [];
+  const rooms = new RoomManager((r) => (reports.push(r), 1));
+  const room = rooms.create('coop')!;
+  const a = join(room, 'host');
+  room.onStart(a.conn);
+  survive(room, [a.conn], 10);
+  // 초대 링크를 보내러 다른 앱에 다녀오느라 잠깐 끊겼다: 그 뒤에 들어오는 친구는 이번 판을 관전한다
+  hangUp(room, a);
+  const ws = socket();
+  const back = room.resume(keyOf(a.ws), ws as unknown as WebSocket);
+  assert.ok(back);
+  const b = join(room, 'friend');
+  assert.equal(room.world.players.get(b.conn.pid)!.body, false);
+  survive(room, [a.conn], 30);
+  down(room, a.conn);
+  advance(100);
+  assert.deepEqual([reports[0]!.board, reports[0]!.names], ['solo', ['host']]);
+  assert.deepEqual(last(ws, 'over')!.place, { board: 'solo', rank: 1 });
+  assert.deepEqual([last(b.ws, 'over')!.place, last(b.ws, 'over')!.unranked], [undefined, 'watched']);
+
+  // 다음 판에는 친구도 캐릭터가 있다: 시작하고 나가도 함께 한 판이고, 그 뒤에 들어온 관전자는 바꾸지 않는다
+  room.onStart(a.conn);
+  survive(room, [a.conn, b.conn], 10);
+  room.leave(b.conn);
+  const c = join(room, 'watcher');
+  survive(room, [a.conn], 30);
+  down(room, a.conn);
+  advance(100);
+  assert.deepEqual([reports[1]!.board, reports[1]!.names], ['coop', ['host']]);
+  assert.equal(last(c.ws, 'over')!.unranked, 'watched');
+});
+
+test('결과: 30분을 버틴 판이면 도중에 들어온 사람과 관전한 사람에게도 알려 준다. 시간과 순위는 그대로 본인 것이다 (1.1.1)', () => {
+  const reports: RunReport[] = [];
+  const rooms = new RoomManager((r) => (reports.push(r), 1));
+  const room = rooms.create('coop')!;
+  const a = join(room, 'host');
+  const b = join(room, 'mate');
+  room.onStart(a.conn);
+  survive(room, [a.conn, b.conn], 10);
+  const late = join(room, 'late');
+  survive(room, [a.conn, b.conn, late.conn], 1);
+  down(room, b.conn);
+  advance(100);
+  const watcher = join(room, 'watcher');
+  // 30분 직전까지 건너뛴다 (웨이브의 때도 함께 옮겨진다)
+  const skipped = STAGE_TIME - 1 - room.world.time;
+  room.world.tick += Math.round(skipped * 20);
+  room.world.time += skipped;
+  late.conn.joinedAt += skipped - 600; // 끝나기 10분쯤 전에 들어온 것으로
+  survive(room, [a.conn, late.conn], 2);
+  for (const x of [a, late]) down(room, x.conn);
+  advance(100);
+  const over = (x: typeof a) => last(x.ws, 'over')!;
+  for (const x of [a, b, late, watcher]) assert.equal(over(x).cleared, true);
+  assert.ok(over(a).result.time >= STAGE_TIME && over(b).result.time >= STAGE_TIME);
+  assert.ok(over(late).result.time >= 600 && over(late).result.time < 620, `본인이 함께 한 시간만: ${over(late).result.time}`);
+  assert.deepEqual([over(late).place, over(late).unranked, over(watcher).unranked], [undefined, 'late', 'watched']);
+  assert.deepEqual([...reports[0]!.names].sort(), ['host', 'mate']);
+
+  // 30분을 버티지 못한 판에는 넣지 않는다
+  room.onStart(a.conn);
+  survive(room, [a.conn, b.conn, late.conn, watcher.conn], 31);
+  for (const x of [a, b, late, watcher]) down(room, x.conn);
+  advance(100);
+  assert.equal(over(a).cleared, undefined);
 });
 
 test('리더보드: 저장된 기록을 아직 못 불러왔으면 순위 대신 그 사실을 알려준다', () => {

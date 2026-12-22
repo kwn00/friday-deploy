@@ -13,6 +13,7 @@ import {
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LEN,
   SEAT_HOLD_SECONDS,
+  STAGE_TIME,
   TICK_RATE,
   addPlayer,
   SnapshotEncoder,
@@ -163,8 +164,8 @@ export class Room {
    */
   private sealed = false;
   /**
-   * 이번 판이 진행되는 동안 동시에 있었던 최대 인원. 2 이상이면 함께 한 판(coop 순위표)으로 기록한다.
-   * 대기실에만 있다가 나간 사람은 세지 않는다 (판이 시작될 때부터 센다).
+   * 이번 판이 진행되는 동안 캐릭터를 가지고 동시에 있었던 최대 인원. 2 이상이면 함께 한 판(coop 순위표)으로 기록한다.
+   * 대기실에만 있다가 나간 사람과 관전만 한 사람은 세지 않는다 (판이 시작될 때부터 센다): 혼자 한 판을 누가 구경했다고 함께 한 판이 되지 않는다.
    */
   private peak = 0;
   /**
@@ -205,6 +206,13 @@ export class Room {
     return this.stageId;
   }
 
+  /** 이번 판에 캐릭터가 있는 사람 수 (쓰러진 사람과 끊겨서 자리만 지키는 사람도 센다. 관전만 하는 사람은 빼고) */
+  private get playing(): number {
+    let n = 0;
+    for (const pid of this.conns.keys()) if (this.world.players.get(pid)?.body) n++;
+    return n;
+  }
+
   /** 코드로 참가할 수 있는 상태인지 (진행 중인 판에도 자리가 있으면 합류 가능) */
   get joinable(): boolean {
     return !this.closed && !this.world.over && this.mode === 'coop' && this.conns.size < MAX_PLAYERS_PER_ROOM;
@@ -243,7 +251,7 @@ export class Room {
       char,
     };
     this.conns.set(p.id, conn);
-    if (this.started) this.peak = Math.max(this.peak, this.conns.size);
+    if (this.started) this.peak = Math.max(this.peak, this.playing);
     if (this.hostPid < 0) this.hostPid = p.id;
     this.lastActivity = now;
     this.send(conn, this.welcome(conn));
@@ -485,7 +493,7 @@ export class Room {
     // (아직 시작 전이라 판이 막히지 않는다. 돌아오면 방 코드로 다시 들어와 함께 할 수 있다)
     for (const c of [...this.conns.values()]) if (c.away) this.leave(c);
     this.started = true;
-    this.peak = this.conns.size;
+    this.peak = this.playing;
     const now = Date.now();
     this.lastActivity = now;
     for (const c of this.conns.values()) {
@@ -754,6 +762,8 @@ export class Room {
       };
       const over: OverMsg = { t: 'over', result, sig: sign(JSON.stringify(result)) };
       if (restart) over.restart = true;
+      // 도중에 들어온 사람의 time 은 본인이 함께 한 시간뿐이라, 이 판이 30분을 버텼는지는 따로 알려 준다
+      if (this.world.time >= STAGE_TIME) over.cleared = true;
       // 관전만 했다는 것은 순위와 상관없이 언제나 알려 준다 (화면이 0마리짜리 기록을 공유하게 두지 않는다)
       if (!p.body) over.unranked = 'watched';
       // 메모리에만 있는 기록은 곧 사라진다: 순위에 올랐다고 말하지 않는다

@@ -21,6 +21,15 @@ export interface ReleaseNote {
 /** 최신 버전이 맨 위 */
 export const RELEASES: readonly ReleaseNote[] = [
   {
+    version: '1.1.1',
+    date: '2026-12-23',
+    title: '함께 하기의 결과를 바로잡았어요',
+    items: [
+      '친구의 판에 도중에 들어가도, 30분을 버티면 결과 화면에서 함께 축하해 줘요.',
+      '함께 하기 방에서 혼자 한 판은, 누가 구경했어도 혼자 순위표에 올라요.',
+    ],
+  },
+  {
     version: '1.1.0',
     date: '2026-12-23',
     title: '남은 무기 다섯도 진화해요',

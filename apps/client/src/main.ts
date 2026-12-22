@@ -1244,8 +1244,8 @@ async function invite(): Promise<void> {
 
 /* ───────────── 결과 ───────────── */
 
-/** restart: 쓰러진 것이 아니라 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판 */
-function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason, restart = false): void {
+/** restart: 쓰러진 것이 아니라 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판. runCleared: 30분을 버틴 판 (내가 도중에 들어왔어도) */
+function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason, restart = false, runCleared = false): void {
   gotResult = true;
   // 혼자 하는 판은 끝나면 방도 닫힌다: 이어받을 자리가 없다. 서버가 다시 시작되면 함께 하던 방도 사라진다
   if (mode === 'solo' || restart) forgetSeat();
@@ -1257,7 +1257,7 @@ function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unra
   el.result.replaceChildren(...rows.flatMap(([k, v]) => [node('dt', '', k), node('dd', '', v)]));
   const placed = showPlace(r, place, unranked);
   // 30분을 버텼으면 성공 화면 (다음 판에서 쓰러지면 원래대로)
-  const head = resultHead(r.time, unranked === 'watched', restart ? { kept: keptOnRestart(placed, unranked) } : undefined);
+  const head = resultHead(r.time, unranked === 'watched', runCleared, restart ? { kept: keptOnRestart(placed, unranked) } : undefined);
   el.overTitle.textContent = head.title;
   el.overTitle.classList.toggle('panel__title--danger', !head.cleared && !head.restarted);
   el.overTitle.classList.toggle('panel__title--warn', head.restarted);
@@ -1500,7 +1500,7 @@ function onMessage(msg: ServerMsg): void {
         ended: true,
         watched: msg.unranked === 'watched' || !runHadBody,
       });
-      showResult(msg.result, msg.place, msg.unranked, msg.restart === true);
+      showResult(msg.result, msg.place, msg.unranked, msg.restart === true, msg.cleared === true);
       break;
     }
     case 'error':
