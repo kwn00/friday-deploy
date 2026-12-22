@@ -11,7 +11,7 @@ import { LEADERBOARD_SEASON, type LeaderboardResponse, type UpgradeStatsResponse
 import { Leaderboard, MemoryStore, type LeaderboardStore } from './leaderboard';
 import { UpgradeStats, type StatsKind } from './stats';
 import { IpLimiter, SECURITY_HEADERS, TokenBucket, clientIp, issueSession, originAllowed, pathnameOf, queryOf, verifySession } from './security';
-import { sendFile } from './static';
+import { chooseFile, sendFile } from './static';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const CLIENT_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/dist');
@@ -67,8 +67,11 @@ const rooms = new RoomManager((report) => {
   return rank;
 });
 const sessionLimiter = new IpLimiter(10, 0.5);
-/** 정적 파일 요청. 정상 방문은 한 번에 4~5개. 같은 주소에서 반복 요청으로 전송량 한도를 태우는 것을 늦춘다. */
-const staticLimiter = new IpLimiter(120, 4);
+/**
+ * 정적 파일 요청. 첫 방문은 한 번에 9개(화면 3, 아이콘·매니페스트 3, 서비스 워커와 새 버전 확인 등), 다시 오면 5개쯤이고 거의 304 다.
+ * 한 공유기 뒤의 스무 명 남짓이 한꺼번에 열어도 걸리지 않을 만큼 두고, 같은 주소에서 반복 요청으로 전송량 한도를 태우는 것을 늦춘다.
+ */
+const staticLimiter = new IpLimiter(240, 4);
 const connsPerIp = new Map<string, number>();
 const bump = (map: Map<string, number>, ip: string, by: 1 | -1): void => {
   const n = (map.get(ip) ?? 0) + by;
@@ -102,6 +105,7 @@ const MIME: Record<string, string> = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
 };
 
@@ -165,20 +169,27 @@ function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string
   let file = path.join(CLIENT_DIST, path.normalize(rel));
   // 경로 탈출(path traversal) 방지
   if (file !== CLIENT_DIST && !file.startsWith(CLIENT_DIST + path.sep)) return json(res, 403, { error: 'forbidden' });
-  if (!existsSync(file) || statSync(file).isDirectory()) file = path.join(CLIENT_DIST, 'index.html');
+  const isAsset = file.startsWith(path.join(CLIENT_DIST, 'assets') + path.sep);
+  if (!existsSync(file) || statSync(file).isDirectory()) {
+    // 지난 버전의 JS·CSS (배포되는 사이에 옛 첫 화면을 받은 브라우저): 첫 화면을 대신 주지 않고 없다고 답한다
+    if (isAsset) return json(res, 404, { error: 'not_found' });
+    file = path.join(CLIENT_DIST, 'index.html');
+  }
   if (!existsSync(file)) return json(res, 404, { error: 'client_not_built' });
-  const ext = path.extname(file);
+  // 미리 압축해 둔 것과 ETag 를 고른다. 바뀌지 않았으면 내용 없이 304 (static.ts)
+  const chosen = chooseFile(file, req.headers['accept-encoding'], req.headers['if-none-match']);
   const headers = {
     ...SECURITY_HEADERS,
-    'Content-Type': MIME[ext] ?? 'application/octet-stream',
-    'Cache-Control': file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
+    ...(chosen.fresh ? {} : { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' }),
+    'Cache-Control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+    ...chosen.headers,
   };
-  if (req.method === 'HEAD') {
-    res.writeHead(200, headers);
+  if (chosen.fresh || req.method === 'HEAD') {
+    res.writeHead(chosen.fresh ? 304 : 200, headers);
     return void res.end();
   }
   // 받는 도중에 끊겨도 읽던 파일을 닫고, 파일을 열지 못해도(열린 파일이 너무 많음 등) 프로세스가 죽지 않게 한다 (static.ts)
-  sendFile(res, file, headers, (status) => json(res, status, { error: status === 404 ? 'not_found' : 'internal' }));
+  sendFile(res, chosen.file, headers, (status) => json(res, status, { error: status === 404 ? 'not_found' : 'internal' }));
 }
 
 function handleRequest(req: IncomingMessage, res: ServerResponse): void {

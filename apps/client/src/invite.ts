@@ -49,14 +49,16 @@ export interface InviteData {
 export type InviteOutcome = 'shared' | 'cancelled' | 'copied' | 'failed';
 
 /**
- * 초대 링크를 보낸다: share 가 있으면(휴대폰) 공유 창, 없으면 클립보드 복사.
+ * 초대 링크나 결과(result-share.ts)를 보낸다: share 가 있으면(휴대폰) 공유 창, 없으면 클립보드 복사.
  * 공유 창을 닫기만 했으면(AbortError) cancelled: 사용자가 그만둔 것이니 아무 말도 하지 않는다.
  * 그 밖의 공유 오류(허용되지 않음 등)면 클립보드 복사로 한 번 더 해 보고, 그것도 안 될 때만 failed.
+ * copyText: 클립보드에 넣을 글. 초대는 주소만 넣는다 (주소창이나 방 코드 칸에 그대로 붙여넣는다)
  */
 export async function sendInvite(
   data: InviteData,
   share: ((data: InviteData) => Promise<void>) | null,
   copy: (text: string) => Promise<void>,
+  copyText = data.url,
 ): Promise<InviteOutcome> {
   if (share) {
     try {
@@ -67,7 +69,7 @@ export async function sendInvite(
     }
   }
   try {
-    await copy(data.url);
+    await copy(copyText);
     return 'copied';
   } catch {
     return 'failed';

@@ -32,6 +32,7 @@ import {
   type UnrankedReason,
   type UpgradeId,
 } from '@friday-deploy/shared';
+import { offerInstall, savePage } from './app';
 import { applyTheme } from './apply-theme';
 import { Sound } from './audio';
 import { magnetPeerText, magnetText, noticeRank, refillText } from './alerts';
@@ -39,8 +40,9 @@ import { Toasts, type ToastKind, type ToastOptions } from './toasts';
 import { chestText } from './chest';
 import { evolveHints, readyMaterials } from './evolve';
 import { Input } from './input';
-import { sendInvite, takeInvite } from './invite';
+import { sendInvite, takeInvite, type InviteData } from './invite';
 import { keptOnRestart, resultHead } from './result';
+import { shareText } from './result-share';
 import { Leaderboard } from './leaderboard';
 import { loadoutOf, type LoadoutItem } from './loadout';
 import { GUIDE_DONE_KEY, Guide } from './guide';
@@ -131,6 +133,8 @@ const el = {
   overTitle: $('over-title'),
   overSub: $('over-sub'),
   resultBoard: $<HTMLButtonElement>('btn-result-board'),
+  share: $<HTMLButtonElement>('btn-share'),
+  shareLabel: $('share-label'),
   boardBtn: $<HTMLButtonElement>('btn-board'),
   codexBtn: $<HTMLButtonElement>('btn-codex'),
   achvBtn: $<HTMLButtonElement>('btn-achv'),
@@ -371,7 +375,7 @@ const ERRORS: Record<string, string> = {
   room_not_found: '그 코드의 방이 없어요. 코드를 다시 확인해주세요.',
   room_full: '방이 가득 찼거나 이미 끝난 방이에요.',
   server_full: '서버가 가득 찼어요. 잠시 후 다시 시도해주세요.',
-  version_mismatch: '새 버전이 배포됐어요. 새로고침 해주세요.',
+  version_mismatch: '새 버전이 배포됐어요.', // 뒤에 새로고침 버튼이 붙는다 (setStatus)
   bad_session: '세션이 만료됐어요. 다시 시도해주세요.',
   lobby_idle: '대기실이 오래 비어 있어서 닫혔어요.',
   idle: '오랫동안 입력이 없어서 연결이 끊겼어요.',
@@ -386,6 +390,13 @@ const ERRORS: Record<string, string> = {
 /** 타이틀 화면 아래의 안내 줄. 화면이 낮아 가려져 있으면 보이는 곳으로 스크롤한다. info: 오류가 아닌 진행 안내 */
 function setStatus(text: string, info = false): void {
   el.status.textContent = text;
+  // 새 버전 안내에는 새로고침 버튼을 붙인다: 앱으로 설치해서 열면 브라우저의 새로고침이 없다
+  if (text === ERRORS.version_mismatch) {
+    const btn = node('button', 'status__btn', '🔄 새로고침');
+    btn.type = 'button';
+    btn.addEventListener('click', () => location.reload());
+    el.status.append(' ', btn);
+  }
   el.status.classList.toggle('status--info', info);
   if (text) el.status.scrollIntoView({ block: 'nearest' });
 }
@@ -415,7 +426,20 @@ function setPhase(next: Phase): void {
     pausedSince = 0;
   }
   el.solo.disabled = el.create.disabled = el.join.disabled = next === 'connecting';
+  offerReload();
 }
+
+/** 서버에 지금 화면과 다른 새 버전이 있다 (app.ts 가 조용히 확인했다) */
+let newVersion = false;
+/** 타이틀에 있을 때만 알리고, 다른 안내가 떠 있으면 덮지 않는다. 새로고침은 스스로 누르게 둔다 (닉네임을 적는 중일 수 있다) */
+function offerReload(): void {
+  if (newVersion && phase === 'title' && !el.status.textContent) setStatus(ERRORS.version_mismatch!, true);
+}
+const savedPage = savePage(() => {
+  newVersion = true;
+  offerReload();
+});
+offerInstall($('btn-install'));
 
 /* ───────────── HUD ───────────── */
 
@@ -1200,13 +1224,17 @@ function renderLobby(): void {
   );
 }
 
+/** 휴대폰의 공유 창. 그 밖에는 null: 클립보드에 복사한다. 공유 창을 닫기만 했으면 아무 말도 하지 않는다 (invite.ts) */
+function shareSheet(): ((data: InviteData) => Promise<void>) | null {
+  const useShare = typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return useShare ? (data) => navigator.share(data) : null;
+}
+
 async function invite(): Promise<void> {
   const code = roomCode;
-  // 휴대폰은 공유 창, 그 밖에는 클립보드 복사. 공유 창을 닫기만 했으면 아무 말도 하지 않는다 (invite.ts)
-  const useShare = typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches;
   const outcome = await sendInvite(
     { title: GAME_TITLE, text: `${GAME_TITLE} 같이 하자! 방 코드 ${code}`, url: inviteUrl() },
-    useShare ? (data) => navigator.share(data) : null,
+    shareSheet(),
     (text) => navigator.clipboard.writeText(text),
   );
   if (outcome === 'copied') el.lobbyStatus.textContent = '초대 링크를 복사했어요.';
@@ -1236,6 +1264,8 @@ function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unra
   el.overSub.textContent = head.sub;
   sound.play(head.cleared ? 'clear' : 'over');
   el.retry.textContent = mode === 'coop' ? '↻ 한 판 더 (대기실로)' : '↻ git revert && retry';
+  // showPlace 는 위에서 불렀다 (제목이 '기록했는지'를 먼저 알아야 한다)
+  showShare(r, place, unranked);
   showRoomGone(restart && mode === 'coop');
   showNewAchievements();
   setPhase('over');
@@ -1249,6 +1279,31 @@ function showRoomGone(gone: boolean): void {
   el.resultGone.classList.toggle('hidden', !gone);
   el.retry.classList.toggle('hidden', gone);
   el.home.classList.toggle('btn--primary', gone);
+}
+
+/* 결과 공유 (result-share.ts): 휴대폰은 공유 창, 그 밖에는 글과 주소를 클립보드에. 알림은 버튼 글자로 잠깐 한다 (줄이 늘어 다른 버튼이 밀리지 않게) */
+let shareBody = '';
+let shareTimer = 0;
+function sayShare(text: string): void {
+  window.clearTimeout(shareTimer);
+  el.shareLabel.textContent = text;
+  if (text !== '결과 공유') shareTimer = window.setTimeout(() => sayShare('결과 공유'), 2500);
+}
+
+function showShare(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): void {
+  // 관전만 한 판은 내 결과가 아니다
+  el.share.classList.toggle('hidden', unranked === 'watched');
+  // 순위는 화면에 보여 준 것만 (모양을 확인한 것. showPlace)
+  const rank = place && resultBoard ? { kind: boardKind(resultBoard), rank: place.rank } : null;
+  shareBody = shareText({ stage: roomStage, char: runCharacter(), time: r.time, kills: r.kills, level: r.level, place: rank });
+  sayShare('결과 공유');
+}
+
+async function shareResult(): Promise<void> {
+  const url = `${location.origin}/`;
+  const outcome = await sendInvite({ title: GAME_TITLE, text: shareBody, url }, shareSheet(), (text) => navigator.clipboard.writeText(text), `${shareBody}\n${url}`);
+  if (outcome === 'copied') sayShare('복사했어요');
+  else if (outcome === 'failed') sayShare('공유 실패');
 }
 
 /** 이번 판에 이룬 업적과 그것으로 열린 것 (고정 문자열만 textContent 로). 30분을 채운 판은 1초 안에 끝나서 알림을 볼 틈이 없다: 여기서 알린다 */
@@ -1450,6 +1505,8 @@ function onMessage(msg: ServerMsg): void {
     }
     case 'error':
       lastError = msg.code;
+      // 지금 화면이 서버와 맞지 않는다: 저장해 둔 화면을 지워서, 새로고침하면 반드시 서버의 새 화면이 뜨게 한다
+      if (msg.code === 'version_mismatch') void savedPage.forget();
       break;
   }
 }
@@ -1760,6 +1817,7 @@ el.codexBtn.addEventListener('click', () => codexScreen.open(codex));
 el.achvBtn.addEventListener('click', () => achvScreen.open(achievementEntries(progress, rewardName)));
 el.resultBoard.addEventListener('click', () => board.open(resultBoard ?? boardFor('solo', roomStage), true));
 el.invite.addEventListener('click', () => void invite());
+el.share.addEventListener('click', () => void shareResult());
 el.start.addEventListener('click', () => net.sendStart());
 el.leave.addEventListener('click', quitToTitle);
 el.pauseBtn.addEventListener('click', openMenu);
@@ -1820,6 +1878,7 @@ window.addEventListener('keydown', (e) => {
 function onBack(): void {
   if (document.hidden) return;
   takeStored(store.get(ACHIEVEMENTS_KEY), store.get(CODEX_KEY));
+  if (phase === 'title') savedPage.back();
   if (reconnecting) {
     // 화면을 떠나 있던 시간은 "애쓴 시간"으로 세지 않는다
     retrySince = performance.now();

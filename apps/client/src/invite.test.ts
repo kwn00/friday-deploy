@@ -72,6 +72,15 @@ test('초대 보내기: 다른 공유 오류면 클립보드 복사로 한 번 �
   }
 });
 
+test('결과 보내기: 클립보드에 넣을 글을 따로 줄 수 있다. 초대는 예전처럼 주소만 넣는다', async () => {
+  const f = fakes(null, 'ok');
+  assert.equal(await sendInvite(DATA, f.share, f.copy, '글\nhttps://example.com/'), 'copied');
+  assert.deepEqual(f.calls, ['copy 글\nhttps://example.com/']);
+  const invite = fakes('NotAllowedError', 'ok');
+  await sendInvite(DATA, invite.share, invite.copy);
+  assert.deepEqual(invite.calls, [`share ${DATA.url}`, `copy ${DATA.url}`]);
+});
+
 test('초대 보내기: 공유 창이 없으면(데스크톱) 바로 복사, 클립보드가 없으면 failed', async () => {
   const ok = fakes(null, 'ok');
   assert.equal(await sendInvite(DATA, ok.share, ok.copy), 'copied');

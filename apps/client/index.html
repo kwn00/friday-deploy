@@ -6,7 +6,25 @@
     <meta name="theme-color" content="#1e1e2e" />
     <meta name="description" content="개발자 컨셉 픽셀아트 서바이버 웹 게임" />
     <title>FRIDAY DEPLOY</title>
+    <!-- 링크 미리보기 (메신저·SNS). 전체 주소여야 해서 운영 주소를 빌드할 때 넣는다 (vite.config.ts 의 PUBLIC_URL).
+         그림은 이 태그를 읽는 쪽만 받는다: 게임을 여는 브라우저는 받지 않는다 -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="FRIDAY DEPLOY" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:title" content="FRIDAY DEPLOY · 금요일 저녁 배포에서 살아남기" />
+    <meta property="og:description" content="몰려오는 버그를 피해 월요일 아침까지 30분만 버티세요. 설치 없이 바로, 혼자 또는 최대 4명이 함께 하는 픽셀아트 게임" />
+    <meta property="og:url" content="%PUBLIC_URL%/" />
+    <meta property="og:image" content="%PUBLIC_URL%/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="FRIDAY DEPLOY 로고 아래에 개발자 네 명이 서 있고 양옆에서 버그가 몰려온다" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- 앱처럼 설치하기 (app.ts). 아이폰은 apple-touch-icon 을 홈 화면 아이콘으로 쓰고, 상태 막대는 검은 띠로 둔다 -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="금요일 배포" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -91,6 +109,8 @@
           <!-- 소리 켜고 끄기: 버전 표기의 반대쪽 구석 (효과음과 음악을 한꺼번에. 따로는 게임 중 메뉴에서) -->
           <button id="btn-sound" class="version version--left" type="button"></button>
           <div>
+            <!-- 앱으로 설치할 수 있을 때만 조작 안내의 자리에 보인다 (app.ts) -->
+            <button id="btn-install" class="install hidden" type="button">📲 앱으로 설치</button>
             <p class="hint hint--touch">화면을 드래그해서 이동 · 공격은 자동</p>
             <p class="hint hint--keys">WASD / 방향키로 이동 · 공격은 자동</p>
             <p id="status-text" class="status" role="status"></p>
@@ -193,7 +213,9 @@
         <p id="result-gone" class="hint hint--result hidden">서버가 다시 시작돼서 방이 사라졌어요. 한 사람이 새 방을 만들고 코드를 알려 주세요.</p>
         <div class="buttons">
           <button id="btn-retry" class="btn btn--primary" type="button">↻ git revert &amp;&amp; retry</button>
-          <button id="btn-result-board" class="btn hidden" type="button">🏆 순위표 보기 <small>리더보드</small></button>
+          <button id="btn-result-board" class="btn hidden" type="button">🏆 순위표 보기</button>
+          <!-- 글자가 '복사했어요' 로 잠깐 바뀐다: 화면 낭독기에도 전해지게 aria-live -->
+          <button id="btn-share" class="btn" type="button">📤 <span id="share-label" aria-live="polite">결과 공유</span></button>
           <button id="btn-home" class="btn" type="button">✕ 처음으로</button>
         </div>
       </div>

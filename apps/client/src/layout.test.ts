@@ -70,6 +70,11 @@ test('화면: 세로가 모자란 화면에서는 구석 버튼(버전·소리)�
   const foot = TITLE.slice(TITLE.indexOf('class="title__foot"'));
   for (const id of ['btn-sound', 'btn-version', 'status-text']) assert.ok(foot.includes(`id="${id}"`), `${id} 는 맨 아래 줄(.title__foot) 안에`);
   assert.ok(!/class="(btn|join)\b/.test(foot), '맨 아래 줄 뒤에 다른 버튼이 없다');
+  // 앱으로 설치 버튼은 조작 안내의 자리를 쓴다: 줄이 늘지 않고, 상태 문구가 뜨면 비켜 준다
+  assert.match(foot, /<button id="btn-install" class="install hidden"/);
+  assert.equal(rules().get('.install:not(.hidden) ~ .hint')?.display, 'none');
+  assert.equal(rules().get('.install:has(~ .status:not(:empty))')?.display, 'none');
+  assert.ok(px(rules().get('.install')?.['min-height'], '.install min-height') >= 44);
   const top = rules();
   assert.equal(top.get('.version')?.position, 'fixed', '세로가 넉넉한 화면은 화면 구석에');
   assert.ok(px(top.get('.version')?.['min-height'], '.version min-height') >= 44 && px(top.get('.version')?.['min-width'], '.version min-width') >= 44, '손가락 크기(44px) 이상');
@@ -80,14 +85,23 @@ test('화면: 세로가 모자란 화면에서는 구석 버튼(버전·소리)�
   assert.equal([...CSS.matchAll(/\.version\b[^{}]*\{[^{}]*position:\s*(?:fixed|absolute)/g)].length, 1);
 });
 
-test('화면: 낮은 가로 화면 결과 화면은 보이는 버튼(2~3개)을 모두 한 줄에 놓는다 (두 줄이면 "처음으로"가 화면 밖)', () => {
+test('화면: 결과 화면의 버튼은 공유가 있어도 줄이 늘지 않는다. 낮은 가로 화면은 보이는 것(3~4개)을 모두 한 줄에 놓는다', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const over = html.slice(html.indexOf('id="screen-over"'), html.indexOf('</section>', html.indexOf('id="screen-over"')));
   assert.match(over, /class="panel panel--over"/, '결과 화면 패널에 panel--over');
-  for (const id of ['btn-retry', 'btn-result-board', 'btn-home']) assert.ok(over.includes(`id="${id}"`), id);
+  // 순서대로: 다시 하기가 맨 앞이라 뒤의 버튼이 늘어도 밀리지 않는다
+  const at = ['btn-retry', 'btn-result-board', 'btn-share', 'btn-home'].map((id) => over.indexOf(`id="${id}"`));
+  assert.ok(at.every((i) => i > 0) && [...at].sort((a, b) => a - b).join() === at.join(), at.join());
+  // 세로 화면: 다시 하기는 한 줄 전체, 나머지는 한 줄에 둘씩
+  const top = rules();
+  assert.deepEqual([top.get('.panel--over .buttons')?.display, top.get('.panel--over .buttons')?.['flex-wrap']], ['flex', 'wrap']);
+  assert.equal(top.get('.panel--over .btn')?.flex, '1 1 calc(50% - 4px)');
+  assert.equal(top.get('.panel--over .btn--primary')?.['flex-basis'], '100%');
   const low = rules(LOW_LANDSCAPE).get('.panel--over .buttons');
+  assert.ok(px(rules(LOW_LANDSCAPE).get('.panel--over .btn')?.['min-height'], '.panel--over .btn') >= 44);
   assert.ok(low, '.panel--over .buttons 규칙이 없다');
-  // 칸 수를 정하지 않고(none) 보이는 버튼 수만큼 칸을 만든다: 순위에 오르지 않아 2개일 때 빈 칸이 생기지 않게
+  // 칸 수를 정하지 않고(none) 보이는 버튼 수만큼 칸을 만든다: 순위에 오르지 않아 3개일 때 빈 칸이 생기지 않게
+  assert.equal(low.display, 'grid');
   assert.equal(low['grid-template-columns'], 'none');
   assert.equal(low['grid-auto-flow'], 'column');
   assert.equal(low['grid-auto-columns'], 'minmax(0, 1fr)');

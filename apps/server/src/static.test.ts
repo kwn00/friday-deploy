@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync, type ReadStream } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, type ReadStream } from 'node:fs';
 import http, { type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, mock, test } from 'node:test';
-import { sendFile } from './static';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
+import { chooseFile, sendFile } from './static';
 
 // 보내는 도중에 끊기게 하려면 커널 소켓 버퍼(루프백에서는 수 MB)보다 커야 한다
 const BIG = 32 * 1024 * 1024;
@@ -153,4 +154,63 @@ test('정적 파일: 파일이 열리기 전에 상대가 끊어도 열린 파�
   }
   const now = await settle(base);
   if (base !== null) assert.ok(now! <= base, `fd 수가 처음(${base})으로 돌아와야 한다: ${now}`);
+});
+
+/** 빌드한 것처럼 원본 옆에 압축본을 둔다 */
+function packed(name: string, body: string): string {
+  const file = path.join(dir, name);
+  writeFileSync(file, body);
+  writeFileSync(`${file}.br`, brotliCompressSync(body));
+  writeFileSync(`${file}.gz`, gzipSync(body));
+  return file;
+}
+
+test('정적 파일: 미리 압축해 둔 것 가운데 받는 쪽이 풀 수 있는 것을 보낸다 (br, gzip, 없으면 원본)', () => {
+  const body = 'const a = 1;\n'.repeat(500);
+  const file = packed('app.js', body);
+  for (const [accept, enc] of [
+    ['gzip, deflate, br, zstd', 'br'],
+    ['BR', 'br'],
+    ['gzip, deflate', 'gzip'],
+    ['br;q=0, gzip;q=0.5', 'gzip'],
+    ['*', 'br'],
+    ['*;q=0', undefined],
+    ['identity', undefined],
+    ['deflate', undefined],
+    ['', undefined],
+    [undefined, undefined],
+  ] as const) {
+    const got = chooseFile(file, accept, undefined);
+    assert.equal(got.headers['Content-Encoding'], enc, String(accept));
+    assert.equal(got.headers.Vary, 'Accept-Encoding', '압축하지 않은 것을 보낼 때도 (중간의 캐시가 섞지 않게)');
+    const raw = readFileSync(got.file);
+    assert.equal(got.headers['Content-Length'], raw.length);
+    assert.equal((enc === 'br' ? brotliDecompressSync(raw) : enc === 'gzip' ? gunzipSync(raw) : raw).toString(), body);
+    assert.equal(got.fresh, false);
+  }
+});
+
+test('정적 파일: 압축본이 없으면(개발 중, PNG) 원본을 그대로 보낸다', () => {
+  const got = chooseFile(smallFile, 'br, gzip', undefined);
+  assert.equal(got.file, smallFile);
+  assert.deepEqual([got.headers['Content-Encoding'], got.headers.Vary, got.headers['Content-Length']], [undefined, undefined, 6]);
+});
+
+test('정적 파일: 내용이 그대로면 304 (다시 배포해 파일이 새로 쓰여도), 바뀌면 새로 보낸다', () => {
+  const file = packed('index.html', '<p>하나</p>'.repeat(50));
+  const tag = String(chooseFile(file, 'br', undefined).headers.ETag);
+  assert.match(tag, /^"[\w-]+-br"$/);
+  assert.notEqual(tag, chooseFile(file, 'gzip', undefined).headers.ETag, '압축이 다르면 꼬리표도 다르다');
+  for (const inm of [tag, `W/${tag}`, `"x", ${tag}`, tag.replace('-br', ''), '*']) {
+    const got = chooseFile(file, 'br', inm);
+    assert.equal(got.fresh, true, inm);
+    // 304 에는 내용에 관한 머리를 붙이지 않는다
+    assert.deepEqual([got.headers['Content-Length'], got.headers['Content-Encoding'], got.headers.ETag], [undefined, undefined, tag]);
+  }
+  for (const inm of ['"x"', '', tag.slice(0, 8), undefined]) assert.equal(chooseFile(file, 'br', inm).fresh, false, String(inm));
+  // 같은 내용으로 다시 쓰면(다시 배포) 같은 꼬리표, 내용이 바뀌면 다른 꼬리표
+  packed('index.html', '<p>하나</p>'.repeat(50));
+  assert.equal(chooseFile(file, 'br', tag).fresh, true);
+  packed('index.html', '<p>둘</p>'.repeat(50));
+  assert.equal(chooseFile(file, 'br', tag).fresh, false);
 });

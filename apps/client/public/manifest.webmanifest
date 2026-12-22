@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "FRIDAY DEPLOY",
+  "short_name": "금요일 배포",
+  "description": "금요일 저녁 배포에서 살아남기: 몰려오는 버그를 피해 월요일 아침까지 버티는 픽셀아트 서바이버",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1e1e2e",
+  "theme_color": "#1e1e2e",
+  "categories": ["games"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
