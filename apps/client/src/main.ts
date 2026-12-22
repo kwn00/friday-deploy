@@ -156,7 +156,7 @@ const input = new Input(el.canvas, () => {
 const renderer = new Renderer(el.canvas, input);
 const minimap = new Minimap(el.minimap);
 // 계절·행사 테마 (색, 바닥, 눈, 캐릭터 장식, 타이틀 문구). 날짜로 고른다: packages/shared/src/theme.ts 의 THEME_SCHEDULE
-// (보이는 것만 바꾸므로 브라우저 시계를 쓴다. 기간이 끝나면 다음에 불러올 때 기본 화면)
+// (보이는 것만 바꾸므로 브라우저 시계를 쓴다. 기간이 끝나면 다음에 불러올 때 다음 기간의 테마나 기본 화면)
 // 효과음과 배경음악 (소리 파일 없이 브라우저가 만든다. audio.ts). 테마가 음악을 바꿀 수 있다
 const sound = new Sound();
 applyTheme(themeAt(Date.now()), [renderer, sound]);
