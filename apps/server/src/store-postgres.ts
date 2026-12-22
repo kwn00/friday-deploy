@@ -268,9 +268,21 @@ class PostgresStore implements LeaderboardStore {
       idleTimeoutMillis: IDLE_TIMEOUT_MS,
       keepAlive: true,
     });
-    // 쉬고 있는 연결을 호스팅 DB 가 끊으면 'error' 가 올라온다. 리스너가 없으면 프로세스가 죽으므로 반드시 둔다.
-    // 끊긴 연결은 풀이 알아서 버리고 다음 쿼리 때 새로 연결한다.
-    this.pool.on('error', (err) => console.error('[leaderboard] DB 연결 오류 (다음 요청 때 다시 연결합니다)', err.message));
+    // DB 와의 연결이 끊기면 'error' 가 올라온다. 리스너가 없으면 프로세스가 죽어 진행 중인 판이 모두 사라지므로 반드시 둔다.
+    //  - 쉬고 있는 연결: 풀이 받아서 풀의 'error' 로 올려 준다.
+    //  - 빌려준 연결: 풀은 빌려줄 때 자기 리스너를 뗀다. 그래서 새로 연결할 때마다 한 번, 연결이 살아 있는 내내 남는 리스너를 단다
+    //    (tx() 가 빌릴 때마다 달면 풀이 뗀 뒤부터 달 때까지 빈틈이 생긴다).
+    // 여기서는 로그만 남긴다. 하던 쿼리는 따로 reject 되어 부른 쪽이 다시 시도하고, 끊긴 연결은 풀이 버리고 다음 쿼리 때 새로 연결한다.
+    const lost = new WeakSet<pg.PoolClient>();
+    const onLost = (err: Error, client: pg.PoolClient): void => {
+      // 쉬던 연결이 끊기면 같은 오류가 이 리스너와 풀로 두 번 온다. 로그는 연결마다 한 줄만 남긴다.
+      if (lost.has(client)) return;
+      lost.add(client);
+      // 오류에는 풀이 연결 객체(주소·사용자 이름)를 붙이기도 하므로 메시지만 적는다
+      console.error('[leaderboard] DB 연결 오류 (다음 요청 때 다시 연결합니다)', err.message);
+    };
+    this.pool.on('connect', (client) => client.on('error', (err) => onLost(err, client)));
+    this.pool.on('error', onLost);
   }
 
   async load(board: BoardId, season: number, limit: number): Promise<RunRecord[]> {
