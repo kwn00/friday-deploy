@@ -278,9 +278,54 @@ const CHRISTMAS_TITLE: Track = {
 /** 크리스마스 게임 중: 같은 곡을 방울 소리로 */
 const CHRISTMAS_GAME: Track = { ...GAME, leadVoice: 'bell', leadVol: 0.12, drums: GAME.drums.replace(/h/g, 'j') };
 
+/*
+ * 신년 곡: 있는 노래의 가락을 빌리지 않고 새로 지었다 (저작권 걱정이 없게).
+ * 솔·라·시·레·미 다섯 음만 쓰는 밝은 5음계에, 짧은 음이 긴 음 뒤에 붙는 덩실거리는 박자.
+ */
+/** 신년 타이틀: 해가 떠오르듯 올라가는 가락 (네 마디씩 넷) */
+const SUNRISE = 'G4:3 A4:1 B4:4 D5:6 E5:2';
+const NEWYEAR_TITLE: Track = {
+  bpm: 108,
+  lead: [
+    ...[SUNRISE, 'D5:3 B4:1 A4:4 B4:8', 'A4:3 B4:1 D5:4 E5:4 G5:4', 'E5:3 D5:1 B4:4 D5:8'],
+    ...[SUNRISE, 'G5:3 E5:1 D5:4 E5:8', 'D5:3 B4:1 A4:4 B4:3 A4:1 E4:4', 'G4:12 -:4'],
+    ...['E5:4 G5:3 E5:1 D5:8', 'B4:4 D5:3 B4:1 A4:8', 'G4:3 A4:1 B4:4 A4:3 B4:1 D5:4', 'E5:4 D5:4 A4:8'],
+    ...[SUNRISE, 'G5:3 A5:1 G5:4 E5:8', 'D5:3 E5:1 D5:4 B4:3 A4:1 B4:4', 'G4:12 -:4'],
+  ].join(' '),
+  bass: [
+    ...[bounce('G2', 'D3'), bounce('G2', 'D3'), bounce('A2', 'E3'), bounce('D3', 'A2')],
+    ...[bounce('G2', 'D3'), bounce('C3', 'G2'), bounce('D3', 'A2'), bounce('G2', 'D3')],
+    ...[bounce('C3', 'G2'), bounce('E3', 'B2'), bounce('A2', 'E3'), bounce('D3', 'A2')],
+    ...[bounce('G2', 'D3'), bounce('C3', 'G2'), bounce('D3', 'A2'), bounce('G2', 'D3')],
+  ].join(' '),
+  drums: 'k:4 s:3 h:1 k:2 k:2 s:3 h:1 '.repeat(16),
+  leadVoice: 'triangle',
+  leadVol: 0.14,
+  bassVol: 0.14,
+  drumVol: 0.45,
+};
+
+/** 신년 게임 중: 같은 다섯 음으로 빠르게 (사물놀이처럼 잘게 치는 북) */
+const NEWYEAR_GAME: Track = {
+  ...GAME,
+  lead: [
+    'G4:2 B4:2 D5:2 E5:4 D5:2 B4:2 D5:2',
+    'E5:2 G5:2 E5:2 D5:2 B4:4 A4:4',
+    'A4:2 B4:2 D5:2 E5:4 D5:2 B4:2 A4:2',
+    'B4:6 A4:2 G4:4 -:4',
+    'G5:2 G5:2 -:2 G5:2 E5:2 D5:2 E5:2 G5:2',
+    'A5:4 G5:2 E5:2 D5:4 B4:4',
+    'D5:2 D5:2 -:2 D5:2 E5:2 D5:2 B4:2 A4:2',
+    'G4:4 A4:4 B4:6 -:2',
+  ].join(' '),
+  bass: [pump('G2', 'G3'), pump('C3', 'C4'), pump('D2', 'D3'), pump('G2', 'G3'), pump('E2', 'E3'), pump('C3', 'C4'), pump('D2', 'D3'), pump('G2', 'G3')].join(' '),
+  drums: 'k:2 h:2 s:2 h:1 k:1 k:2 h:2 s:2 h:2 '.repeat(8),
+};
+
 export const MUSIC_IDS = ['title', 'game'] as const;
 export type MusicId = (typeof MUSIC_IDS)[number];
 
 /** 기본 음악. 테마가 바꿀 수 있다 (themes.ts 의 music) */
 export const MUSIC: Record<MusicId, Track> = { title: TITLE, game: GAME };
 export const CHRISTMAS_MUSIC: Partial<Record<MusicId, Track>> = { title: CHRISTMAS_TITLE, game: CHRISTMAS_GAME };
+export const NEWYEAR_MUSIC: Partial<Record<MusicId, Track>> = { title: NEWYEAR_TITLE, game: NEWYEAR_GAME };

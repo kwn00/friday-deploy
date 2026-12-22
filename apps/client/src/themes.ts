@@ -1,5 +1,5 @@
 /**
- * 테마별 내용: 화면(CSS) 색, 바닥, 내리는 것(눈 등), 캐릭터 그림, 타이틀 문구, 배경음악.
+ * 테마별 내용: 화면(CSS) 색, 바닥, 내리는 것(눈, 색종이 등), 캐릭터 그림, 타이틀 문구, 배경음악.
  * 어떤 테마를 언제 쓸지는 @friday-deploy/shared 의 THEME_SCHEDULE 이 날짜로 정한다 (packages/shared/src/theme.ts).
  *
  * 새 테마 추가하기 (봄, 할로윈 등):
@@ -15,7 +15,7 @@ import type { FloorTexture, PropSet } from './floor';
 import { GAME_TAGLINE, THEME_IDS, type StageId, type ThemeId } from '@friday-deploy/shared';
 import { CHARACTER_ART } from './art';
 import type { CharacterId } from '@friday-deploy/shared';
-import { CHRISTMAS_MUSIC, type MusicId, type Track } from './sounds';
+import { CHRISTMAS_MUSIC, NEWYEAR_MUSIC, type MusicId, type Track } from './sounds';
 
 /**
  * 화면(HUD, 메뉴)에 쓰는 색. 키 이름이 곧 CSS 변수 이름이다 (`bg` → `--bg`).
@@ -49,7 +49,7 @@ export interface UiColors {
 }
 export type UiToken = keyof UiColors;
 
-/** 화면 위로 내리는 것 (눈, 꽃잎, 낙엽 등). 화면에만 그리고 게임에는 영향이 없다 */
+/** 화면 위로 내리는 것 (눈, 색종이, 꽃잎, 낙엽 등). 화면에만 그리고 게임에는 영향이 없다 */
 export interface Weather {
   /** 화면 넓이 1만 논리 픽셀당 개수 */
   density: number;
@@ -58,6 +58,8 @@ export interface Weather {
   speed: readonly [number, number];
   /** 좌우로 흔들리는 폭 (논리 픽셀) */
   sway: number;
+  /** 뒷면 색 (colors 와 같은 순서). 있으면 네모난 점(눈) 대신 뒤집히며 떨어지는 종이 조각으로 그린다 (신년 색종이) */
+  backs?: readonly string[];
 }
 
 /** 게임 바닥 (캔버스) */
@@ -87,7 +89,7 @@ export interface Theme {
   floor: Floor;
   weather: Weather | null;
   /**
-   * 캐릭터 머리에 얹는 장식 (산타 모자 등). 없으면 null. 캐릭터마다 그림이 달라서 (1.0.0) 그림 대신 장식만 정하고,
+   * 캐릭터 머리에 얹는 장식 (산타 모자, 양 뿔 등). 없으면 null. 캐릭터마다 그림이 달라서 (1.0.0) 그림 대신 장식만 정하고,
    * 얹는 것은 devFrames() 가 한다
    */
   hat: Hat | null;
@@ -218,9 +220,76 @@ const CHRISTMAS: Theme = {
   music: CHRISTMAS_MUSIC,
 };
 
+/**
+ * 양 뿔 머리띠 (2027년은 양띠 해): 하얀 양털 띠에 돌돌 말린 뿔 둘. 가까운 쪽 뿔은 귀를 덮고 내려오고, 먼 쪽 뿔은 이마 끝에 조금 보인다.
+ * 얼굴(눈·안경)과 몸 아래 절반은 가리지 않는다. 바닥이 어두워서 검은 갓은 묻히고, 밝은 양털과 뿔이 잘 보인다.
+ */
+const RAM_HORNS: Hat = {
+  rows: [
+    '....kkkkkk....',
+    '.kkkwwlwwlkkk.',
+    'kttttkwlwwktTk',
+    'ktTkkklwwlkkTk',
+    'ktkttkkkkkkTk.',
+    'ktTkTk...kkk..',
+    '.kTTk.........',
+    '..kk..........',
+  ],
+  rise: 2,
+};
+
+/** 신년 (양력 새해와 설 연휴): 새벽 남색에 해돋이 주황과 금색 */
+const NEWYEAR: Theme = {
+  ...DEFAULT,
+  id: 'newyear',
+  label: '신년',
+  tagline: '새해 첫 배포에서 살아남기',
+  ui: {
+    bg: '#141a3c',
+    'bg-2': '#0d1230',
+    panel: '#232a5c',
+    line: '#070a1c',
+    text: '#fff2dc',
+    muted: '#d2c0b4',
+    green: '#9fe08a',
+    red: '#ff7a72',
+    yellow: '#ffd25e',
+    blue: '#9cc4ff',
+    purple: '#dcb4ff',
+    orange: '#ff9f5a',
+    cyan: '#a5e6f2',
+    xp: '#3f9468',
+    mine: '#24483f',
+    'btn-rgb': '96, 56, 74',
+    'shade-rgb': '8, 10, 30',
+    'glass-rgb': '14, 18, 46',
+  },
+  floor: {
+    base: '#141a3c',
+    tile: '#181f45',
+    dot: '#2b3163',
+    texture: 'carpet',
+    props: 'newyear',
+    glyphColors: ['#5a4a5c', '#3a4176'],
+    glyphs: ['1/1', '++', '+1', 'new', '365', 'init', '</>', '[]', '=>', '#!', '::', '()'],
+  },
+  // 색종이: 금색이 대부분이고 빨강은 여섯 조각에 하나. 적(분홍 빨강)·빨간 경험치와 헷갈리지 않게 주황에 가까운 붉은색이고,
+  // 게임 속 물건과 달리 외곽선이 없고 작다. 눈보다 크게 보이니 수는 조금 적게
+  weather: {
+    density: 2,
+    colors: ['#ffd25e', '#f0b23c', '#ffe9b0', '#ffd25e', '#f0b23c', '#d2532f'],
+    backs: ['#d08f2c', '#b87824', '#e0b460', '#d08f2c', '#b87824', '#9c3a24'],
+    speed: [14, 32],
+    sway: 9,
+  },
+  hat: RAM_HORNS,
+  music: NEWYEAR_MUSIC,
+};
+
 export const THEMES: Record<ThemeId, Theme> = {
   default: DEFAULT,
   christmas: CHRISTMAS,
+  newyear: NEWYEAR,
 };
 
 /** 모든 테마 (THEME_IDS 순서) */

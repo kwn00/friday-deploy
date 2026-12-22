@@ -4,15 +4,26 @@ import { THEME_SCHEDULE, isThemeId, themeAt, type ThemePeriod } from './index';
 
 const at = (iso: string): number => Date.parse(iso);
 
-test('테마 일정: 크리스마스는 2026-12-26 0시(한국 시각) 전까지, 그 뒤는 기본', () => {
+test('테마 일정: 크리스마스는 2026-12-26 0시(한국 시각) 전까지, 그 뒤는 바로 신년', () => {
   assert.equal(themeAt(at('2026-11-23T12:00:00+09:00')), 'christmas');
   assert.equal(themeAt(at('2026-12-25T23:59:59+09:00')), 'christmas');
   assert.equal(themeAt(at('2026-12-25T23:59:59.999+09:00')), 'christmas');
-  assert.equal(themeAt(at('2026-12-26T00:00:00+09:00')), 'default');
+  assert.equal(themeAt(at('2026-12-26T00:00:00+09:00')), 'newyear');
   // 같은 순간을 다른 시간대로 적어도 같다 (한국 0시 = 협정 세계시 전날 15시)
   assert.equal(themeAt(at('2026-12-25T14:59:59Z')), 'christmas');
-  assert.equal(themeAt(at('2026-12-25T15:00:00Z')), 'default');
-  assert.equal(themeAt(at('2026-12-27T12:00:00+09:00')), 'default');
+  assert.equal(themeAt(at('2026-12-25T15:00:00Z')), 'newyear');
+});
+
+test('테마 일정: 신년은 2027-01-10 까지, 설 연휴(2월 5일~10일)에 다시 쓰고, 그 사이와 뒤는 기본', () => {
+  assert.equal(themeAt(at('2027-01-01T00:00:00+09:00')), 'newyear');
+  assert.equal(themeAt(at('2027-01-10T23:59:59.999+09:00')), 'newyear');
+  assert.equal(themeAt(at('2027-01-11T00:00:00+09:00')), 'default');
+  assert.equal(themeAt(at('2027-01-20T12:00:00+09:00')), 'default');
+  assert.equal(themeAt(at('2027-02-04T23:59:59.999+09:00')), 'default');
+  assert.equal(themeAt(at('2027-02-05T00:00:00+09:00')), 'newyear');
+  assert.equal(themeAt(at('2027-02-07T12:00:00+09:00')), 'newyear'); // 설날
+  assert.equal(themeAt(at('2027-02-10T23:59:59.999+09:00')), 'newyear');
+  assert.equal(themeAt(at('2027-02-11T00:00:00+09:00')), 'default');
   assert.equal(themeAt(at('2027-06-01T00:00:00+09:00')), 'default');
 });
 

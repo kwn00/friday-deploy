@@ -118,6 +118,8 @@ interface Flake {
   phase: number;
   size: number;
   color: string;
+  /** 종이 조각의 뒷면 색. 없으면 네모난 점 (눈) */
+  back?: string;
 }
 
 /** 필드 아이템의 색: [받침 빛 rgb, 주웠을 때의 반짝임 두 색] */
@@ -1079,13 +1081,15 @@ export class Renderer {
     const H = pxH / S;
     const want = Math.min(MAX_FLAKES, Math.round(((W * H) / 10000) * w.density));
     while (this.flakes.length < want) {
+      const c = Math.floor(Math.random() * w.colors.length);
       this.flakes.push({
         x: Math.random() * W,
         y: Math.random() * H,
         v: w.speed[0] + Math.random() * (w.speed[1] - w.speed[0]),
         phase: Math.random() * Math.PI * 2,
         size: Math.random() < 0.25 ? 2 : 1,
-        color: w.colors[Math.floor(Math.random() * w.colors.length)]!,
+        color: w.colors[c]!,
+        back: w.backs?.[c],
       });
     }
     if (this.flakes.length > want) this.flakes.length = want;
@@ -1096,8 +1100,17 @@ export class Renderer {
       f.phase += step * 1.3;
       const x = mod(f.x + Math.sin(f.phase) * w.sway - camX * 0.5, W);
       const y = mod(f.y - camY * 0.5, H);
-      ctx.fillStyle = f.color;
-      ctx.fillRect(Math.round(x * S), Math.round(y * S), f.size * S, f.size * S);
+      if (f.back === undefined) {
+        ctx.fillStyle = f.color;
+        ctx.fillRect(Math.round(x * S), Math.round(y * S), f.size * S, f.size * S);
+        continue;
+      }
+      // 종이 조각: 뒤집히는 만큼 높이가 줄었다 늘고, 반대쪽이 보일 때는 뒷면 색
+      const turn = Math.cos(f.phase * 2.5);
+      const full = f.size + 2;
+      const h = 1 + Math.round(Math.abs(turn) * (full - 1));
+      ctx.fillStyle = turn > 0 ? f.color : f.back;
+      ctx.fillRect(Math.round(x * S), Math.round(y * S) + (((full - h) * S) >> 1), (f.size + 1) * S, h * S);
     }
   }
 

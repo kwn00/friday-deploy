@@ -32,7 +32,7 @@ test('theme: 색은 모두 #rrggbb 또는 "r, g, b" 모양이다', () => {
       assert.ok(ok, `${t.id} ${key}: ${value}`);
     }
     for (const c of [t.floor.base, t.floor.tile, t.floor.dot, ...t.floor.glyphColors]) assert.match(c, COLOR, t.id);
-    for (const c of t.weather?.colors ?? []) assert.match(c, COLOR, t.id);
+    for (const c of [...(t.weather?.colors ?? []), ...(t.weather?.backs ?? [])]) assert.match(c, COLOR, t.id);
     assert.ok(t.floor.glyphs.length > 0, t.id);
     assert.ok(t.tagline.length > 0 && t.tagline.length <= 24, `${t.id}: 타이틀 문구는 짧게`);
   }
@@ -70,12 +70,33 @@ test('theme: 캐릭터 그림은 폭이 같고, 팔레트에 있는 색만 쓰�
   }
 });
 
-test('theme: 크리스마스 산타 모자는 머리 위로 솟고, 걷다가 몸이 내려온 장면에서는 모자도 같이 내려온다', () => {
-  for (const c of CHARACTER_IDS) {
-    const [f0, f1] = devFrames(THEMES.christmas, c);
-    assert.ok(f0!.length > CHARACTER_ART[c][0]!.length, c);
-    const top = (rows: string[]): number => rows.findIndex((r) => /[^.]/.test(r));
-    assert.equal(top(f1!) - top(f0!), top(CHARACTER_ART[c][1]!) - top(CHARACTER_ART[c][0]!), c);
+test('theme: 머리 장식(산타 모자, 양 뿔)은 머리 위로 솟고, 걷다가 몸이 내려온 장면에서는 장식도 같이 내려온다', () => {
+  const top = (rows: string[]): number => rows.findIndex((r) => /[^.]/.test(r));
+  for (const t of [THEMES.christmas, THEMES.newyear]) {
+    assert.ok(t.hat, t.id);
+    for (const c of CHARACTER_IDS) {
+      const base = CHARACTER_ART[c];
+      const worn = devFrames(t, c);
+      for (const [f, rows] of worn.entries()) {
+        assert.ok(rows.length > base[f]!.length, `${t.id} ${c}`);
+        assert.equal(top(rows) - top(worn[0]!), top(base[f]!) - top(base[0]!), `${t.id} ${c} ${f}번 장면`);
+      }
+    }
+  }
+});
+
+test('theme: 신년 색은 글자가 잘 읽힌다 (본문 7:1, 흐린 글씨 4.5:1 이상. 상자와 버튼 바탕 위에서)', () => {
+  const rgb = (c: string): number[] => (c.startsWith('#') ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : c.split(', ').map(Number));
+  // WCAG 의 상대 밝기와 대비
+  const lum = (c: string): number => {
+    const [r, g, b] = rgb(c).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string): number => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const ui = THEMES.newyear.ui;
+  for (const bg of ['bg', 'bg-2', 'panel', 'btn-rgb', 'mine'] as const) {
+    assert.ok(contrast(ui.text, ui[bg]) >= 7, `text / ${bg}: ${contrast(ui.text, ui[bg]).toFixed(2)}`);
+    assert.ok(contrast(ui.muted, ui[bg]) >= 4.5, `muted / ${bg}: ${contrast(ui.muted, ui[bg]).toFixed(2)}`);
   }
 });
 
@@ -85,5 +106,6 @@ test('theme: 내리는 것은 너무 많지 않다 (화면 1만 픽셀당 3개 �
     assert.ok(t.weather.density > 0 && t.weather.density <= 3, t.id);
     assert.ok(t.weather.speed[0] > 0 && t.weather.speed[0] <= t.weather.speed[1], t.id);
     assert.ok(t.weather.colors.length > 0, t.id);
+    if (t.weather.backs) assert.equal(t.weather.backs.length, t.weather.colors.length, `${t.id}: 앞면마다 뒷면 색`);
   }
 });
