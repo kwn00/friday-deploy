@@ -282,7 +282,7 @@ server.keepAliveTimeout = 120_000;
 // permessage-deflate 는 기본으로 끈다. 켜면 모든 프레임이 양방향으로 zlib 을 거치는데, CPU 가 약한 서버
 // (Render 무료: 0.1 CPU)에서는 평범한 접속 36개만으로 처리가 밀려 하트비트가 전원을 끊는 것이 실측으로 확인됐다
 // (끄면 72개에서도 지연만 늘어난다). 전송량은 압축 대신 스냅샷 이진 인코딩(shared/codec.ts)으로 줄인다.
-// CPU 여유가 있는 서버에서만 WS_COMPRESS=1 로 켠다. clientMaxWindowBits 는 숫자로 지정하지 않는다:
+// WS_COMPRESS=1 은 켜지 않는다: 1.1.0 부터는 달라진 것만 보내서 압축하면 오히려 조금 커지고(104%) CPU 만 쓴다. clientMaxWindowBits 는 숫자로 지정하지 않는다:
 // ws 는 그 파라미터를 제안하지 않는 브라우저(Firefox 등)의 핸드셰이크를 400 으로 거부한다.
 const wss = new WebSocketServer({
   noServer: true,
