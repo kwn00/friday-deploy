@@ -344,6 +344,77 @@ test('버그 떼는 한 방향으로 가로지르고 6초 뒤 사라진다 (멀�
   assert.equal(w.enemies.filter((e) => e.type === 'bug_swarm').length, 0, '수명이 다하면 사라진다');
 });
 
+test('함께 하기: 동료가 레벨업을 고르는 동안 그 곁의 적은 멀리 있는 나에게 한꺼번에 옮겨 오지 않고, 고르고 나면 다시 그 동료를 쫓는다', () => {
+  const { w, p: a } = quiet(12);
+  const b = addPlayer(w, 'b');
+  Object.assign(b, { x: a.x + 900, y: a.y, xpNext: 1e9 });
+  b.cd.console_log = 1e9;
+  w.wave = 0;
+  w.spawnCd = 1e9;
+  // a 를 둘러싼 적 40마리 (60~288px). 2초 동안 b 쪽으로 70px 걷는다: a 의 520px 밖으로 나가지 않는다
+  w.enemies = Array.from({ length: 40 }, (_, i) => {
+    const t = (i / 40) * Math.PI * 2;
+    const d = 60 + (i % 5) * 57;
+    return enemy(9000 + i, a.x + Math.cos(t) * d, a.y + Math.sin(t) * d);
+  });
+  /** 한 틱 뒤 가장 멀리 간 적의 거리 */
+  const farthest = (): number => {
+    const was = new Map(w.enemies.map((e) => [e.id, [e.x, e.y] as const]));
+    step(w, DT);
+    return Math.max(...w.enemies.map((e) => Math.hypot(e.x - was.get(e.id)![0], e.y - was.get(e.id)![1])));
+  };
+  const nearB = (): number => w.enemies.filter((e) => Math.hypot(e.x - b.x, e.y - b.y) < 400).length;
+
+  a.offers = ['console_log', 'regex', 'coffee'];
+  const hp = a.hp;
+  for (let i = 0; i < 40; i++) assert.ok(farthest() < 20, `고르는 중 ${i}틱: 걷기만 한다`);
+  assert.equal(nearB(), 0, '멀리 있는 b 곁은 그대로다');
+  assert.equal(a.hp, hp, '고르는 사람은 맞지 않는다');
+
+  // 고르고 나면: 다시 a 를 쫓아와 때린다
+  assert.ok(pickOffer(w, a.id, 0));
+  const gap = (): number => w.enemies.reduce((sum, e) => sum + Math.hypot(e.x - a.x, e.y - a.y), 0) / w.enemies.length;
+  const before = gap();
+  for (let i = 0; i < 40; i++) assert.ok(farthest() < 20, '옮겨지지 않는다');
+  assert.ok(gap() < before - 30, `a 쪽으로 돌아온다 (${before.toFixed(0)} → ${gap().toFixed(0)}px)`);
+  assert.ok(a.hp < hp, '다시 때린다');
+});
+
+test('함께 하기: 누구에게서나 멀어진 적은 동료가 고르는 중이어도 데려온다. 쓰러진 사람의 곁은 치지 않는다', () => {
+  const setup = (): { w: World; a: Player; b: Player; e: Enemy } => {
+    const { w, p: a } = quiet(13);
+    const b = addPlayer(w, 'b');
+    Object.assign(b, { x: a.x + 900, y: a.y, xpNext: 1e9 });
+    b.cd.console_log = 1e9;
+    w.wave = 0;
+    w.spawnCd = 1e9;
+    const e = enemy(9000, a.x - 100, a.y);
+    w.enemies = [e];
+    return { w, a, b, e };
+  };
+  const dist = (e: Enemy, p: Player): number => Math.hypot(e.x - p.x, e.y - p.y);
+
+  const far = setup();
+  far.a.offers = ['console_log'];
+  far.e.x = far.a.x - 530;
+  step(far.w, DT);
+  assert.ok(Math.abs(dist(far.e, far.b) - 320) < 1, `고르는 a 에게서도 520px 넘게 멀다: b 의 화면 바로 밖으로 (${dist(far.e, far.b).toFixed(0)}px)`);
+
+  const fallen = setup();
+  fallen.a.offers = ['console_log'];
+  fallen.a.alive = false;
+  step(fallen.w, DT);
+  assert.ok(Math.abs(dist(fallen.e, fallen.b) - 320) < 1, `쓰러진 a 곁에 남아 있지 않는다 (${dist(fallen.e, fallen.b).toFixed(0)}px)`);
+
+  // 모두가 고르는 중이면 월드가 멈춘다: 적도 그대로다
+  const both = setup();
+  both.a.offers = ['console_log'];
+  both.b.offers = ['console_log'];
+  const at = [both.e.x, both.e.y];
+  for (let i = 0; i < 20; i++) step(both.w, DT);
+  assert.deepEqual([both.e.x, both.e.y], at);
+});
+
 test('보물상자 (뱀서 Treasure Chest): 닿아야 열리고, 5개 → 3개 → 1개 순서로 굴려 가진 것을 그만큼 올린다', () => {
   const tierOf = (odds: readonly [1 | 2 | 3, number, number, number], luck: number): number[] => {
     const { w, p } = quiet(11);

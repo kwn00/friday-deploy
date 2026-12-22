@@ -9,6 +9,7 @@ import {
   DT,
   ENEMIES,
   ENEMY_IDS,
+  PLAYER_BASE_SPEED,
   STAGE,
   STAGES,
   STAGE_IDS,
@@ -23,6 +24,7 @@ import {
   setInput,
   stageAt,
   step,
+  type StageId,
 } from './index';
 
 const tok = 'a'.repeat(24);
@@ -61,6 +63,34 @@ test('지하실: 새 적들만 나오고(첫 스테이지 적과 겹치지 않�
   const bosses = new Set(STAGES.basement.waves.flatMap((w) => (w.boss ? [w.boss.type] : [])));
   assert.ok(bosses.has('mainframe') && bosses.has('y2k'), [...bosses].join(','));
   assert.ok(ENEMY_IDS.length < 64, '적 번호는 6비트');
+});
+
+/** 1초에 쏟아지는 체력: 최소를 채운 뒤에는 간격마다 종류마다 한 마리씩 나온다 */
+const hpPerSecond = (id: StageId, m: number): number => {
+  const { waves, hpMul } = STAGES[id];
+  const w = waves[m]!;
+  return (w.types.reduce((sum, t) => sum + ENEMIES[t].hp, 0) * hpMul) / w.interval;
+};
+
+test('처음 몇 분에 급격한 벽이 없다: 떼어 놓을 수 없는 빠른 적은 4분부터 조금씩, 쏟아지는 체력도 아직 잡을 만큼만', () => {
+  // 1.0.0 의 지하실: 2분에 플레이어와 같은 속도의 적이 22.5마리(최소 45의 반), 3분에 초당 체력 216. 그 1분에 쓰러진 봇이 25~98% 였다 (봇 다섯 종류)
+  for (const id of STAGE_IDS) {
+    for (const [m, w] of STAGES[id].waves.entries()) {
+      if (m >= 9) break;
+      const fast = (w.min * w.types.filter((t) => ENEMIES[t].speed >= PLAYER_BASE_SPEED).length) / w.types.length;
+      if (m < 4) assert.equal(fast, 0, `${id} ${m}분: 플레이어만큼 빠른 적이 벌써 나온다`);
+      else assert.ok(fast <= 20, `${id} ${m}분: 플레이어만큼 빠른 적이 ${fast}마리`);
+      if (m < 5) assert.ok(hpPerSecond(id, m) <= 150, `${id} ${m}분: 1초에 체력 ${hpPerSecond(id, m).toFixed(0)}`);
+    }
+  }
+});
+
+test('지하실은 어느 분에도 사무실보다 적이 적거나 무르지 않다', () => {
+  for (const [m, w] of STAGES.basement.waves.entries()) {
+    assert.ok(w.min >= STAGE[m]!.min, `${m}분: 최소 ${w.min} < 사무실 ${STAGE[m]!.min}`);
+    // 깨지는 테스트(lvHp)는 두 스테이지에 같이 나오므로 레벨 1 의 체력으로 견줘도 된다
+    assert.ok(hpPerSecond('basement', m) >= hpPerSecond('office', m), `${m}분: 1초에 체력 ${hpPerSecond('basement', m).toFixed(0)} < 사무실 ${hpPerSecond('office', m).toFixed(0)}`);
+  }
 });
 
 test('hello.stage 와 stage 메시지: 목록 안의 정수만 받는다', () => {

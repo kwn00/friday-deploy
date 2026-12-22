@@ -176,13 +176,18 @@ export const STAGE: readonly Wave[] = [
   { types: ['tech_debt', 'mem_leak', 'merge_hell'], min: 300, interval: 0.1, boss: { type: 'spaghetti', chest: [1, 3, 10, 100] }, events: [ring(1, 40)] },
 ];
 
-/** 레거시 지하실(0.8.0)의 웨이브. 1스테이지보다 적이 많고 빨리 세진다 (체력도 STAGES 의 hpMul 만큼 더) */
+/**
+ * 레거시 지하실(0.8.0)의 웨이브. 1스테이지보다 적이 많고 빨리 세진다 (체력도 STAGES 의 hpMul 만큼 더).
+ * 2~4분은 1.0.1 에 낮췄다. 플레이어와 같은 속도라 떼어 놓을 수 없는 '주석 처리된 코드'가 2분부터 스무 마리 넘게 깔려서,
+ * 사람처럼 0.2초 늦게 움직이는 봇은 2분을 맞은 판의 열에 여덟이 그 1분에 쓰러졌고, 그것만 빼면 3분의 '매직 넘버'(1초에 4마리)가 다음 벽이었다.
+ * 이제 빠른 적은 4분에 셋 중 하나로 처음 나오고, 3분은 죽은 코드가 반이다. 벽이 다시 생기지 않는지는 stage.test.ts 가 본다
+ */
 const BASEMENT: readonly Wave[] = [
   { types: ['dead_code'], min: 15, interval: 1.0 },
   { types: ['dead_code', 'goto'], min: 30, interval: 1.0, boss: { type: 'boss_bug', chest: [1, 0, 0, 30] } },
-  { types: ['goto', 'commented_out'], min: 45, interval: 0.5, events: [swarm(1, 2, 6)] },
-  { types: ['magic_number'], min: 45, interval: 0.25 },
-  { types: ['magic_number', 'commented_out'], min: 40, interval: 1.0, boss: { type: 'boss_bug', chest: [1, 0, 5, 40] }, events: [swarm(0.15)] },
+  { types: ['goto', 'dead_code'], min: 45, interval: 0.5, events: [swarm(1, 2, 6)] },
+  { types: ['dead_code', 'magic_number'], min: 40, interval: 0.5 },
+  { types: ['magic_number', 'dead_code', 'commented_out'], min: 36, interval: 1.0, boss: { type: 'boss_bug', chest: [1, 0, 5, 40] }, events: [swarm(0.15)] },
   { types: ['commented_out', 'deprecated'], min: 25, interval: 1.0, events: [ring(1, 24)] },
   { types: ['deprecated', 'goto'], min: 50, interval: 0.5, boss: { type: 'y2k', chest: [1, 1, 5, 100] } },
   { types: ['dead_code', 'deprecated', 'magic_number'], min: 100, interval: 0.5, events: [swarm(0.7, 3, 8)] },
