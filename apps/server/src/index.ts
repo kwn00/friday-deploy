@@ -4,13 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { APP_VERSION, PROTOCOL_VERSION, greetingVersion, parseClientMsg, type ServerMsg } from '@friday-deploy/shared';
+import { CLOSE_RESTART, RESTART_REASON } from '@friday-deploy/shared';
 import { DEFAULT_CHARACTER, DEFAULT_STAGE, DEFAULT_STARTER, characterAt, isBoardId, stageAt, starterAt, type BoardId } from '@friday-deploy/shared';
 import { RoomManager, type Conn, type Room } from './room';
 import { LEADERBOARD_SEASON, type LeaderboardResponse, type UpgradeStatsResponse } from '@friday-deploy/shared';
 import { Leaderboard, MemoryStore, type LeaderboardStore } from './leaderboard';
 import { UpgradeStats, type StatsKind } from './stats';
 import { IpLimiter, SECURITY_HEADERS, TokenBucket, clientIp, issueSession, originAllowed, pathnameOf, queryOf, verifySession } from './security';
-import { sendFile } from './static';
+import { chooseFile, sendFile } from './static';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const CLIENT_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/dist');
@@ -25,6 +26,17 @@ const MAX_CONNS_PER_IP = 6;
 const MAX_HELD_PER_IP = 6;
 const HELLO_TIMEOUT_MS = 5000;
 const MAX_VIOLATIONS = 5;
+/**
+ * 종료 신호(SIGTERM)를 받고 끝낼 때까지의 최대 시간. Render 는 신호를 보내고 30초 뒤에 강제로 끝낸다 (기본값): 그 절반으로 잡는다.
+ * 평소에는 저장이 끝나는 대로 끝난다 (왕복 100ms 를 흉내 낸 DB 에서 방 40개의 기록과 통계를 저장하는 데 2초 안팎이었다).
+ * 다 쓰는 것은 DB 가 답하지 않을 때뿐이다: 잠든 DB 가 깨어나거나, 연결 시도 하나(10초)가 실패한 뒤 한 번 더 해 볼 만큼은 기다린다
+ */
+const SHUTDOWN_LIMIT_MS = 15_000;
+const SHUTDOWN_SAVE_MS = 13_000;
+/** 결과를 받은 화면이 닫힘에 답할 때까지 기다리는 시간. 바로 끝내면 보낸 결과가 도착하기 전에 연결이 끊길 수 있다 */
+const SHUTDOWN_SOCKET_MS = 3000;
+/** 종료 신호를 받았다: 새 연결·새 방을 받지 않는다 */
+let stopping = false;
 
 /**
  * 리더보드 저장소. DATABASE_URL 이 있으면 PostgreSQL 에 저장하고, 없으면 메모리에만 둔다
@@ -55,8 +67,11 @@ const rooms = new RoomManager((report) => {
   return rank;
 });
 const sessionLimiter = new IpLimiter(10, 0.5);
-/** 정적 파일 요청. 정상 방문은 한 번에 4~5개. 같은 주소에서 반복 요청으로 전송량 한도를 태우는 것을 늦춘다. */
-const staticLimiter = new IpLimiter(120, 4);
+/**
+ * 정적 파일 요청. 첫 방문은 한 번에 9개(화면 3, 아이콘·매니페스트 3, 서비스 워커와 새 버전 확인 등), 다시 오면 5개쯤이고 거의 304 다.
+ * 한 공유기 뒤의 스무 명 남짓이 한꺼번에 열어도 걸리지 않을 만큼 두고, 같은 주소에서 반복 요청으로 전송량 한도를 태우는 것을 늦춘다.
+ */
+const staticLimiter = new IpLimiter(240, 4);
 const connsPerIp = new Map<string, number>();
 const bump = (map: Map<string, number>, ip: string, by: 1 | -1): void => {
   const n = (map.get(ip) ?? 0) + by;
@@ -90,6 +105,7 @@ const MIME: Record<string, string> = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
 };
 
@@ -153,20 +169,27 @@ function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string
   let file = path.join(CLIENT_DIST, path.normalize(rel));
   // 경로 탈출(path traversal) 방지
   if (file !== CLIENT_DIST && !file.startsWith(CLIENT_DIST + path.sep)) return json(res, 403, { error: 'forbidden' });
-  if (!existsSync(file) || statSync(file).isDirectory()) file = path.join(CLIENT_DIST, 'index.html');
+  const isAsset = file.startsWith(path.join(CLIENT_DIST, 'assets') + path.sep);
+  if (!existsSync(file) || statSync(file).isDirectory()) {
+    // 지난 버전의 JS·CSS (배포되는 사이에 옛 첫 화면을 받은 브라우저): 첫 화면을 대신 주지 않고 없다고 답한다
+    if (isAsset) return json(res, 404, { error: 'not_found' });
+    file = path.join(CLIENT_DIST, 'index.html');
+  }
   if (!existsSync(file)) return json(res, 404, { error: 'client_not_built' });
-  const ext = path.extname(file);
+  // 미리 압축해 둔 것과 ETag 를 고른다. 바뀌지 않았으면 내용 없이 304 (static.ts)
+  const chosen = chooseFile(file, req.headers['accept-encoding'], req.headers['if-none-match']);
   const headers = {
     ...SECURITY_HEADERS,
-    'Content-Type': MIME[ext] ?? 'application/octet-stream',
-    'Cache-Control': file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
+    ...(chosen.fresh ? {} : { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' }),
+    'Cache-Control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+    ...chosen.headers,
   };
-  if (req.method === 'HEAD') {
-    res.writeHead(200, headers);
+  if (chosen.fresh || req.method === 'HEAD') {
+    res.writeHead(chosen.fresh ? 304 : 200, headers);
     return void res.end();
   }
   // 받는 도중에 끊겨도 읽던 파일을 닫고, 파일을 열지 못해도(열린 파일이 너무 많음 등) 프로세스가 죽지 않게 한다 (static.ts)
-  sendFile(res, file, headers, (status) => json(res, status, { error: status === 404 ? 'not_found' : 'internal' }));
+  sendFile(res, chosen.file, headers, (status) => json(res, status, { error: status === 404 ? 'not_found' : 'internal' }));
 }
 
 function handleRequest(req: IncomingMessage, res: ServerResponse): void {
@@ -179,6 +202,8 @@ function handleRequest(req: IncomingMessage, res: ServerResponse): void {
     if (!originAllowed(req)) return json(res, 403, { error: 'forbidden_origin' });
     // 허용된 Origin 에만 CORS 응답 (클라이언트가 Vercel 등 다른 도메인에 있을 때). 쿠키는 쓰지 않으므로 credentials 불필요.
     const cors: Record<string, string> = req.headers.origin ? { 'Access-Control-Allow-Origin': req.headers.origin, Vary: 'Origin' } : {};
+    // 끝나는 중에는 새로 들어올 수 없다. 화면은 "잠시 후 다시" 라고 안내하거나, 다시 붙던 중이면 조금 뒤에 새 서버로 다시 시도한다
+    if (stopping) return json(res, 503, { error: 'restarting' }, { ...cors, 'Retry-After': '5' });
     if (!sessionLimiter.take(clientIp(req))) return json(res, 429, { error: 'rate_limited' }, cors);
     req.resume(); // 본문은 읽지 않는다
     return json(res, 200, { token: issueSession().token, v: PROTOCOL_VERSION }, cors);
@@ -257,7 +282,7 @@ server.keepAliveTimeout = 120_000;
 // permessage-deflate 는 기본으로 끈다. 켜면 모든 프레임이 양방향으로 zlib 을 거치는데, CPU 가 약한 서버
 // (Render 무료: 0.1 CPU)에서는 평범한 접속 36개만으로 처리가 밀려 하트비트가 전원을 끊는 것이 실측으로 확인됐다
 // (끄면 72개에서도 지연만 늘어난다). 전송량은 압축 대신 스냅샷 이진 인코딩(shared/codec.ts)으로 줄인다.
-// CPU 여유가 있는 서버에서만 WS_COMPRESS=1 로 켠다. clientMaxWindowBits 는 숫자로 지정하지 않는다:
+// WS_COMPRESS=1 은 켜지 않는다: 1.1.0 부터는 달라진 것만 보내서 압축하면 오히려 조금 커지고(104%) CPU 만 쓴다. clientMaxWindowBits 는 숫자로 지정하지 않는다:
 // ws 는 그 파라미터를 제안하지 않는 브라우저(Firefox 등)의 핸드셰이크를 400 으로 거부한다.
 const wss = new WebSocketServer({
   noServer: true,
@@ -273,6 +298,7 @@ function reject(socket: import('node:stream').Duplex, status: string): void {
 server.on('upgrade', (req, socket, head) => {
   try {
     if (pathnameOf(req.url) !== '/ws') return reject(socket, '404 Not Found');
+    if (stopping) return reject(socket, '503 Service Unavailable');
     if (!originAllowed(req)) return reject(socket, '403 Forbidden');
     const ip = clientIp(req);
     if (wss.clients.size >= MAX_CONNS_TOTAL || (connsPerIp.get(ip) ?? 0) >= MAX_CONNS_PER_IP) {
@@ -479,14 +505,28 @@ function onConnection(ws: WebSocket, ip: string): void {
   ws.on('error', () => ws.terminate());
 }
 
-// 배포·재시작 때 아직 저장하지 못한 기록을 마저 쓰고 끝낸다 (최대 3초)
+/** 열려 있던 연결이 모두 닫힐 때까지 (길어야 ms 만큼) 기다린다 */
+async function socketsClosed(ms: number): Promise<void> {
+  for (const until = Date.now() + ms; wss.clients.size > 0 && Date.now() < until; ) await new Promise((r) => setTimeout(r, 25));
+}
+
+// 배포·재시작 때: 하던 판을 여기까지로 끝내 기록하고, 하던 사람에게 결과와 까닭을 보내고, 저장을 마친 뒤 끝낸다 (최대 SHUTDOWN_LIMIT_MS)
 // (이 신호가 서버까지 오려면 node 가 직접 떠 있어야 한다: render.yaml 의 startCommand 참고)
-process.once('SIGTERM', () => {
+// 신호가 또 와도 하던 저장을 마친다: once 로 받으면 두 번째 신호는 Node 의 기본 동작(바로 죽음)이 되어, 화면에는 순위까지 알린 판이 저장되지 않는다
+process.on('SIGTERM', () => {
+  if (stopping) return;
   const at = Date.now();
-  console.log('[server] SIGTERM: 남은 기록을 저장하고 끝냅니다');
-  setTimeout(() => process.exit(0), 3000).unref();
+  stopping = true;
+  setTimeout(() => {
+    console.error(`[server] ${SHUTDOWN_LIMIT_MS / 1000}초 안에 끝내지 못해 그대로 끝냅니다 (저장하지 못한 기록 ${leaderboard.unsaved}개)`);
+    process.exit(0);
+  }, SHUTDOWN_LIMIT_MS).unref();
+  const done = rooms.shutdown(leaderboard.persistent);
+  // 방에 들어가지 않은 연결도 닫는다 (방의 연결은 위에서 닫혔다: 다시 닫아도 아무 일도 없다)
+  for (const ws of wss.clients) ws.close(CLOSE_RESTART, RESTART_REASON);
+  console.log(`[server] SIGTERM: 방 ${done.rooms}개를 닫고(하던 판 ${done.runs}개는 여기까지로 기록) 남은 기록을 저장한 뒤 끝냅니다`);
   // 리더보드 기록과 통계를 함께 마저 쓰고(기록이 통계를 기다리지 않게), 그다음에 같은 저장소를 한 번 닫는다
-  void Promise.allSettled([leaderboard.flushAll(2400), stats.close(2400)])
+  void Promise.allSettled([socketsClosed(SHUTDOWN_SOCKET_MS), leaderboard.flushAll(SHUTDOWN_SAVE_MS), stats.close(SHUTDOWN_SAVE_MS)])
     .then(() => leaderboard.close(0))
     .finally(() => {
       console.log(`[server] 종료 (${Date.now() - at}ms)`);

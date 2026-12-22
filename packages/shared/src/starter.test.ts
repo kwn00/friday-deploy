@@ -190,13 +190,14 @@ test('시뮬레이션: 시작 무기는 판이 시작되기 전(월드가 돌기
   assert.equal(p.up.ai_agent, undefined);
 });
 
-test('시작 무기의 진화 길: 롤백·AI 에이전트로 시작해도 최대 단계 + 짝이면 다음 상자에서 진화한다. 시작 무기(기록)는 진화 전 무기로 남는다', () => {
-  // 진화가 있는 후보는 레벨업 카드·타일 안내와 같은 진화로 간다 (방화벽은 아직 없다: 0.4.1)
+test('시작 무기의 진화 길: 어느 무기로 시작해도 최대 단계 + 짝이면 다음 상자에서 진화한다. 시작 무기(기록)는 진화 전 무기로 남는다', () => {
+  // 후보는 모두 진화가 있다 (방화벽은 1.1.0 부터). 레벨업 카드·타일 안내와 같은 진화로 간다
   const paths = STARTER_WEAPONS.flatMap((id) => evolutionsUsing(id).map((e) => [id, e.id, e.with] as const));
   assert.deepEqual(paths, [
     ['console_log', 'debugger', 'test_coverage'],
     ['rollback', 'git_reset', 'deploy_prayer'],
     ['ai_agent', 'agi', 'side_project'],
+    ['firewall', 'do_not_disturb', 'work_life'],
   ]);
   for (const [start, evolved, pair] of paths) {
     assert.ok(EVOLUTIONS.some((e) => e.id === evolved && e.from.length === 1), `${evolved}: 합치기가 아니라 무기 하나의 진화`);

@@ -793,6 +793,25 @@ body {
 .status--info {
   color: var(--muted);
 }
+/* 안내 줄 안의 작은 버튼 (새 버전 안내의 새로고침). 누르는 자리는 손가락 크기로, 줄 높이는 그대로 둔다 */
+.status__btn {
+  margin: -16px -6px;
+  padding: 16px 6px;
+  font: inherit;
+  line-height: inherit;
+  color: var(--yellow);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.status__btn:focus-visible {
+  outline: var(--px) solid var(--yellow);
+  outline-offset: -12px;
+}
 
 /* 패널 오른쪽 위 모서리의 작은 버튼 (레벨업 선택 중에도 메뉴를 열 수 있게) */
 .panel--levelup {
@@ -971,6 +990,22 @@ body {
   padding: 6px 12px;
 }
 
+/* 결과 화면의 버튼: 다시 하기는 한 줄 전체, 나머지는 한 줄에 둘씩 (남는 하나는 한 줄 전체). 공유 버튼이 있어도 줄 수는 없을 때와 같다:
+   순위에 올랐으면 순위표·공유 / 처음으로, 아니면 공유·처음으로 */
+.panel--over .buttons {
+  display: flex;
+  flex-wrap: wrap;
+}
+.panel--over .btn {
+  flex: 1 1 calc(50% - 4px);
+  min-width: 0;
+  padding-inline: 6px;
+  word-break: keep-all;
+}
+.panel--over .btn--primary {
+  flex-basis: 100%;
+}
+
 /* 결과 화면의 순위 안내 */
 .place {
   margin: 0 0 12px;
@@ -983,6 +1018,7 @@ body {
 }
 .hint--result {
   margin: -6px 0 12px;
+  word-break: keep-all;
 }
 /* 결과 화면의 새 업적. 열린 것이 있는 줄은 눈에 띄게: 30분을 채운 판은 알림을 볼 틈이 없어 여기서 처음 안다 */
 .newachv {
@@ -1468,15 +1504,24 @@ body {
   .buttons {
     grid-template-columns: 1fr 1fr;
   }
-  /* 레벨업: 세로가 모자라니 제목 둘레를 줄이고, 선택지는 나란히 (4개면 2×2 로, 아이콘은 왼쪽에) */
+  /* 레벨업: 세로가 모자라니 제목 둘레를 줄이고, 안내와 칸 수는 한 줄에, 선택지는 나란히 (4개면 2×2 로, 아이콘은 왼쪽에).
+   * 진화 안내가 두 줄인 패시브가 넷이어도(1.1.0) 높이 320px 에 스크롤 없이 들어가게 */
+  .panel--levelup {
+    padding: 6px 12px;
+  }
+  /* 메뉴 버튼은 제목 줄로 올린다 (바로 아래 안내 줄의 글자와 붙지 않게. 누르는 크기는 그대로) */
+  .panel--levelup .panel__corner {
+    top: -6px;
+    right: 0;
+  }
   .panel--levelup .panel__title {
     font-size: 18px;
+    line-height: 1.2;
   }
-  .panel--levelup .panel__sub {
-    margin: 2px 0 4px;
-  }
-  .slots {
-    margin: 0 0 6px;
+  .panel--levelup .panel__sub,
+  .panel--levelup .slots {
+    display: inline-block;
+    margin: 1px 4px 4px;
   }
   .offers,
   .offers[data-n='4'] {
@@ -1485,6 +1530,7 @@ body {
   }
   .offers[data-n='4'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 4px;
   }
   .offers[data-n='1'] {
     grid-template-columns: minmax(0, 240px);
@@ -1504,8 +1550,14 @@ body {
     font-size: 24px;
   }
   .offers[data-n='4'] .offer {
-    grid-template-columns: 32px minmax(0, 1fr);
+    grid-template-columns: 28px minmax(0, 1fr);
+    column-gap: 6px;
+    align-content: center;
+    padding: 3px 6px;
     text-align: left;
+  }
+  .offers[data-n='4'] .offer__desc {
+    line-height: 1.35;
   }
   .offers[data-n='4'] .offer__icon {
     grid-row: 1 / 3;
@@ -1558,8 +1610,9 @@ body {
   .board__close {
     order: 2;
   }
-  /* 결과 화면: 보이는 버튼(2개, 순위에 오르면 '순위표 보기'까지 3개)을 모두 한 줄에. 두 줄이면 셋째('처음으로')가 화면 밖으로 밀린다 */
+  /* 결과 화면: 보이는 버튼(3개, 순위에 오르면 '순위표 보기'까지 4개)을 모두 한 줄에. 두 줄이면 뒤의 것이 화면 밖으로 밀린다 */
   .panel--over .buttons {
+    display: grid;
     grid-template-columns: none;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
@@ -1574,12 +1627,12 @@ body {
   .panel--over .result dd + dt {
     margin-left: 16px;
   }
-  /* 칸이 좁아 글자가 두 줄이 되므로, 작은 글씨('리더보드')는 낱말 중간에서 끊기지 않게 아랫줄에 (타이틀 버튼과 같다) */
+  /* 칸이 좁아 글자가 두 줄이 되므로, 글자를 줄여 한 줄짜리 버튼 높이에 담는다 */
   .panel--over .btn {
-    word-break: keep-all;
-  }
-  .panel--over .btn small {
-    display: block;
+    min-height: 44px;
+    padding: 4px;
+    font-size: 12px;
+    line-height: 1.25;
   }
   .place {
     margin-bottom: 8px;
@@ -1594,11 +1647,66 @@ body {
   }
 }
 
-/* 좁은 가로 화면(480×320 등): 왼쪽 위 새로고침 버튼이 제목·안내 글자를 가리지 않게 글자를 그만큼 오른쪽으로 비켜 둔다 */
-@media (orientation: landscape) and (max-height: 480px) and (max-width: 559px) {
-  .panel--levelup .panel__title,
+/* 가로로 든 휴대폰(480×320 ~ 767px): 왼쪽 위 새로고침 버튼이 제목·안내 글자를 가리지 않게 글자를 그만큼 오른쪽으로 비켜 둔다 */
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 767px) {
+  .panel--levelup .panel__title {
+    padding: 0 40px 0 124px;
+  }
   .panel--levelup .panel__sub {
-    padding-left: 132px;
+    margin-left: 124px;
+  }
+}
+/* 짧은 세로 화면(320×568, 360×640 등)의 레벨업: 카드 네 장(진화 안내가 두 줄인 패시브 포함)이 스크롤 없이 들어가게 둘레를 줄이고,
+ * 칸 수는 카드 위 대신 새로고침 버튼 옆에 둔다 */
+@media (orientation: portrait) and (max-height: 699px), (max-width: 479px) and (max-height: 699px) {
+  .panel--levelup {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 6px 10px;
+  }
+  .panel--levelup > * {
+    grid-column: 1 / -1;
+  }
+  .panel--levelup .panel__corner {
+    top: -6px;
+    right: 0;
+  }
+  .panel--levelup .panel__title {
+    font-size: 18px;
+    line-height: 1.2;
+  }
+  .panel--levelup .panel__sub {
+    margin: 2px 0 6px;
+  }
+  .panel--levelup .offers {
+    gap: 4px;
+  }
+  .panel--levelup .offer {
+    grid-template-columns: 28px minmax(0, 1fr);
+    column-gap: 6px;
+    padding: 3px 6px;
+  }
+  .panel--levelup .offer__desc {
+    line-height: 1.3;
+  }
+  .panel--levelup .offer__evo {
+    line-height: 1.3;
+  }
+  .panel--levelup .slots {
+    grid-row: 4;
+    grid-column: 1;
+    margin: 4px 0 0;
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+  .panel--levelup .reroll {
+    grid-row: 4;
+    grid-column: 2;
+    margin-top: 4px;
+  }
+  .reroll__btn {
+    min-width: 0;
   }
 }
 /* 입력 장치에 따른 안내 문구 (화면 크기가 아니라 포인터 종류 기준) */
@@ -1660,6 +1768,34 @@ body {
 .version:focus-visible {
   outline: var(--px) solid var(--yellow);
   outline-offset: calc(var(--px) * -1);
+}
+/* 앱으로 설치: 조작 안내의 자리에 대신 보인다. 누르는 자리는 44px 이지만 차지하는 높이는 안내 한 줄과 같다 (패널이 길어지지 않게).
+   상태 문구(연결 중, 오류)가 뜨면 비켜 준다 */
+.install {
+  display: block;
+  min-height: 44px;
+  margin: 0 auto -15.5px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.install:hover {
+  color: var(--text);
+}
+.install:focus-visible {
+  outline: var(--px) solid var(--yellow);
+  outline-offset: calc(var(--px) * -1);
+}
+.install:not(.hidden) ~ .hint,
+.install:has(~ .status:not(:empty)) {
+  display: none;
 }
 .panel.panel--notes {
   max-width: 400px;
@@ -1895,6 +2031,9 @@ body {
   }
   .title__foot .version--left {
     text-align: left;
+  }
+  .title__foot .install {
+    margin-block: 0;
   }
   .title__foot .hint,
   .title__foot .status {

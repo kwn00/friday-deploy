@@ -73,7 +73,7 @@ import {
 } from './content';
 import { DEFAULT_STARTER, isStarter, type StarterId } from './content';
 import { DEFAULT_CHARACTER, isCharacter, type CharacterId } from './characters';
-import { Grid, auraRadius, duckState, hatchWatch, petPosition, runWeapons, updateShots, updateZones } from './combat';
+import { Grid, auraRadius, duckState, hatchWatch, insertKey, petPosition, runWeapons, shieldWeapon, updateShots, updateZones } from './combat';
 import { curseOf, effectiveStats, extraOfferChanceOf, growthOf, healAmountOf, hitDamage, luckOf, lv, maxHpOf, moveSpeedOf, pickupOf, recoveryOf } from './stats';
 import type { Offer, Snapshot } from './protocol';
 import { derivedSecret, sfc32, type Rand, type Seed } from './rng';
@@ -151,12 +151,14 @@ export interface Player {
   shield: number;
   /** 한 대 맞은 뒤(또는 레벨업 선택·상자·방패 직후) 피해를 받지 않는 남은 시간(초) */
   iframe: number;
-  /** 2단계 인증 방패: 남은 수. 맞을 때 피해 대신 하나 줄고 잠깐 무적이 된다 */
+  /** 2단계 인증(보안 키) 방패: 남은 수. 맞을 때 피해 대신 하나 줄고 잠깐 무적이 된다 */
   charges: number;
   /** 이번 틱에 방패가 한 대를 막았다: 이어서 도는 무기 차례에 둘레로 반격한다 (combat.ts 의 runWeapons) */
   parry: boolean;
-  /** 쉬지 않고 움직인 시간(초). 스프린트가 세지는 데 쓴다 */
+  /** 쉬지 않고 움직인 시간(초). 스프린트와 해커톤이 세지는 데 쓴다 */
   moveTime: number;
+  /** 방해 금지 모드가 버그를 태워 모은, 아직 주지 않은 체력 (1초 몫까지. combat.ts 의 runWeapons) */
+  calm: number;
   /** 러버덕이 돌고 있는 남은 시간(초). 0 이면 쉬는 중 */
   duckOn: number;
   /** 코드 프리즈가 다음에 쏠 방향 (시곗바늘 12칸 중 하나) */
@@ -489,6 +491,7 @@ export function addPlayer(
     charges: 0,
     parry: false,
     moveTime: 0,
+    calm: 0,
     duckOn: 0,
     freezeDir: 0,
     trailX: Number.NaN,
@@ -806,7 +809,8 @@ function openChest(world: World, p: Player, odds: ChestOdds): void {
 /**
  * 진화: 재료 무기를 칸에서 빼고 진화한 무기를 넣는다 (짝 패시브는 그대로). 바로 한 번 쓴다.
  * 24시간 모니터링은 재료를 빼기 전에 감시 새를 띄운다: 카나리아의 id 와 각도를 이어받아, 이 틱의 스냅샷부터 같은 새로 보인다
- * (예전에는 다음에 무기가 돌 때 정해져서, 진화한 틱과 곧바로 레벨업을 고르는 동안 새가 보이지 않았다)
+ * (예전에는 다음에 무기가 돌 때 정해져서, 진화한 틱과 곧바로 레벨업을 고르는 동안 새가 보이지 않았다).
+ * 보안 키는 방패를 바로 가득 채운다. 걸은 시간(해커톤)은 플레이어의 것이라 그대로 이어지고, 이미 땅에 있던 발자국은 제 시간만큼 남는다
  */
 function evolve(world: World, p: Player, evo: Evolution): void {
   if (evo.id === 'monitoring') hatchWatch(world, p);
@@ -817,6 +821,7 @@ function evolve(world: World, p: Player, evo: Evolution): void {
   }
   p.up[evo.id] = 1;
   p.cd[evo.id] = 0;
+  if (evo.id === 'security_key') insertKey(p);
 }
 
 /** 쓰러질 순간에 부활을 하나 써서 그 자리에서 되살아난다 */
@@ -1283,7 +1288,7 @@ function advance(world: World, dt: number): void {
     // 2단계 인증 방패가 있으면 피해 대신 하나를 쓰고 더 오래 무적이 된다. 이어서 도는 무기 차례에 둘레로 반격한다 (runWeapons)
     if (target.charges > 0) {
       target.charges--;
-      target.iframe = Math.max(INVULN_SECONDS, effectiveStats(target, 'two_factor').dur);
+      target.iframe = Math.max(INVULN_SECONDS, effectiveStats(target, shieldWeapon(target)).dur);
       target.parry = true;
       continue;
     }
@@ -1436,6 +1441,9 @@ function segmentDist(px: number, py: number, ax: number, ay: number, bx: number,
 const CANARY = SHOT_KINDS.indexOf('canary');
 const OWL = SHOT_KINDS.indexOf('owl');
 const WATCH = SHOT_KINDS.indexOf('watch');
+/** 적과 투사체 종류의 통신 번호. 스냅샷마다 적 수백 마리의 번호를 목록에서 찾지 않게 미리 만들어 둔다 (서버 CPU) */
+const ENEMY_NO = new Map<EnemyId, number>(ENEMY_IDS.map((id, i) => [id, i]));
+const SHOT_NO = new Map<ShotKind, number>(SHOT_KINDS.map((kind, i) => [kind, i]));
 
 /** 화면에 보일 피해 숫자 (정수, 1 이상. 아주 큰 값은 자른다: 한 바이트 남짓으로 보내려고) */
 const dmgShown = (d: number | undefined): number => Math.max(1, Math.min(99999, Math.round(d ?? 0)));
@@ -1515,14 +1523,15 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
     ]);
   }
   const ev2 = ENEMY_VIEW_RADIUS * ENEMY_VIEW_RADIUS;
+  // 적·투사체·경험치의 자리는 반올림하지 않고 그대로 둔다: 부호화할 때(codec.ts) 1/4 픽셀 격자로 한 번만 반올림한다
   for (const e of world.enemies) {
     const d2 = (e.x - cx) ** 2 + (e.y - cy) ** 2;
     if (d2 > (EN[e.type].boss ? v2 : ev2)) continue;
-    snap.e.push([e.id, ENEMY_IDS.indexOf(e.type), r1(e.x), r1(e.y), e.hit ? 1 : 0, e.frozen > 0 ? 1 : 0, e.hit ? dmgShown(e.dmgTick) : 0, e.hit && e.critTick ? 1 : 0]);
+    snap.e.push([e.id, ENEMY_NO.get(e.type)!, e.x, e.y, e.hit ? 1 : 0, e.frozen > 0 ? 1 : 0, e.hit ? dmgShown(e.dmgTick) : 0, e.hit && e.critTick ? 1 : 0]);
     // 보스 체력바: 남은 비율만 (올림: 조금이라도 남았으면 1 이상)
     if (EN[e.type].boss && !EN[e.type].killRes) snap.b.push([e.id, Math.max(1, Math.min(100, Math.ceil((e.hp / (e.maxHp ?? e.hp)) * 100)))]);
   }
-  for (const s of world.shots) if (near(s.x, s.y)) snap.s.push([s.id, SHOT_KINDS.indexOf(s.kind), r1(s.x), r1(s.y), evolutionOf(s.w) ? 1 : 0]);
+  for (const s of world.shots) if (near(s.x, s.y)) snap.s.push([s.id, SHOT_NO.get(s.kind)!, s.x, s.y, evolutionOf(s.w) ? 1 : 0]);
   // 카나리아·부엉이·감시 새: 서버에서는 위치만 계산하는 것이라 목록에 없다. 보이는 사람에게 투사체처럼 보낸다
   // (24시간 모니터링은 감시 새 한 마리만 보낸다. 재료였던 두 새는 진화하면 없어진다)
   for (const p of world.players.values()) {
@@ -1530,13 +1539,13 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
     const watch = p.pets.monitoring;
     if (watch !== undefined && lv(p, 'monitoring') > 0) {
       const [x, y] = petPosition(world, p, 'monitoring');
-      if (near(x, y)) snap.s.push([watch, WATCH, r1(x), r1(y), 1]);
+      if (near(x, y)) snap.s.push([watch, WATCH, x, y, 1]);
     }
     for (const w of ['canary', 'night_owl'] as const) {
       const id = p.pets[w];
       if (id === undefined || lv(p, w) === 0) continue;
       const [x, y] = petPosition(world, p, w);
-      if (near(x, y)) snap.s.push([id, w === 'canary' ? CANARY : OWL, r1(x), r1(y), 0]);
+      if (near(x, y)) snap.s.push([id, w === 'canary' ? CANARY : OWL, x, y, 0]);
     }
   }
   // 바닥 영역: 아직 보내지 않은 것 중 조금이라도 보이는 것 (크기만큼 넓게 본다). 한 번만, 남는 시간과 함께 보낸다
@@ -1552,16 +1561,17 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
   for (const g of world.gone) if (g.tick > after) snap.zr.push(g.id);
   // 방금 쓰러진 적의 마지막 피해 (화면 바로 바깥까지, 한 번만)
   for (const f of world.fallen) if (f.tick > after && (f.x - cx) ** 2 + (f.y - cy) ** 2 <= ev2) snap.k.push([f.id, dmgShown(f.dmg), f.crit ? 1 : 0]);
-  // 끌려오는 경험치는 움직이므로 소수 좌표로 보낸다 (전송 크기는 같다: 어차피 1/16 픽셀 정수로 부호화한다)
-  // 색 단계 순서로 싣는다 (이진 스냅샷이 단계별로 묶어 보내므로, 풀었을 때와 같은 순서가 되게)
-  const tierOf = (g: Gem): 0 | 1 | 2 => gemTier(g.v);
-  // 경험치는 화면 바로 바깥(ENEMY_VIEW_RADIUS)까지만 보낸다: 400 개까지 쌓여 스냅샷에서 가장 큰 몫이다.
+  // 경험치는 색 단계 순서로 싣는다 (화면에서 값이 큰 것이 위에 그려진다).
+  // 경험치는 화면 바로 바깥(ENEMY_VIEW_RADIUS)까지만 보낸다: 땅에 400 개까지 쌓인다.
   // 일반 적과 같은 범위라, 화면이 스냅샷 중심보다 앞서 갈 때(움직이는 중) 화면 가장자리 몇 픽셀에서 늦게 보일 수 있다
-  const gems: Gem[] = [];
-  for (const g of world.gems) if ((g.x - cx) ** 2 + (g.y - cy) ** 2 <= ev2) gems.push(g);
-  for (let tier = 0; tier < 3; tier++) {
-    for (const g of gems) if (tierOf(g) === tier) snap.g.push([g.id, r1(g.x), r1(g.y), tier]);
+  const tiers: [Snapshot['g'], Snapshot['g'], Snapshot['g']] = [snap.g, [], []];
+  for (const g of world.gems) {
+    if ((g.x - cx) ** 2 + (g.y - cy) ** 2 > ev2) continue;
+    const tier = gemTier(g.v);
+    tiers[tier].push([g.id, g.x, g.y, tier]);
   }
+  for (const g of tiers[1]) snap.g.push(g);
+  for (const g of tiers[2]) snap.g.push(g);
   for (const h of world.heals) if (near(h.x, h.y)) snap.h.push([h.id, Math.round(h.x), Math.round(h.y)]);
   // 필드 아이템은 거리와 상관없이 모두에게 보낸다: 찾아가라고 놓는 것이라 숨길 정보가 아니다 (최대 MAX_FIELD_ITEMS + MAX_MAGNETS 개).
   // 보물상자는 미니맵 범위의 두 배 안의 것만 (보스는 가까이서 쓰러지므로 대개 그 안이다. 최대 MAX_CHESTS 개)

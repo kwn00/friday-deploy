@@ -1,40 +1,75 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EVOLUTIONS, UPGRADES, UPGRADE_IDS } from '@friday-deploy/shared';
-import { evolveHint, readyMaterials } from './evolve';
+import { EVOLUTIONS, UPGRADES, UPGRADE_IDS, evolutionsUsing, type UpgradeId } from '@friday-deploy/shared';
+import { evolveHints, readyMaterials } from './evolve';
 
 test('진화 안내: 재료 무기·짝 패시브·합치기마다 알맞은 문구, 이미 진화했거나 재료가 아니면 없다', () => {
-  assert.equal(evolveHint('console_log', {}), '✨ 진화: 최대 단계 + 🧪 테스트 커버리지 → 🐞 디버거');
-  assert.equal(evolveHint('test_coverage', { console_log: 3 }), '✨ 진화: 🖨️ console.log() 최대 단계와 함께 → 🐞 디버거');
-  assert.equal(evolveHint('canary', {}), '✨ 합치기: 🦉 야근 부엉이와 둘 다 최대 단계 → 🕐 24시간 모니터링');
-  assert.equal(evolveHint('night_owl', {}), '✨ 합치기: 🐤 카나리아와 둘 다 최대 단계 → 🕐 24시간 모니터링');
-  assert.equal(evolveHint('multicast', {}), '✨ 합치기: 📡 브로드캐스트와 둘 다 최대 단계 → 🌊 패킷 플러딩');
-  assert.equal(evolveHint('prod_hotfix', {}), '✨ 진화: 💧 핫픽스 최대 단계와 함께 → 🌋 금요일 배포');
+  const one = (id: UpgradeId, up = {}): string | undefined => {
+    const hints = evolveHints(id, up);
+    assert.ok(hints.length <= 1, `${id}: ${hints.length}줄`);
+    return hints[0];
+  };
+  assert.equal(one('console_log'), '✨ 진화: 최대 단계 + 🧪 테스트 커버리지 → 🐞 디버거');
+  assert.equal(one('test_coverage', { console_log: 3 }), '✨ 진화: 🖨️ console.log() 최대 단계와 함께 → 🐞 디버거');
+  assert.equal(one('canary'), '✨ 합치기: 🦉 야근 부엉이와 둘 다 최대 단계 → 🕐 24시간 모니터링');
+  assert.equal(one('night_owl'), '✨ 합치기: 🐤 카나리아와 둘 다 최대 단계 → 🕐 24시간 모니터링');
+  assert.equal(one('multicast'), '✨ 합치기: 📡 브로드캐스트와 둘 다 최대 단계 → 🌊 패킷 플러딩');
+  assert.equal(one('prod_hotfix'), '✨ 진화: 💧 핫픽스 최대 단계와 함께 → 🌋 금요일 배포');
   // 0.4.0 에 더한 진화
-  assert.equal(evolveHint('rollback', {}), '✨ 진화: 최대 단계 + 🙏 배포 기도 → ⏪ git reset --hard');
-  assert.equal(evolveHint('deploy_prayer', {}), '✨ 진화: ↩️ 롤백 최대 단계와 함께 → ⏪ git reset --hard');
-  assert.equal(evolveHint('regex', {}), '✨ 진화: 최대 단계 + 🚀 CDN → 🔎 grep -r');
-  assert.equal(evolveHint('cdn', {}), '✨ 진화: 🔣 정규표현식 최대 단계와 함께 → 🔎 grep -r');
-  assert.equal(evolveHint('ai_agent', {}), '✨ 진화: 최대 단계 + 📚 사이드 프로젝트 → 🧠 AGI');
-  assert.equal(evolveHint('side_project', {}), '✨ 진화: 🤖 AI 에이전트 최대 단계와 함께 → 🧠 AGI');
+  assert.equal(one('rollback'), '✨ 진화: 최대 단계 + 🙏 배포 기도 → ⏪ git reset --hard');
+  assert.equal(one('deploy_prayer'), '✨ 진화: ↩️ 롤백 최대 단계와 함께 → ⏪ git reset --hard');
+  assert.equal(one('regex'), '✨ 진화: 최대 단계 + 🚀 CDN → 🔎 grep -r');
+  assert.equal(one('cdn'), '✨ 진화: 🔣 정규표현식 최대 단계와 함께 → 🔎 grep -r');
+  assert.equal(one('ai_agent'), '✨ 진화: 최대 단계 + 📚 사이드 프로젝트 → 🧠 AGI');
   // 0.6.0 에 더한 진화
-  assert.equal(evolveHint('ctrl_x', {}), '✨ 진화: 최대 단계 + 📋 Stack Overflow → 📑 복붙 코딩');
-  assert.equal(evolveHint('coffee', {}), '✨ 진화: 🧊 코드 프리즈 최대 단계와 함께 → ❄️ 절대 영도');
-  assert.equal(evolveHint('git_fork', {}), '✨ 진화: 🧵 멀티스레드 최대 단계와 함께 → 💣 포크 폭탄');
-  assert.equal(evolveHint('sprint', {}), null, '진화가 없는 무기');
-  assert.equal(evolveHint('snapshot', {}), null, '짝이 아닌 패시브');
-  assert.equal(evolveHint('test_coverage', { debugger: 1 }), null, '이미 진화했으면 알리지 않는다');
+  assert.equal(one('ctrl_x'), '✨ 진화: 최대 단계 + 📋 Stack Overflow → 📑 복붙 코딩');
+  assert.equal(one('git_fork'), '✨ 진화: 🧵 멀티스레드 최대 단계와 함께 → 💣 포크 폭탄');
+  // 1.1.0 에 더한 진화
+  assert.equal(one('rubber_duck'), '✨ 진화: 최대 단계 + ⏳ keep-alive → 🧐 코드 리뷰');
+  assert.equal(one('firewall'), '✨ 진화: 최대 단계 + 🧘 워라밸 → 🔕 방해 금지 모드');
+  assert.equal(one('commit_history'), '✨ 진화: 최대 단계 + 📚 사이드 프로젝트 → 🌱 잔디 심기');
+  assert.equal(one('two_factor'), '✨ 진화: 최대 단계 + ⌨️ 기계식 키보드 → 🔑 보안 키');
+  assert.equal(one('sprint'), '✨ 진화: 최대 단계 + ☕ 아이스 아메리카노 → 🌃 해커톤');
+  assert.equal(one('snapshot'), undefined, '짝이 아닌 패시브');
+  assert.equal(one('test_coverage', { debugger: 1 }), undefined, '이미 진화했으면 알리지 않는다');
+});
+
+test('진화 안내: 두 진화의 짝인 패시브는 두 줄, 내가 가진 무기의 것이 위에. 이룬 진화는 빠진다 (1.1.0)', () => {
+  const socket = '✨ 진화: 🏓 핑퐁 최대 단계와 함께 → 🔌 웹소켓';
+  const review = '✨ 진화: 🦆 러버덕 최대 단계와 함께 → 🧐 코드 리뷰';
+  assert.deepEqual(evolveHints('keep_alive', {}), [socket, review], '가진 무기가 없으면 목록 순서');
+  assert.deepEqual(evolveHints('keep_alive', { rubber_duck: 2 }), [review, socket], '가진 무기의 것이 먼저');
+  assert.deepEqual(evolveHints('keep_alive', { rubber_duck: 2, ping_pong: 1 }), [socket, review], '둘 다 가졌으면 목록 순서');
+  assert.deepEqual(evolveHints('keep_alive', { websocket: 1 }), [review], '웹소켓은 이미 이뤘다');
+  assert.deepEqual(evolveHints('keep_alive', { websocket: 1, code_review: 1 }), []);
+  // 레벨업 카드에는 두 줄일 때만 짧게 쓴다
+  assert.deepEqual(evolveHints('keep_alive', { rubber_duck: 2 }, true), ['✨ 🦆 러버덕 → 🧐 코드 리뷰', '✨ 🏓 핑퐁 → 🔌 웹소켓']);
+  assert.deepEqual(evolveHints('keep_alive', { websocket: 1 }, true), [review], '한 줄이면 원래 문구');
+  assert.deepEqual(evolveHints('rubber_duck', {}, true), evolveHints('rubber_duck', {}));
+  for (const [id, both] of [
+    ['work_life', ['wfh', 'do_not_disturb']],
+    ['side_project', ['agi', 'grass']],
+    ['mech_keyboard', ['hmr', 'security_key']],
+    ['coffee', ['absolute_zero', 'hackathon']],
+  ] as const) {
+    const hints = evolveHints(id, {});
+    assert.equal(hints.length, 2, id);
+    for (const [k, e] of both.entries()) assert.ok(hints[k]!.endsWith(`→ ${UPGRADES[e].icon} ${UPGRADES[e].name}`), `${id}: ${hints[k]}`);
+  }
 });
 
 test('진화 안내: 짝이 있는 모든 것에 문구가 있고, 휴대폰 선택지 카드에 들어갈 만큼 짧다', () => {
-  const used = new Set(EVOLUTIONS.flatMap((e) => [...e.from, ...(e.with ? [e.with] : [])]));
   for (const id of UPGRADE_IDS) {
-    const hint = evolveHint(id, {});
-    assert.equal(hint !== null, used.has(id), `${id}: ${hint}`);
-    if (hint) assert.ok(hint.length <= 60, `${id} "${hint}" (${hint.length}자)`);
+    const uses = evolutionsUsing(id).length;
+    const long = evolveHints(id, {});
+    const brief = evolveHints(id, {}, true);
+    assert.deepEqual([long.length, brief.length], [uses, uses], id);
+    for (const hint of long) assert.ok(hint.length <= 60, `${id} "${hint}" (${hint.length}자)`);
+    // 두 줄이면 320px 화면의 카드에서도 저마다 한 줄에 들어가게 (실제 폭은 브라우저로 쟀다)
+    if (uses > 1) for (const hint of brief) assert.ok(hint.length <= 28, `${id} "${hint}" (${hint.length}자)`);
   }
   // 진화한 무기 자체는 선택지에 나오지 않으므로 안내도 없다
-  for (const e of EVOLUTIONS) assert.equal(evolveHint(e.id, {}), null, UPGRADES[e.id].name);
+  for (const e of EVOLUTIONS) assert.deepEqual(evolveHints(e.id, {}), [], UPGRADES[e.id].name);
 });
 
 test('진화 안내: 보물상자를 열면 바뀔 재료 무기 (칸에 표시)', () => {

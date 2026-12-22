@@ -56,6 +56,14 @@ test('릴리즈노트에는 "확인하지 못한 것"을 적지 않는다 (승�
   for (const r of RELEASES) for (const text of [r.title, ...r.items]) assert.ok(!banned.test(text), `${r.version} 새 소식: "${text}"`);
 });
 
+test('지금 버전의 릴리즈 본문: 숫자 사이의 물결표는 앞뒤를 띄운다 (한 줄에 붙여 쓴 것이 둘이면 GitHub 가 그 사이를 취소선으로 그린다)', () => {
+  // 이미 나간 버전의 파일은 보지 않는다 (릴리즈는 다시 만들어지지 않는다)
+  for (const [i, line] of read(`docs/releases/${APP_VERSION}.md`).split('\n').entries()) {
+    const tight = line.replace(/`[^`]*`/g, '').match(/\S~\S/g) ?? [];
+    assert.ok(tight.length < 2, `docs/releases/${APP_VERSION}.md ${i + 1}번째 줄: "${line.trim()}"`);
+  }
+});
+
 test('버전 비교', () => {
   assert.ok(compareVersions('0.0.2', '0.0.1') > 0);
   assert.ok(compareVersions('0.1.0', '0.0.9') > 0);

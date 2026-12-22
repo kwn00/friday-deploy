@@ -63,8 +63,8 @@ function tick(w: World, keep: Enemy[]): void {
 }
 
 test('강화 정의: 개수, 최대 단계, 단계별 증가분이 맞고, 통신 번호가 1바이트 안에 든다', () => {
-  // 무기 23종 + 진화한 무기 16종 (진화한 무기는 뒤에 붙였다. 0.4.0 에 셋, 0.6.0 에 일곱을 더 붙였다)
-  assert.equal(WEAPON_IDS.length, 39);
+  // 무기 23종 + 진화한 무기 21종 (진화한 무기는 뒤에 붙였다. 0.4.0 에 셋, 0.6.0 에 일곱, 1.1.0 에 다섯을 더 붙였다)
+  assert.equal(WEAPON_IDS.length, 44);
   // combat.ts 의 ownKey(플레이어 × 64 + 무기 번호)가 겹치지 않게 64 개 미만이어야 한다
   assert.ok(WEAPON_IDS.length < 64);
   assert.equal(WEAPON_IDS.filter((id) => !evolutionOf(id)).length, 23);
@@ -73,7 +73,7 @@ test('강화 정의: 개수, 최대 단계, 단계별 증가분이 맞고, 통�
   // 통신 순서: 예전 것들이 같은 자리에 있다 (뒤에만 붙였다)
   assert.deepEqual(WEAPON_IDS.slice(0, 4), ['console_log', 'rubber_duck', 'regex', 'ai_agent']);
   assert.equal(WEAPON_IDS.indexOf('debugger'), 23, '진화한 무기는 원래 무기 23종 뒤에');
-  assert.deepEqual(WEAPON_IDS.slice(23), ['debugger', 'websocket', 'friday_deploy', 'rm_rf', 'monitoring', 'flooding', 'git_reset', 'grep_r', 'agi', 'copy_paste', 'taocp', 'hmr', 'wfh', 'doomscroll', 'absolute_zero', 'fork_bomb'], '0.4.0, 0.6.0 의 진화는 예전 진화 뒤에');
+  assert.deepEqual(WEAPON_IDS.slice(23), ['debugger', 'websocket', 'friday_deploy', 'rm_rf', 'monitoring', 'flooding', 'git_reset', 'grep_r', 'agi', 'copy_paste', 'taocp', 'hmr', 'wfh', 'doomscroll', 'absolute_zero', 'fork_bomb', 'code_review', 'do_not_disturb', 'grass', 'security_key', 'hackathon'], '0.4.0, 0.6.0, 1.1.0 의 진화는 예전 진화 뒤에');
   assert.deepEqual(PASSIVE_IDS.slice(0, 6), ['coffee', 'mech_keyboard', 'stack_overflow', 'npm_install', 'dark_mode', 'dual_monitor']);
   assert.ok(ENEMY_IDS.length < 64 && SHOT_KINDS.length < 256 && ZONE_KINDS.length < 256);
   for (const id of UPGRADE_IDS) {
@@ -214,9 +214,9 @@ test('칸 제한: 칸이 남아 있으면 처음 보는 것도 나온다 (무기
   assert.ok([...seen].some((id) => UPGRADES[id].kind === 'passive'));
 });
 
-test('무기: 2단계 인증을 뺀 무기 22종과 진화한 무기는 저마다 혼자서 가까이 온 적을 다치게 한다', () => {
-  // 2단계 인증은 방패가 막을 때만 반격한다 (아래 2단계 인증 테스트). 코드 프리즈는 0.4.0 부터 조금 다치게 한다
-  const quiet = new Set<UpgradeId>(['two_factor']);
+test('무기: 2단계 인증(보안 키)을 뺀 무기 22종과 진화한 무기는 저마다 혼자서 가까이 온 적을 다치게 한다', () => {
+  // 2단계 인증과 보안 키는 방패가 막을 때만 반격한다 (아래 2단계 인증 테스트, evolve.test.ts). 코드 프리즈는 0.4.0 부터 조금 다치게 한다
+  const quiet = new Set<UpgradeId>(['two_factor', 'security_key']);
   for (const id of WEAPON_IDS) {
     if (quiet.has(id)) continue;
     const { w, p } = quietWorld(70 + WEAPON_IDS.indexOf(id));

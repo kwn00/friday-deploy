@@ -232,9 +232,11 @@ test('30분이 되면 화면의 적이 모두 경험치 없이 사라지고, 1�
 
 test('월요일 아침(사신)은 버틸 수 없는 끝이다: 코드 프리즈·keep-alive 최대에 방화벽·디버거·2단계 인증을 가진 60레벨도 30분 뒤 10초 안에 쓰러진다', () => {
   // 예전에는 사신이 코드 프리즈에 얼어서(빙결 저항 1) 이 장비로 30분 뒤 1~6분을 더 버텼다
-  for (const seed of [501, 502, 503]) {
+  // 시드 506~508: 진화한 방화벽·2단계 인증·코드 프리즈(1.1.0, 방패 5개와 회복)로도 마찬가지다
+  for (const seed of [501, 502, 503, 506, 507, 508]) {
     const { w, p } = quiet(seed);
     p.up = { debugger: 1, firewall: 8, code_freeze: 7, two_factor: 7, keep_alive: 5, mech_keyboard: 5, dark_mode: 5, test_coverage: 5 };
+    if (seed > 505) p.up = { debugger: 1, do_not_disturb: 1, absolute_zero: 1, security_key: 1, keep_alive: 5, mech_keyboard: 5, dark_mode: 5, test_coverage: 5, work_life: 5 };
     p.level = 60;
     p.hp = maxHpOf(p);
     w.tick = 20 * STAGE_TIME - 1;

@@ -231,6 +231,29 @@ function charsOf(raw: unknown, members: number): Pick<RunRecord, 'charsBy'> {
   return { charsBy: raw };
 }
 
+/** 기록을 읽을 때의 열 (rowToRun 이 이것을 기록 모양으로 바꾼다) */
+const RUN_COLUMNS = 'id, board, season, names, member_kills, member_items, member_starts, member_chars, time, kills, level, paused_seconds, ended_at, app_version';
+
+function rowToRun(r: Row): RunRecord {
+  return {
+    id: r.id,
+    board: r.board as BoardId,
+    season: r.season,
+    names: r.names,
+    // 이름과 개수가 맞을 때만 쓴다 (예전 기록은 NULL)
+    ...(Array.isArray(r.member_kills) && r.member_kills.length === r.names.length ? { killsBy: r.member_kills } : {}),
+    ...itemsOf(r.member_items, r.names.length),
+    ...startsOf(r.member_starts, r.names.length),
+    ...charsOf(r.member_chars, r.names.length),
+    time: r.time,
+    kills: r.kills,
+    level: r.level,
+    pausedSeconds: r.paused_seconds,
+    endedAt: Number(r.ended_at),
+    ...(typeof r.app_version === 'string' && VERSION_RE.test(r.app_version) ? { version: r.app_version } : {}),
+  };
+}
+
 export interface PostgresStoreOptions {
   /** DB 쪽 문장 시간 제한(ms). 기본 10초. 테스트에서 짧게 잡을 때만 바꾼다 */
   statementTimeoutMs?: number;
@@ -292,7 +315,7 @@ class PostgresStore implements LeaderboardStore {
       const res = await this.tx((client) =>
         client.query<Row>(
           // 같은 사람의 기록은 가장 좋은 것 하나만 (순위표에 보이는 것과 같게. 나머지 기록은 DB 에 그대로 있다)
-          `SELECT id, board, season, names, member_kills, member_items, member_starts, member_chars, time, kills, level, paused_seconds, ended_at, app_version
+          `SELECT ${RUN_COLUMNS}
              FROM (SELECT *, row_number() OVER (PARTITION BY ${PLAYER_KEY} ORDER BY ${ORDER}) AS nth
                      FROM leaderboard_runs WHERE board = $1 AND season = $2) AS ranked
             WHERE nth = 1
@@ -300,35 +323,42 @@ class PostgresStore implements LeaderboardStore {
           [board, season, n],
         ),
       );
-      return res.rows.map((r) => ({
-        id: r.id,
-        board: r.board as BoardId,
-        season: r.season,
-        names: r.names,
-        // 이름과 개수가 맞을 때만 쓴다 (예전 기록은 NULL)
-        ...(Array.isArray(r.member_kills) && r.member_kills.length === r.names.length ? { killsBy: r.member_kills } : {}),
-        ...itemsOf(r.member_items, r.names.length),
-        ...startsOf(r.member_starts, r.names.length),
-        ...charsOf(r.member_chars, r.names.length),
-        time: r.time,
-        kills: r.kills,
-        level: r.level,
-        pausedSeconds: r.paused_seconds,
-        endedAt: Number(r.ended_at),
-        ...(typeof r.app_version === 'string' && VERSION_RE.test(r.app_version) ? { version: r.app_version } : {}),
-      }));
+      return res.rows.map(rowToRun);
+    });
+  }
+
+  /** ended_at 에는 인덱스가 없어 표를 훑는다: 기록이 수천 건 정도면 금방이고, 뜬 뒤 몇 분 동안 몇 번만 부른다 */
+  async loadRecent(season: number, since: number, limit: number): Promise<RunRecord[]> {
+    return this.track(async () => {
+      await this.ensureSchema();
+      const res = await this.tx((client) =>
+        client.query<Row>(`SELECT ${RUN_COLUMNS} FROM leaderboard_runs WHERE season = $1 AND ended_at >= $2 ORDER BY ended_at DESC LIMIT $3`, [
+          season,
+          Math.floor(since),
+          Math.max(0, Math.floor(limit)),
+        ]),
+      );
+      return res.rows.map(rowToRun);
     });
   }
 
   async save(r: RunRecord): Promise<void> {
+    await this.saveAll([r]);
+  }
+
+  /** 기록마다 한 줄씩, 한 문장으로 넣는다: 몇 개든 DB 를 오가는 횟수가 같다 */
+  async saveAll(runs: readonly RunRecord[]): Promise<void> {
+    if (runs.length === 0) return;
     await this.track(async () => {
       await this.ensureSchema();
+      const cols = 14;
+      const values = runs.map((_, i) => `(${Array.from({ length: cols }, (_, j) => `$${i * cols + j + 1}`).join(', ')})`).join(', ');
       await this.tx((client) =>
         client.query(
           `INSERT INTO leaderboard_runs (id, board, season, names, time, kills, level, paused_seconds, ended_at, member_kills, member_items, app_version, member_starts, member_chars)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           VALUES ${values}
            ON CONFLICT (id) DO NOTHING`,
-          [
+          runs.flatMap((r) => [
             r.id,
             r.board,
             r.season,
@@ -343,7 +373,7 @@ class PostgresStore implements LeaderboardStore {
             r.version ?? null,
             r.startsBy ?? null,
             r.charsBy ?? null,
-          ],
+          ]),
         ),
       );
     });

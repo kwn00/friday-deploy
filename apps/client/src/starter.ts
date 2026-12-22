@@ -6,7 +6,7 @@
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 화면에 넣는 것은 main.ts 가 textContent 로 한다.
  */
 import { DEFAULT_STARTER, STARTER_WEAPONS, UPGRADES, isStarter, starterIndex, type StarterId } from '@friday-deploy/shared';
-import { evolveHint } from './evolve';
+import { evolveHints } from './evolve';
 
 /** 브라우저 저장소(localStorage)의 키 */
 export const STARTER_STORE = 'starter';
@@ -40,7 +40,7 @@ export interface StarterOption {
 export function starterOptions(): StarterOption[] {
   return STARTER_WEAPONS.map((id) => {
     const def = UPGRADES[id];
-    return { id, index: starterIndex(id), icon: def.icon, name: def.name, blurb: BLURB[id], desc: def.desc, evolve: evolveHint(id, {}) };
+    return { id, index: starterIndex(id), icon: def.icon, name: def.name, blurb: BLURB[id], desc: def.desc, evolve: evolveHints(id, {})[0] ?? null };
   });
 }
 

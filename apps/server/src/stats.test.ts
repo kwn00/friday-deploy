@@ -430,3 +430,57 @@ test('버전: 저장된 합계를 아직 못 불러왔으면, 지금 버전이 �
   assert.equal(must(await stats.response(0, '0.2.1', null, [0], lb)).runs, 7, '불러온 뒤에는 답한다');
   assert.ok('unknownVersion' in (await stats.response(0, '0.0.1', null, [0], lb)), '불러온 뒤에 없는 버전은 404');
 });
+
+test('배포: 뜬 뒤에 예전 서버가 더한 통계도 다시 읽어 보인다. 이 서버가 센 몫은 두 번 세거나 잃지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(console, 'error', () => {});
+  const flushed = async (): Promise<void> => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  const inner = new MemoryStore();
+  let reading: (() => void) | null = null;
+  let hold = false;
+  let down = false;
+  const store = wrap(
+    inner,
+    async (s, v, d, b) => { if (down) throw new Error('db down'); await inner.addStats(s, v, d, b); },
+    async (s) => {
+      const got = await inner.loadStats(s);
+      if (hold) await new Promise<void>((r) => (reading = r)); // 읽은 뒤 답이 늦게 온다
+      return got;
+    },
+  );
+  const old = new UpgradeStats(inner, 0, Date.now, '0.9.9');
+  await old.init();
+  const stats = new UpgradeStats(store, 0);
+  await stats.init();
+  const runs = async (): Promise<number> => sumStats(await stats.statsOf(0)).runs;
+  stats.record(report());
+  await flushed();
+  old.record(report()); // 예전 서버에서 끝난 판
+  await flushed();
+  assert.equal(await runs(), 1, '아직은 모른다');
+  // 읽는 사이에 이 서버에서 한 판이 끝난다: 읽은 합계에는 없지만 사라지지 않고, 저장은 읽기가 끝난 뒤에 한 번만 한다
+  hold = true;
+  t.mock.timers.tick(150_000);
+  await flushed();
+  assert.ok(reading, '다시 읽는 중');
+  stats.record(report());
+  await flushed();
+  assert.equal(sumStats(await inner.loadStats(0)).runs, 2, '읽는 동안에는 더하지 않는다');
+  hold = false;
+  (reading as unknown as () => void)();
+  await flushed();
+  assert.equal(await runs(), 3);
+  assert.equal(stats.unsaved, 0);
+  assert.equal(sumStats(await inner.loadStats(0)).runs, 3);
+  assert.deepEqual(Object.keys(await stats.statsOf(0)).sort(), ['0.9.9', V].sort());
+
+  // 저장에 실패해 남은 묶음이 있으면(이미 더해졌는지 알 수 없다) 이번에는 다시 읽지 않는다
+  down = true;
+  stats.record(report());
+  old.record(report());
+  await flushed();
+  t.mock.timers.tick(150_000);
+  await flushed();
+  assert.equal((await stats.statsOf(0))[V]!.runs, 3, '보내다 만 몫이 합계에서 빠지거나 두 번 들어가지 않는다');
+  await stats.close(0);
+});

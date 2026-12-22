@@ -365,9 +365,9 @@ test('codec: 스냅샷을 이진으로 보냈다가 풀면 같은 내용이다 (
         list.forEach((row: number[], n: number) => {
           row.forEach((v, c) => {
             const isCoord = k === 'e' || k === 's' || k === 'z' ? c === 2 || c === 3 : c === 1 || c === 2;
-            // 적·투사체·경험치·회복 아이템은 1/4 픽셀, 영역은 1/16 픽셀, 플레이어는 f32
+            // 적·투사체·경험치는 1/4 픽셀, 영역은 1/16 픽셀, 플레이어는 1/10 픽셀 (buildSnapshot 이 반올림한 그대로)
             const tol = k === 'z' ? 1 / 16 : k === 'p' ? 0.001 : 1 / 8;
-            if (isCoord) assert.ok(Math.abs(got[n]![c]! - v) <= tol + 0.02, `${k}[${n}][${c}] ${got[n]![c]} vs ${v}`);
+            if (isCoord) assert.ok(Math.abs(got[n]![c]! - v) <= tol + 1e-6, `${k}[${n}][${c}] ${got[n]![c]} vs ${v}`);
             else assert.equal(got[n]![c], v, `${k}[${n}][${c}]`);
           });
         });
@@ -423,16 +423,19 @@ test('codec: 내 강화 단계는 가진 것만 보낸다 (아이템 종류가 �
   assert.deepEqual(back.me.up, full);
   // 화면(main.ts)이 강화 단계를 문자열로 바꿔 바뀜을 비교한다: 늘 UPGRADE_IDS 순서로 풀린다
   assert.deepEqual(Object.keys(back.me.up), UPGRADE_IDS.filter((id) => id in full));
-  // 손상된 목록: 개수가 아이템 종류보다 많거나, 없는 번호이거나, 단계가 0 이면 예외
-  const a = encodeSnapshot(withUp({}));
-  const b = encodeSnapshot(withUp({ coffee: 3 }));
-  let at = 0;
-  while (a[at] === b[at]) at++;
-  assert.deepEqual([...b.slice(at, at + 3)], [1, UPGRADE_IDS.indexOf('coffee'), 3], '개수, 번호, 단계');
-  for (const [k, v] of [[at, UPGRADE_IDS.length + 1], [at + 1, UPGRADE_IDS.length], [at + 2, 0]] as const) {
-    const bad = b.slice();
-    bad[k] = v;
-    assert.throws(() => decodeSnapshot(bad), RangeError, `${k - at}번째 바이트 = ${v}`);
+  // 손상된 목록: 개수가 아이템 종류보다 많거나, 없는 번호이거나, 단계가 0 이면 예외.
+  // 바이트 경계에 맞춰져 있지 않으므로(codec.ts 는 비트로 이어 쓴다) 단계만 다른 두 장이 갈리는 비트로 자리를 찾는다
+  const bitsOf = (b: Uint8Array): string => [...b].map((v) => v.toString(2).padStart(8, '0')).join('');
+  const b = bitsOf(encodeSnapshot(withUp({ coffee: 3 })));
+  const other = bitsOf(encodeSnapshot(withUp({ coffee: 2 })));
+  let end = 0;
+  while (b[end] === other[end]) end++; // 3 과 2 는 마지막 비트만 다르다
+  const at = end + 1 - 24;
+  const read = (k: number): number => parseInt(b.slice(at + k * 8, at + k * 8 + 8), 2);
+  assert.deepEqual([read(0), read(1), read(2)], [1, UPGRADE_IDS.indexOf('coffee'), 3], '개수, 번호, 단계');
+  for (const [k, v] of [[0, UPGRADE_IDS.length + 1], [1, UPGRADE_IDS.length], [2, 0]] as const) {
+    const bad = b.slice(0, at + k * 8) + v.toString(2).padStart(8, '0') + b.slice(at + k * 8 + 8);
+    assert.throws(() => decodeSnapshot(Uint8Array.from(bad.match(/.{8}/g)!, (t) => parseInt(t, 2))), RangeError, `${k}번째 = ${v}`);
   }
 });
 
@@ -1004,10 +1007,9 @@ test('필드 아이템: 멀리 있어도 스냅샷에 실린다 (미니맵용). 
   assert.equal(decodeSnapshot(encodeSnapshot(buildSnapshot(w, a.id)!)).me.revives, 1);
   assert.equal(decodeSnapshot(encodeSnapshot(buildSnapshot(w, b.id)!)).me.revives, 0, '남의 것은 보내지 않는다');
   // 알 수 없는 종류 번호가 들어 있으면 그 스냅샷은 버린다
-  const bytes = encodeSnapshot(buildSnapshot(w, a.id)!);
-  const broken = Uint8Array.from(bytes);
-  broken[broken.length - 10] = 0x7f; // 마지막 아이템의 종류 바이트 (그 뒤는 좌표 8바이트와 빈 쓰러진 적 목록 1바이트)
-  assert.throws(() => decodeSnapshot(broken), RangeError);
+  const raw = buildSnapshot(w, a.id)!;
+  raw.i[1]![1] = 0x7f;
+  assert.throws(() => decodeSnapshot(encodeSnapshot(raw)), RangeError);
 });
 
 /* ───────────── 공격 범위 강화 (듀얼 모니터) ───────────── */

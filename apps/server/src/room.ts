@@ -3,18 +3,20 @@ import type { RunPlacement, RunReport } from './leaderboard';
 import { newWorld } from './world';
 import type { WebSocket } from 'ws';
 import {
+  CLOSE_RESTART,
   DT,
   LEADERBOARD_MIN_SECONDS,
   MAX_PAUSE_SECONDS,
   MAX_PLAYERS_PER_ROOM,
   OFFER_TIMEOUT,
+  RESTART_REASON,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LEN,
   SEAT_HOLD_SECONDS,
   TICK_RATE,
   addPlayer,
+  SnapshotEncoder,
   buildSnapshot,
-  encodeSnapshot,
   canReroll,
   offersOf,
   pickOffer,
@@ -74,6 +76,14 @@ export interface Conn {
    */
   zoneTick: number;
   /**
+   * 이 연결에 보낸 스냅샷의 장부 (앞 장과 달라진 것만 보낸다. codec.ts). 실제로 보내는 스냅샷만 여기를 지난다.
+   * 이어지지 않는 때(새 연결, 새 판, 일시정지·재개)에는 reset 해서 처음부터 다시 보낸다.
+   * 크기는 화면 안의 적·투사체·경험치 수만큼이라 월드의 상한(MAX_ENEMIES_ALL, MAX_SHOTS, MAX_GEMS)을 넘지 않는다
+   */
+  enc: SnapshotEncoder;
+  /** 월드가 멈춘 장면을 보낸 뒤 몇 틱이 지났는지. 마지막으로 보낸 것이 멈춘 장면이 아니면 -1 */
+  still: number;
+  /**
    * 지금 선택지를 보낸 뒤, 받지 않은 새로고침에 이미 한 번 답했다 (지금 선택지를 다시 보냈다).
    * 같은 선택지에 대해 거듭 오는 것에는 답하지 않는다: 일시정지 중에도 요청과 답이 오가며 전송량이 늘지 않게
    */
@@ -105,8 +115,16 @@ const PAUSE_BUDGET_MS = 30 * 60 * 1000;
 const PAUSE_MIN_CHARGE_MS = 3000;
 /** 판이 시작되고 이 시간(게임 시간, 초) 안에 들어온 사람까지를 "처음부터 함께 한 사람"으로 본다 */
 const CREW_GRACE_SECONDS = 5;
-/** 느린 클라이언트 보호: 송신 버퍼가 이 이상 쌓이면 스냅샷을 건너뛴다 (스냅샷 약 30개 분량) */
-const MAX_BUFFERED = 64 * 1024;
+/**
+ * 느린 클라이언트 보호: 송신 버퍼가 이 이상 쌓이면 스냅샷을 건너뛴다 (후반의 스냅샷으로 4~5초 분량).
+ * 1.1.0 에서 스냅샷이 작아진 만큼 64KB 에서 줄였다: 그대로 두면 30초 넘게 밀린 화면을 쌓아 두게 된다
+ */
+const MAX_BUFFERED = 16 * 1024;
+/**
+ * 월드가 멈춘 동안(모두 레벨업을 고르는 중) 같은 장면을 다시 보내는 간격 (틱). 아주 끊지는 않는다:
+ * 화면은 서버가 1.5초 조용하면 통신이 막힌 것으로 보고 입력을 보내지 않고(net.ts 의 QUIET_MS), 4초면 연결을 버린다
+ */
+const STILL_TICKS = TICK_RATE;
 /** 연결이 끊긴 사람의 자리를 지켜 두는 시간 */
 const SEAT_HOLD_MS = SEAT_HOLD_SECONDS * 1000;
 /**
@@ -218,6 +236,8 @@ export class Room {
       lastInput: now,
       // 들어오는 순간 남아 있는 영역도 한 번 받는다
       zoneTick: -1,
+      enc: new SnapshotEncoder(),
+      still: -1,
       rerollAnswered: false,
       start,
       char,
@@ -275,6 +295,7 @@ export class Room {
     // 대기실에서는 잃을 것이 없으므로 대기실이 닫힐 때까지 넉넉히 기다린다 (초대 링크를 보내러 다른 앱에 다녀오는 동안)
     conn.awayUntil = now + (this.started ? SEAT_HOLD_MS : LOBBY_IDLE_MS);
     conn.stalled = false;
+    conn.enc.reset(); // 돌아오면 어차피 처음부터 보낸다: 기다리는 동안 장부를 들고 있지 않는다
     conn.onFree = onFree;
     setInput(this.world, conn.pid, 0, 0);
     if (this.started) {
@@ -313,7 +334,9 @@ export class Room {
     conn.lastSeq = -1; // 새 연결의 입력 번호는 처음부터 다시 센다
     conn.seqPhase = 0;
     conn.lastInput = now;
-    // 새 연결은 아무것도 받지 못했다: 아직 남아 있는 영역을 (남은 시간으로) 한 번 다시 보낸다
+    // 새 연결은 아무것도 받지 못했다: 화면 전체를 처음부터, 아직 남아 있는 영역도 (남은 시간으로) 한 번 다시 보낸다
+    conn.enc.reset();
+    conn.still = -1;
     conn.zoneTick = -1;
     this.release(conn);
     this.lastActivity = now;
@@ -555,6 +578,9 @@ export class Room {
     for (const conn of this.conns.values()) {
       // 멈춰 있던 동안 조용했던 것을 "입력이 멈춘 연결"로 세지 않는다
       if (!on) conn.lastInput = now;
+      // 멈출 때와 다시 이어 갈 때는 처음부터 다시 보낸다 (이어지지 않는 때마다 화면 전체를 한 번 맞춘다)
+      conn.enc.reset();
+      conn.still = -1;
       // 멈춘 순간의 마지막 상태를 paused 표시와 함께 한 번 보내 화면이 정확히 그 자리에서 멈추게 한다
       if (on) this.sendSnapshot(conn);
       this.send(conn, { t: 'pause', on, max: Math.floor(max / 1000) });
@@ -581,8 +607,14 @@ export class Room {
 
     step(this.world, DT);
     if (!this.sealed) for (const p of this.world.players.values()) if (!p.alive) this.sealed = true;
+    // 모두 레벨업을 고르는 동안에는 월드가 멈춰 있어 스냅샷이 모두 같다. 멈춘 장면을 한 번 보낸 뒤에는 STILL_TICKS 마다 한 장만 보낸다
+    // (새 선택지가 나온 틱에는 바로 보낸다: 고른 것이 강화 칸에 곧바로 보이게)
+    const still = !this.world.stepped && this.world.events.length === 0;
     if (this.flushEvents()) return;
-    for (const conn of this.conns.values()) this.sendSnapshot(conn);
+    for (const conn of this.conns.values()) {
+      if (still && conn.still >= 0 && ++conn.still < STILL_TICKS) continue;
+      this.sendSnapshot(conn);
+    }
   }
 
   /** 시뮬레이션이 쌓아둔 이벤트를 전달한다. 게임이 끝났으면 true. */
@@ -620,14 +652,41 @@ export class Room {
     if (this.userPaused) snap.paused = true;
     snap.ack = Math.max(0, conn.lastSeq);
     snap.ackPhase = conn.seqPhase;
-    // 스냅샷만 이진 프레임으로 보낸다 (JSON 의 약 1/3 크기). 나머지 메시지는 드물어서 JSON 그대로.
-    conn.ws.send(encodeSnapshot(snap), { binary: true });
+    // 스냅샷만 이진 프레임으로, 앞에 보낸 것과 달라진 것만 보낸다. 나머지 메시지는 드물어서 JSON 그대로.
+    // 여기까지 왔으면 꼭 보낸다: 장부(enc)에 담고 보내지 않으면 받는 쪽과 어긋난다
+    conn.ws.send(conn.enc.encode(snap), { binary: true });
     conn.zoneTick = this.world.tick;
+    conn.still = snap.paused ? 0 : -1;
   }
 
   private kick(reason: string): void {
     for (const c of this.conns.values()) c.ws.close(4008, reason);
     this.close();
+  }
+
+  /**
+   * 서버가 끝난다 (배포·재시작). 하던 판이면 이 순간까지로 판을 끝내 평소와 같은 길(finish)로 기록하고 결과를 보낸 뒤 방을 닫는다.
+   * 값은 모두 서버의 것이고, 누가 기록에 오르는지도 평소의 규칙 그대로다: 30초 미만·관전만 한 사람·도중 합류자는 오르지 않는다.
+   * 연결이 끊겨 자리만 지키던 사람은 오른다 (돌아올 수 있었는데 서버가 먼저 끝났다. 함께 하는 판이 끝날 때와 같다).
+   * 멈춰 둔 판과 선택창이 떠 있는 판은 멈춘 그 순간까지다. 대기실은 닫기만 한다.
+   * keeps: 기록이 다시 시작한 뒤에도 남는지 (저장소가 없는 서버면 false: 순위를 말하지 않는다). 하던 판이었으면 true 를 돌려준다
+   */
+  shutdown(keeps: boolean): boolean {
+    if (this.closed) return false;
+    const running = this.started && !this.world.over;
+    if (running) {
+      try {
+        // 멈춰 둔 채로 끝난다: 지금의 일시정지도 멈춰 있던 시간(pausedSeconds)에 넣는다
+        if (this.userPaused) this.pausedTotal += Date.now() - this.pausedAt;
+        this.finish({ keeps });
+      } catch (err) {
+        // 한 방의 오류로 다른 방의 기록까지 잃지 않게
+        console.error('[error] room shutdown', err);
+      }
+    }
+    for (const c of this.conns.values()) c.ws.close(CLOSE_RESTART, RESTART_REASON);
+    this.close();
+    return running;
   }
 
   /**
@@ -673,7 +732,8 @@ export class Room {
     }
   }
 
-  private finish(): void {
+  /** restart: 판이 스스로 끝난 것이 아니라 서버가 끝나서 여기까지로 끝낸다 (shutdown). 방을 닫는 것은 부른 쪽이 한다 */
+  private finish(restart?: { keeps: boolean }): void {
     const endedAt = Date.now();
     this.runs++;
     const ranked = this.report(endedAt);
@@ -693,11 +753,14 @@ export class Room {
         endedAt,
       };
       const over: OverMsg = { t: 'over', result, sig: sign(JSON.stringify(result)) };
-      if (ranked) {
+      if (restart) over.restart = true;
+      // 관전만 했다는 것은 순위와 상관없이 언제나 알려 준다 (화면이 0마리짜리 기록을 공유하게 두지 않는다)
+      if (!p.body) over.unranked = 'watched';
+      // 메모리에만 있는 기록은 곧 사라진다: 순위에 올랐다고 말하지 않는다
+      else if (ranked && restart?.keeps !== false) {
         const named = ranked.crew.has(conn);
         // 순위가 없으면 이유를 알려준다 (화면이 "순위표 밖"이라고 잘못 말하지 않게)
         if (named && typeof ranked.rank === 'number') over.place = { board: ranked.board, rank: ranked.rank };
-        else if (!p.body) over.unranked = 'watched';
         else if (this.world.time < LEADERBOARD_MIN_SECONDS) over.unranked = 'short';
         else if (!named) over.unranked = 'late';
         else over.unranked = ranked.rank === 'pending' || ranked.rank === 'notBest' ? ranked.rank : 'outside';
@@ -705,11 +768,13 @@ export class Room {
       // 지금 통신이 막혀 있는 사람도 있을 수 있다(서버는 아직 모른다). 돌아오면 다시 전해 줄 수 있게 남겨 둔다
       conn.lastOver = over;
       this.send(conn, over);
+      if (restart) continue;
       if (this.mode === 'solo') {
         this.onResult?.(conn.key, over);
         conn.ws.close(1000, 'over');
       }
     }
+    if (restart) return;
     if (this.mode === 'solo') return this.close();
     this.resetToLobby();
   }
@@ -735,6 +800,8 @@ export class Room {
       conn.stalled = false;
       conn.lastInput = now;
       conn.zoneTick = -1; // 새 월드는 틱이 0 부터 다시 센다
+      conn.enc.reset(); // id 도 처음부터 다시 센다
+      conn.still = -1;
       // 판 도중에 끊긴 사람은 2분만 기다리기로 했었다. 이제 대기실이니 대기실 기준(닫힐 때까지)으로 기다린다
       if (conn.away) conn.awayUntil = Math.max(conn.awayUntil, now + LOBBY_IDLE_MS);
       this.conns.set(conn.pid, conn);
@@ -852,5 +919,14 @@ export class RoomManager {
   /** 코드로 페어 방 찾기. 없으면 undefined. */
   find(code: string): Room | undefined {
     return this.byCode.get(code);
+  }
+
+  /**
+   * 서버가 끝난다: 모든 방을 닫는다 (Room.shutdown). 닫은 방의 수와, 그 가운데 하던 판이 있어 여기까지로 끝낸 수를 돌려준다.
+   * 오래 버틴 방부터 끝낸다: 순위는 기록하는 순간의 것이라, 짧은 판을 먼저 기록하면 한꺼번에 끝난 여러 사람이 모두 1위라고 듣는다
+   */
+  shutdown(keeps: boolean): { rooms: number; runs: number } {
+    const all = [...this.rooms].sort((a, b) => b.world.time - a.world.time);
+    return { rooms: all.length, runs: all.filter((r) => r.shutdown(keeps)).length };
   }
 }

@@ -70,6 +70,11 @@ test('화면: 세로가 모자란 화면에서는 구석 버튼(버전·소리)�
   const foot = TITLE.slice(TITLE.indexOf('class="title__foot"'));
   for (const id of ['btn-sound', 'btn-version', 'status-text']) assert.ok(foot.includes(`id="${id}"`), `${id} 는 맨 아래 줄(.title__foot) 안에`);
   assert.ok(!/class="(btn|join)\b/.test(foot), '맨 아래 줄 뒤에 다른 버튼이 없다');
+  // 앱으로 설치 버튼은 조작 안내의 자리를 쓴다: 줄이 늘지 않고, 상태 문구가 뜨면 비켜 준다
+  assert.match(foot, /<button id="btn-install" class="install hidden"/);
+  assert.equal(rules().get('.install:not(.hidden) ~ .hint')?.display, 'none');
+  assert.equal(rules().get('.install:has(~ .status:not(:empty))')?.display, 'none');
+  assert.ok(px(rules().get('.install')?.['min-height'], '.install min-height') >= 44);
   const top = rules();
   assert.equal(top.get('.version')?.position, 'fixed', '세로가 넉넉한 화면은 화면 구석에');
   assert.ok(px(top.get('.version')?.['min-height'], '.version min-height') >= 44 && px(top.get('.version')?.['min-width'], '.version min-width') >= 44, '손가락 크기(44px) 이상');
@@ -80,14 +85,23 @@ test('화면: 세로가 모자란 화면에서는 구석 버튼(버전·소리)�
   assert.equal([...CSS.matchAll(/\.version\b[^{}]*\{[^{}]*position:\s*(?:fixed|absolute)/g)].length, 1);
 });
 
-test('화면: 낮은 가로 화면 결과 화면은 보이는 버튼(2~3개)을 모두 한 줄에 놓는다 (두 줄이면 "처음으로"가 화면 밖)', () => {
+test('화면: 결과 화면의 버튼은 공유가 있어도 줄이 늘지 않는다. 낮은 가로 화면은 보이는 것(3~4개)을 모두 한 줄에 놓는다', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const over = html.slice(html.indexOf('id="screen-over"'), html.indexOf('</section>', html.indexOf('id="screen-over"')));
   assert.match(over, /class="panel panel--over"/, '결과 화면 패널에 panel--over');
-  for (const id of ['btn-retry', 'btn-result-board', 'btn-home']) assert.ok(over.includes(`id="${id}"`), id);
+  // 순서대로: 다시 하기가 맨 앞이라 뒤의 버튼이 늘어도 밀리지 않는다
+  const at = ['btn-retry', 'btn-result-board', 'btn-share', 'btn-home'].map((id) => over.indexOf(`id="${id}"`));
+  assert.ok(at.every((i) => i > 0) && [...at].sort((a, b) => a - b).join() === at.join(), at.join());
+  // 세로 화면: 다시 하기는 한 줄 전체, 나머지는 한 줄에 둘씩
+  const top = rules();
+  assert.deepEqual([top.get('.panel--over .buttons')?.display, top.get('.panel--over .buttons')?.['flex-wrap']], ['flex', 'wrap']);
+  assert.equal(top.get('.panel--over .btn')?.flex, '1 1 calc(50% - 4px)');
+  assert.equal(top.get('.panel--over .btn--primary')?.['flex-basis'], '100%');
   const low = rules(LOW_LANDSCAPE).get('.panel--over .buttons');
+  assert.ok(px(rules(LOW_LANDSCAPE).get('.panel--over .btn')?.['min-height'], '.panel--over .btn') >= 44);
   assert.ok(low, '.panel--over .buttons 규칙이 없다');
-  // 칸 수를 정하지 않고(none) 보이는 버튼 수만큼 칸을 만든다: 순위에 오르지 않아 2개일 때 빈 칸이 생기지 않게
+  // 칸 수를 정하지 않고(none) 보이는 버튼 수만큼 칸을 만든다: 순위에 오르지 않아 3개일 때 빈 칸이 생기지 않게
+  assert.equal(low.display, 'grid');
   assert.equal(low['grid-template-columns'], 'none');
   assert.equal(low['grid-auto-flow'], 'column');
   assert.equal(low['grid-auto-columns'], 'minmax(0, 1fr)');
@@ -209,6 +223,41 @@ test('화면: 세로가 모자란 화면의 타이틀은 360×640 과 568×320 �
   // 짧은 세로 화면의 줄인 크기도 손가락 크기(44px) 이상
   assert.ok(px(rules(TINY_PORTRAIT).get('#btn-solo')?.['min-height'], '#btn-solo (짧은 세로)') >= 44);
   for (const sel of ['.panel--title .join input', '.panel--lobby .btn']) assert.ok(px(pt.get(sel)?.['min-height'], sel) >= 44, sel);
+});
+
+test('화면: 레벨업 카드 네 장이 모두 진화 안내 두 줄인 패시브여도 320×568 과 568×320 에 스크롤 없이 들어가는 높이다 (1.1.0)', () => {
+  const top = rules();
+  const lh = Number(top.get('body')?.['line-height']);
+  const border = 2 * px(top.get(':root')?.['--px'], '--px');
+  const pad = (v: string | undefined, what: string): number => px(v?.split(' ')[0], what);
+  const font = (sel: string): number => px(top.get(sel)?.['font-size'], `${sel} font-size`);
+  // 카드: 테두리, 위아래 여백, 이름 줄, 설명 세 줄(320px 에서 가장 긴 패시브), 안내 두 줄, 줄 사이 3개. 폭 때문에 안내가 저마다 한 줄인지는 브라우저로 잰다
+  const card = (padding: number, desc: number, evo: number, lines: number): number => border + 2 * padding + font('.offer__name') * lh + lines * font('.offer__desc') * desc + 2 * font('.offer__evo') * evo + 3;
+  const btn = px(top.get('.btn')?.['min-height'], '.btn');
+
+  const p = rules('@media (orientation: portrait) and (max-height: 699px), (max-width: 479px) and (max-height: 699px)');
+  const title = (r: Map<string, Record<string, string>>): number => px(r.get('.panel--levelup .panel__title')?.['font-size'], '제목') * Number(r.get('.panel--levelup .panel__title')?.['line-height']);
+  const portrait =
+    2 * pad(p.get('.panel--levelup')?.padding, '패널 여백') + 2 * border + title(p) + (font('.panel__sub') * lh + 2 + 6) +
+    4 * card(pad(p.get('.panel--levelup .offer')?.padding, '카드 여백'), Number(p.get('.panel--levelup .offer__desc')?.['line-height']), Number(p.get('.panel--levelup .offer__evo')?.['line-height']), 3) +
+    3 * px(p.get('.panel--levelup .offers')?.gap, '카드 사이') + 4 + btn;
+  assert.ok(portrait <= 568 - 24, `320×568: ${portrait.toFixed(1)}px`);
+  // 칸 수(무기 3/6 · 패시브 2/6)는 새로고침 버튼과 같은 줄에 (따로 한 줄을 쓰지 않는다)
+  assert.equal(p.get('.panel--levelup .slots')?.['grid-row'], p.get('.panel--levelup .reroll')?.['grid-row']);
+
+  const l = rules(LOW_LANDSCAPE);
+  const landscape =
+    2 * pad(l.get('.panel--levelup')?.padding, '패널 여백') + 2 * border + title(l) + (font('.panel__sub') * lh + 1 + 4) +
+    2 * card(pad(l.get(".offers[data-n='4'] .offer")?.padding, '카드 여백'), Number(l.get(".offers[data-n='4'] .offer__desc")?.['line-height']), Number(top.get('.offer__evo')?.['line-height']), 3) +
+    px(l.get(".offers[data-n='4']")?.['row-gap'], '카드 사이');
+  assert.ok(landscape <= 320 - 24, `568×320: ${landscape.toFixed(1)}px`);
+});
+
+test('화면: 가로로 든 휴대폰(767px 까지)의 레벨업 창에서 제목과 안내가 왼쪽 위 새로고침 버튼을 비켜 간다 (1.1.0)', () => {
+  // 768px 부터는 패널이 넓어 겹치지 않는다. 639px 까지만 비켜 두었을 때 667×375, 740×360 에서 안내의 첫 글자가 가려졌다
+  const r = rules('@media (orientation: landscape) and (max-height: 480px) and (max-width: 767px)');
+  assert.ok(px(r.get('.panel--levelup .panel__sub')?.['margin-left'], '안내') >= 124);
+  assert.ok(px(r.get('.panel--levelup .panel__title')?.padding?.split(' ')[3], '제목') >= 124);
 });
 
 test('화면: 캐릭터·스테이지 이름이 320px 폭에서도 타일에 다 들어가고, 이름표가 타일 밑으로 들어가지 않는다', () => {

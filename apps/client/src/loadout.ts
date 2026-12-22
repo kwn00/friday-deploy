@@ -8,7 +8,11 @@
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 화면에 넣는 것은 main.ts 가 textContent 로 한다.
  */
 import {
+  DND_HEAL_PER_SECOND,
   FIELD_ITEMS,
+  GRASS_GROWTH,
+  GRASS_STAGES,
+  HACKATHON_BONUS_MAX,
   OVERTIME_PAY_MAX,
   OVERTIME_PAY_MIGHT,
   PASSIVE_IDS,
@@ -50,7 +54,7 @@ import {
   type WeaponId,
   type WeaponStats,
 } from '@friday-deploy/shared';
-import { evolveHint, readyMaterials } from './evolve';
+import { evolveHints, readyMaterials } from './evolve';
 
 type Levels = Partial<Record<UpgradeId, number>>;
 
@@ -234,6 +238,7 @@ export function duckCycleOf(up: Levels, char?: CharacterId): DuckCycle {
 
 /** 쉬는 시간이 이만큼 이하면 쉬지 않는다 (도는 시간이 주기 이상이면 끝나기 전에 다시 켜진다) */
 const NO_REST = 1e-9;
+const NO_REST_TEXT = '없음 (계속 돌아요)';
 
 /** 러버덕의 지속(도는 시간)과 쉬는 시간. keep-alive 로 도는 시간이 주기 이상이면 쉬지 않고 계속 돈다 */
 function duckEffects(up: Levels, char?: CharacterId): Effect[] {
@@ -241,7 +246,7 @@ function duckEffects(up: Levels, char?: CharacterId): Effect[] {
   const rest = period - on;
   return [
     { label: '지속', value: `${num(on)}초` },
-    { label: '쉬는 시간', value: rest > NO_REST ? `${num(rest)}초` : '없음 (계속 돌아요)' },
+    { label: '쉬는 시간', value: rest > NO_REST ? `${num(rest)}초` : NO_REST_TEXT },
   ];
 }
 
@@ -268,6 +273,11 @@ function weaponEffects(id: WeaponId, up: Levels, overtimePay: number, char?: Cha
   if (shown('dmg') && s.dmg > 0) out.push({ label: name('dmg', '피해'), value: num(s.dmg, 1) });
   // 스프린트는 쉬지 않고 걸은 만큼 고정 피해가 더해진다 (Stack Overflow 는 붙지 않는다. combat.ts 의 sprint)
   if (id === 'sprint') out.push({ label: '걸으면 피해', value: `최대 +${SPRINT_BONUS_PER_LEVEL * lv(me, id)}` });
+  if (id === 'hackathon') out.push({ label: '걸으면 피해', value: `최대 +${HACKATHON_BONUS_MAX}` });
+  // 잔디는 자랄수록 세진다 (combat.ts 의 grassMult)
+  if (id === 'grass') out.push({ label: '다 자라면 피해', value: num(s.dmg * (1 + GRASS_GROWTH * (GRASS_STAGES - 1)), 1) });
+  // 방해 금지 모드는 태운 만큼 체력이 찬다 (combat.ts 의 runWeapons)
+  if (id === 'do_not_disturb') out.push({ label: '태우면 1초에 체력', value: `최대 +${num(DND_HEAL_PER_SECOND)}` });
   if (shown('amount') && s.amount > 0) out.push({ label: name('amount', '개수'), value: num(s.amount) });
   if (shown('cd') && !duck) out.push({ label: name('cd', '쿨다운'), value: `${num(s.cd)}초` });
   for (const [k, fallback] of [
@@ -279,6 +289,7 @@ function weaponEffects(id: WeaponId, up: Levels, overtimePay: number, char?: Cha
     if (!zeroPct(d)) out.push({ label: name(k, fallback), value: signedPct(d) });
   }
   if (duck) out.push(...duckEffects(up, char));
+  else if (id === 'code_review') out.push({ label: '쉬는 시간', value: NO_REST_TEXT });
   else if (shown('dur') && s.dur > 0) out.push({ label: name('dur', '지속'), value: `${num(s.dur)}초` });
   if (s.pierce > 0) out.push({ label: name('pierce', '관통'), value: s.pierce >= PIERCE_ENDLESS ? '무한' : num(s.pierce) });
   // 언제나 걸리는 확률(rm -rf node_modules 는 늘 남긴다)은 뜻이 없다
@@ -303,8 +314,7 @@ function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>,
     lines.push({ tone: 'from', text: `재료: ${[...evo.from, ...(evo.with ? [evo.with] : [])].map(label).join(' + ')}` });
   } else {
     if (ready.has(id)) lines.push({ tone: 'ready', text: '🎁 지금 보물상자를 열면 진화해요' });
-    const hint = evolveHint(id, up);
-    if (hint) lines.push({ tone: 'hint', text: hint });
+    for (const hint of evolveHints(id, up)) lines.push({ tone: 'hint', text: hint });
   }
   return {
     id,

@@ -485,3 +485,122 @@ test('스테이지별 순위표 (0.8.0): 스테이지마다 혼자·함께가 �
   await again.init();
   for (const b of ['solo', 'coop', 'solo-basement', 'coop-basement'] as const) assert.deepEqual(again.top(b), lb.top(b), b);
 });
+
+/* ───────────── 배포로 두 서버가 겹칠 때 ───────────── */
+
+const row = (id: string, over: Partial<RunRecord> = {}): RunRecord => ({ id, board: 'solo', season: 1, names: [id], time: 100, kills: 1, level: 1, pausedSeconds: 0, endedAt: Date.now(), ...over });
+const names = (lb: Leaderboard): string[] => lb.top('solo').map((e) => e.names[0]!);
+
+test('배포: 뜬 뒤에 예전 서버가 저장한 기록을 다시 읽어 합친다. 새 기록이 사라지거나 두 번 보이지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(console, 'log', () => {});
+  const db: RunRecord[] = [row('before', { time: 300 })];
+  const asked: [number, number, number][] = [];
+  const store: LeaderboardStore = {
+    ...noStats,
+    persistent: true,
+    load: async (board) => db.filter((r) => r.board === board),
+    save: async (r) => void db.push(r),
+    loadRecent: async (season, since, limit) => { asked.push([season, since, limit]); return [...db]; },
+    close: async () => {},
+  };
+  const lb = new Leaderboard(store, 1);
+  const at = Date.now();
+  await lb.init();
+  // 예전 서버가 끝나면서 저장했다 + 이 서버에서도 한 판이 끝나 저장됐다
+  db.push(row('old1', { time: 400 }), row('old2', { board: 'coop', names: ['x', 'y'] }));
+  lb.record(run({ id: 'mine', names: ['mine'], time: 350 }));
+  await tick();
+  assert.deepEqual(names(lb), ['mine', 'before'], '아직은 모른다');
+  const rev = lb.revision;
+  t.mock.timers.tick(30_000);
+  await tick();
+  assert.deepEqual(names(lb), ['old1', 'mine', 'before']);
+  assert.deepEqual(lb.top('coop').map((e) => e.names), [['x', 'y']]);
+  assert.ok(lb.revision > rev, '순위 기록으로 계산해 둔 값도 다시 계산하게');
+  const [season, since, limit] = asked[0]!;
+  assert.equal(season, 1);
+  assert.ok(since <= at - 30 * 60_000 && limit >= 200, '뜨기 전에 끝났지만 늦게 저장된 기록도 본다');
+  // 더 늦게 끝난 예전 서버의 기록도 다음 차례에. 몇 번을 읽어도 같은 기록은 한 줄이다
+  db.push(row('old3', { time: 500 }));
+  for (const ms of [30_000, 30_000, 30_000, 60_000, 120_000]) {
+    t.mock.timers.tick(ms);
+    await tick();
+  }
+  assert.deepEqual(names(lb), ['old3', 'old1', 'mine', 'before']);
+  // 몇 분이 지나면 더 읽지 않는다 (DB 를 계속 두드리지 않는다)
+  const reads = asked.length;
+  assert.ok(reads >= 3 && reads <= 8, `${reads}번`);
+  t.mock.timers.tick(3_600_000);
+  await tick();
+  assert.equal(asked.length, reads);
+});
+
+test('배포: 다시 읽기에 실패하면 지금 순위표를 그대로 두고 다음 차례에 다시 읽는다. 닫은 뒤에는 읽지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(console, 'log', () => {});
+  const errors = t.mock.method(console, 'error', () => {});
+  let down = true;
+  let reads = 0;
+  const store: LeaderboardStore = {
+    ...noStats,
+    persistent: true,
+    load: async (board) => (board === 'solo' ? [row('a')] : []),
+    save: async () => {},
+    loadRecent: async () => { reads++; if (down) throw new Error('db down'); return [row('b', { time: 200 })]; },
+    close: async () => {},
+  };
+  const lb = new Leaderboard(store, 1);
+  await lb.init();
+  t.mock.timers.tick(30_000);
+  await tick();
+  assert.deepEqual([names(lb), errors.mock.callCount()], [['a'], 1]);
+  down = false;
+  t.mock.timers.tick(30_000);
+  await tick();
+  assert.deepEqual(names(lb), ['b', 'a']);
+  await lb.close(0);
+  t.mock.timers.tick(600_000);
+  await tick();
+  assert.equal(reads, 2);
+});
+
+test('종료: 한꺼번에 끝난 판들은 묶어서 저장한다 (하나씩 하면 DB 를 오가느라 제한 시간을 넘긴다)', async () => {
+  const saved: string[] = [];
+  let calls = 0;
+  const slow: LeaderboardStore = {
+    ...noStats,
+    persistent: true,
+    load: async () => [],
+    save: async (r) => { calls++; await new Promise((res) => setTimeout(res, 30)); saved.push(r.id); },
+    saveAll: async (rs) => { calls++; await new Promise((res) => setTimeout(res, 30)); saved.push(...rs.map((r) => r.id)); },
+    close: async () => {},
+  };
+  const lb = new Leaderboard(slow);
+  const ids = Array.from({ length: 40 }, (_, i) => lb.record(run({ id: `s${i}`, time: 100 + i })) && `s${i}`);
+  const t0 = Date.now();
+  await lb.flushAll(5000);
+  assert.equal(lb.unsaved, 0);
+  assert.deepEqual([...saved].sort(), [...ids].sort(), '하나도 빠지지 않고 한 번씩');
+  assert.ok(calls <= 3, `저장 ${calls}번`);
+  assert.ok(Date.now() - t0 < 600, `${Date.now() - t0}ms`);
+});
+
+test('종료: 저장이 실패하면 제한 시간까지 다시 하고, 저장할 수 없는 기록 하나가 나머지를 막지 않는다', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const saved: string[] = [];
+  const downUntil = Date.now() + 250;
+  const put = (rs: readonly RunRecord[]): void => {
+    if (Date.now() < downUntil) throw new Error('db waking up');
+    if (rs.some((r) => r.id === 'bad')) throw new Error('constraint');
+    saved.push(...rs.map((r) => r.id));
+  };
+  const store: LeaderboardStore = { ...noStats, persistent: true, load: async () => [], save: async (r) => put([r]), saveAll: async (rs) => put(rs), close: async () => {} };
+  const lb = new Leaderboard(store);
+  for (let i = 0; i < 6; i++) lb.record(run({ id: i === 2 ? 'bad' : `g${i}`, time: 100 + i }));
+  const t0 = Date.now();
+  await lb.flushAll(4000);
+  assert.deepEqual([...saved].sort(), ['g0', 'g1', 'g3', 'g4', 'g5']);
+  assert.equal(lb.unsaved, 1, '저장하지 못한 것은 그것 하나');
+  assert.ok(Date.now() - t0 < 4500, '제한 시간을 넘기지 않는다');
+});

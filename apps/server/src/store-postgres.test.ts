@@ -254,6 +254,66 @@ describe('PostgreSQL 저장소', { skip: skipAll }, () => {
     }
   });
 
+  it('여러 기록을 한 번에 저장해도 하나씩 저장한 것과 같다. 이미 있는 id 는 건너뛰고, 하나라도 넣을 수 없으면 아무것도 넣지 않는다', async () => {
+    const store = await createPostgresStore(URL!);
+    try {
+      const season = newSeason();
+      const full = run(season, { time: 900, board: 'coop', names: ['가', "o'b"], killsBy: [3, 1], itemsBy: [[{ id: 'coffee', level: 2 }], []], startsBy: ['console_log', 'rollback'], charsBy: ['junior', 'senior'], version: '1.1.0' });
+      const plain = run(season, { time: 800 });
+      const twice = run(season, { time: 700 });
+      await store.save(twice);
+      await store.saveAll!([full, { ...twice, time: 999 }, plain, plain]);
+      assert.deepEqual(await store.load('solo', season, 10), [plain, twice]);
+      assert.deepEqual(await store.load('coop', season, 10), [full]);
+      await store.saveAll!([]);
+      await assert.rejects(store.saveAll!([run(season, { time: 600 }), run(season, { time: 2 ** 40 })]));
+      assert.equal((await store.load('solo', season, 10)).length, 2);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('loadRecent: 그 시즌에서 정한 때 뒤에 끝난 기록만, 순위표와 상관없이, 늦게 끝난 것부터', async () => {
+    const store = await createPostgresStore(URL!);
+    try {
+      const season = newSeason();
+      const at = 1_800_000_000_000;
+      const a = run(season, { endedAt: at - 1 });
+      const b = run(season, { endedAt: at });
+      // 같은 사람의 더 못한 기록도 준다 (합치는 쪽이 가장 좋은 것만 보여 준다)
+      const c = run(season, { endedAt: at + 5, board: 'coop-basement', names: ['x', 'y'] });
+      const d = run(season, { endedAt: at + 9, names: b.names, time: 40 });
+      const other = run(newSeason(), { endedAt: at + 5 });
+      await store.saveAll!([a, b, c, d, other]);
+      assert.deepEqual(await store.loadRecent!(season, at, 100), [d, c, b]);
+      assert.deepEqual(await store.loadRecent!(season, at, 2), [d, c]);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('배포: 새 서버가 뜬 뒤에 예전 서버가 끝나면서 저장한 기록이, 새 서버를 다시 띄우지 않아도 순위표에 나온다', async (t) => {
+    t.mock.method(console, 'log', () => {});
+    const season = newSeason();
+    const old = new Leaderboard(await createPostgresStore(URL!), season);
+    const next = new Leaderboard(await createPostgresStore(URL!), season);
+    try {
+      await old.init();
+      await next.init();
+      const ended = { board: 'solo' as const, kills: 1, level: 2, pausedSeconds: 0, endedAt: Date.now() };
+      for (let i = 0; i < 30; i++) old.record({ ...ended, id: `h${season}-${i}`, names: [`p${i}`], time: 100 + i });
+      await old.flushAll(5000);
+      assert.equal(old.unsaved, 0);
+      // 30초를 기다리지 않게 예약된 일을 직접 부른다 (언제 부르는지는 leaderboard.test.ts 가 본다)
+      await (next as unknown as { recheck(since: number): Promise<void> }).recheck(Date.now() - 60_000);
+      assert.deepEqual(next.top('solo'), old.top('solo'));
+      assert.equal(next.top('solo').length, 30);
+    } finally {
+      await old.close();
+      await next.close();
+    }
+  });
+
   it('순위표와 시즌이 서로 섞이지 않는다', async () => {
     const store = await createPostgresStore(URL!);
     try {

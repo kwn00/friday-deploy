@@ -32,15 +32,17 @@ import {
   type UnrankedReason,
   type UpgradeId,
 } from '@friday-deploy/shared';
+import { offerInstall, savePage } from './app';
 import { applyTheme } from './apply-theme';
 import { Sound } from './audio';
 import { magnetPeerText, magnetText, noticeRank, refillText } from './alerts';
 import { Toasts, type ToastKind, type ToastOptions } from './toasts';
 import { chestText } from './chest';
-import { evolveHint, readyMaterials } from './evolve';
+import { evolveHints, readyMaterials } from './evolve';
 import { Input } from './input';
-import { sendInvite, takeInvite } from './invite';
-import { resultHead } from './result';
+import { sendInvite, takeInvite, type InviteData } from './invite';
+import { keptOnRestart, resultHead } from './result';
+import { shareText } from './result-share';
 import { Leaderboard } from './leaderboard';
 import { loadoutOf, type LoadoutItem } from './loadout';
 import { GUIDE_DONE_KEY, Guide } from './guide';
@@ -49,7 +51,7 @@ import { CodexScreen } from './codex-screen';
 import { AchievementsScreen } from './achv-screen';
 import { CODEX_KEY, mergeCodex, parseCodex, recordEnemies, recordUpgrades, serializeCodex } from './codex';
 import { Minimap } from './minimap';
-import { CLOSE_TIMEOUT, ConnectError, Net } from './net';
+import { CLOSE_DESYNC, CLOSE_TIMEOUT, ConnectError, Net } from './net';
 import { STARTER_STORE, readStarter, rosterStarter, starterLine, starterOptions, starterTip } from './starter';
 import { starterIndex, type StarterId } from '@friday-deploy/shared';
 import { STAGE_STORE, readStage, rosterStage, stageBrief, stageIndex, stageLine, stageOptions, stageTip } from './stage';
@@ -70,6 +72,7 @@ import {
 } from './achievements';
 import { characterIndex, type CharacterId } from '@friday-deploy/shared';
 import { STAGES, boardFor, boardKind, boardStage, isBoardId, type StageId } from '@friday-deploy/shared';
+import { RESTART_REASON } from '@friday-deploy/shared';
 import type { Box } from './edge';
 import { Renderer } from './render';
 
@@ -126,9 +129,12 @@ const el = {
   result: $('result'),
   place: $('result-place'),
   resultHint: $('result-hint'),
+  resultGone: $('result-gone'),
   overTitle: $('over-title'),
   overSub: $('over-sub'),
   resultBoard: $<HTMLButtonElement>('btn-result-board'),
+  share: $<HTMLButtonElement>('btn-share'),
+  shareLabel: $('share-label'),
   boardBtn: $<HTMLButtonElement>('btn-board'),
   codexBtn: $<HTMLButtonElement>('btn-codex'),
   achvBtn: $<HTMLButtonElement>('btn-achv'),
@@ -369,18 +375,28 @@ const ERRORS: Record<string, string> = {
   room_not_found: '그 코드의 방이 없어요. 코드를 다시 확인해주세요.',
   room_full: '방이 가득 찼거나 이미 끝난 방이에요.',
   server_full: '서버가 가득 찼어요. 잠시 후 다시 시도해주세요.',
-  version_mismatch: '새 버전이 배포됐어요. 새로고침 해주세요.',
+  version_mismatch: '새 버전이 배포됐어요.', // 뒤에 새로고침 버튼이 붙는다 (setStatus)
   bad_session: '세션이 만료됐어요. 다시 시도해주세요.',
   lobby_idle: '대기실이 오래 비어 있어서 닫혔어요.',
   idle: '오랫동안 입력이 없어서 연결이 끊겼어요.',
   replaced: '다른 창에서 이 게임을 이어서 하고 있어요.',
   timeout: '인터넷이 불안정해서 연결이 끊겼어요. 연결을 확인하고 다시 시작해 주세요.',
+  [RESTART_REASON]: '서버가 다시 시작돼서 연결이 끊겼어요. 아마 누가 금요일에 배포했나 봐요. 잠시 뒤 다시 시작해 주세요.',
+  restart_lobby: '서버가 다시 시작돼서 방이 사라졌어요. 아마 누가 금요일에 배포했나 봐요. 한 사람이 새 방을 만들고 코드를 알려 주세요.',
   unstable: '인터넷이 불안정해서 연결이 자꾸 끊겨요. 연결을 확인하고 다시 시작해 주세요.',
+  desync: '게임 화면을 이어 받지 못했어요. 다시 시작해 주세요.',
 };
 
 /** 타이틀 화면 아래의 안내 줄. 화면이 낮아 가려져 있으면 보이는 곳으로 스크롤한다. info: 오류가 아닌 진행 안내 */
 function setStatus(text: string, info = false): void {
   el.status.textContent = text;
+  // 새 버전 안내에는 새로고침 버튼을 붙인다: 앱으로 설치해서 열면 브라우저의 새로고침이 없다
+  if (text === ERRORS.version_mismatch) {
+    const btn = node('button', 'status__btn', '🔄 새로고침');
+    btn.type = 'button';
+    btn.addEventListener('click', () => void savedPage.reload());
+    el.status.append(' ', btn);
+  }
   el.status.classList.toggle('status--info', info);
   if (text) el.status.scrollIntoView({ block: 'nearest' });
 }
@@ -410,7 +426,20 @@ function setPhase(next: Phase): void {
     pausedSince = 0;
   }
   el.solo.disabled = el.create.disabled = el.join.disabled = next === 'connecting';
+  offerReload();
 }
+
+/** 서버에 지금 화면과 다른 새 버전이 있다 (app.ts 가 조용히 확인했다) */
+let newVersion = false;
+/** 타이틀에 있을 때만 알리고, 다른 안내가 떠 있으면 덮지 않는다. 새로고침은 스스로 누르게 둔다 (닉네임을 적는 중일 수 있다) */
+function offerReload(): void {
+  if (newVersion && phase === 'title' && !el.status.textContent) setStatus(ERRORS.version_mismatch!, true);
+}
+const savedPage = savePage(() => {
+  newVersion = true;
+  offerReload();
+});
+offerInstall($('btn-install'));
 
 /* ───────────── HUD ───────────── */
 
@@ -706,7 +735,7 @@ function showReroll(rerolls: number, rerollable: boolean): void {
   // 서버가 줄 수 있는 최대(시작 + 배포 기도 최대 단계)까지만 믿는다
   const left = Number.isInteger(rerolls) ? Math.max(0, Math.min(MAX_REROLLS, rerolls)) : 0;
   el.reroll.disabled = left === 0 || rerollable !== true;
-  el.rerollLeft.textContent = left === 0 ? '새로고침을 다 썼어요' : rerollable !== true ? '새로 나올 카드가 없어요' : `새로고침 · ${left}번 남음`;
+  el.rerollLeft.textContent = left === 0 ? '새로고침을 다 썼어요' : rerollable !== true ? '새 카드가 없어요' : `새로고침 · ${left}번 남음`;
   el.offers.classList.remove('offers--wait');
 }
 
@@ -727,20 +756,14 @@ el.levelup.addEventListener('keydown', (e) => {
   if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
 });
 
-/** 선택지 카드의 진화 안내 (이 무기·패시브를 재료로 쓰는 진화가 있고 아직 하지 않았으면) */
+/** 선택지 카드의 진화 안내 (이 무기·패시브를 재료로 쓰는 진화가 있고 아직 하지 않았으면. 패시브는 두 줄일 수 있다) */
 function refreshOfferHints(): void {
   for (const { id, btn } of offerCards) {
-    const hint = evolveHint(id, myUp);
-    let line = btn.querySelector<HTMLElement>('.offer__evo');
-    if (!hint) {
-      line?.remove();
-      continue;
-    }
-    if (!line) {
-      line = node('span', 'offer__evo');
-      btn.append(line);
-    }
-    if (line.textContent !== hint) line.textContent = hint;
+    const hints = evolveHints(id, myUp, true);
+    const lines = [...btn.querySelectorAll<HTMLElement>('.offer__evo')];
+    if (lines.length === hints.length && lines.every((line, i) => line.textContent === hints[i])) continue;
+    for (const line of lines) line.remove();
+    btn.append(...hints.map((hint) => node('span', 'offer__evo', hint)));
   }
 }
 
@@ -1201,13 +1224,17 @@ function renderLobby(): void {
   );
 }
 
+/** 휴대폰의 공유 창. 그 밖에는 null: 클립보드에 복사한다. 공유 창을 닫기만 했으면 아무 말도 하지 않는다 (invite.ts) */
+function shareSheet(): ((data: InviteData) => Promise<void>) | null {
+  const useShare = typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return useShare ? (data) => navigator.share(data) : null;
+}
+
 async function invite(): Promise<void> {
   const code = roomCode;
-  // 휴대폰은 공유 창, 그 밖에는 클립보드 복사. 공유 창을 닫기만 했으면 아무 말도 하지 않는다 (invite.ts)
-  const useShare = typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches;
   const outcome = await sendInvite(
     { title: GAME_TITLE, text: `${GAME_TITLE} 같이 하자! 방 코드 ${code}`, url: inviteUrl() },
-    useShare ? (data) => navigator.share(data) : null,
+    shareSheet(),
     (text) => navigator.clipboard.writeText(text),
   );
   if (outcome === 'copied') el.lobbyStatus.textContent = '초대 링크를 복사했어요.';
@@ -1217,26 +1244,66 @@ async function invite(): Promise<void> {
 
 /* ───────────── 결과 ───────────── */
 
-function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): void {
+/** restart: 쓰러진 것이 아니라 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판 */
+function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason, restart = false): void {
   gotResult = true;
-  // 혼자 하는 판은 끝나면 방도 닫힌다: 이어받을 자리가 없다
-  if (mode === 'solo') forgetSeat();
+  // 혼자 하는 판은 끝나면 방도 닫힌다: 이어받을 자리가 없다. 서버가 다시 시작되면 함께 하던 방도 사라진다
+  if (mode === 'solo' || restart) forgetSeat();
   const rows: [string, string][] = [
     ['uptime', mmss(r.time)],
     ['resolved bugs', String(r.kills)],
     ['level', String(r.level)],
   ];
   el.result.replaceChildren(...rows.flatMap(([k, v]) => [node('dt', '', k), node('dd', '', v)]));
+  const placed = showPlace(r, place, unranked);
   // 30분을 버텼으면 성공 화면 (다음 판에서 쓰러지면 원래대로)
-  const head = resultHead(r.time, unranked === 'watched');
+  const head = resultHead(r.time, unranked === 'watched', restart ? { kept: keptOnRestart(placed, unranked) } : undefined);
   el.overTitle.textContent = head.title;
-  el.overTitle.classList.toggle('panel__title--danger', !head.cleared);
+  el.overTitle.classList.toggle('panel__title--danger', !head.cleared && !head.restarted);
+  el.overTitle.classList.toggle('panel__title--warn', head.restarted);
   el.overSub.textContent = head.sub;
   sound.play(head.cleared ? 'clear' : 'over');
   el.retry.textContent = mode === 'coop' ? '↻ 한 판 더 (대기실로)' : '↻ git revert && retry';
-  showPlace(r, place, unranked);
+  // showPlace 는 위에서 불렀다 (제목이 '기록했는지'를 먼저 알아야 한다)
+  showShare(r, place, unranked);
+  showRoomGone(restart && mode === 'coop');
   showNewAchievements();
   setPhase('over');
+}
+
+/**
+ * 함께 하던 방이 서버와 함께 사라졌으면 돌아갈 대기실이 없다. 모두가 '한 판 더'를 눌러 저마다 새 방을 만들지 않게,
+ * 그 버튼을 치우고 처음으로 돌아가 한 사람이 새 방을 만들라고 안내한다
+ */
+function showRoomGone(gone: boolean): void {
+  el.resultGone.classList.toggle('hidden', !gone);
+  el.retry.classList.toggle('hidden', gone);
+  el.home.classList.toggle('btn--primary', gone);
+}
+
+/* 결과 공유 (result-share.ts): 휴대폰은 공유 창, 그 밖에는 글과 주소를 클립보드에. 알림은 버튼 글자로 잠깐 한다 (줄이 늘어 다른 버튼이 밀리지 않게) */
+let shareBody = '';
+let shareTimer = 0;
+function sayShare(text: string): void {
+  window.clearTimeout(shareTimer);
+  el.shareLabel.textContent = text;
+  if (text !== '결과 공유') shareTimer = window.setTimeout(() => sayShare('결과 공유'), 2500);
+}
+
+function showShare(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): void {
+  // 관전만 한 판은 내 결과가 아니다
+  el.share.classList.toggle('hidden', unranked === 'watched');
+  // 순위는 화면에 보여 준 것만 (모양을 확인한 것. showPlace)
+  const rank = place && resultBoard ? { kind: boardKind(resultBoard), rank: place.rank } : null;
+  shareBody = shareText({ stage: roomStage, char: runCharacter(), time: r.time, kills: r.kills, level: r.level, place: rank });
+  sayShare('결과 공유');
+}
+
+async function shareResult(): Promise<void> {
+  const url = `${location.origin}/`;
+  const outcome = await sendInvite({ title: GAME_TITLE, text: shareBody, url }, shareSheet(), (text) => navigator.clipboard.writeText(text), `${shareBody}\n${url}`);
+  if (outcome === 'copied') sayShare('복사했어요');
+  else if (outcome === 'failed') sayShare('공유 실패');
 }
 
 /** 이번 판에 이룬 업적과 그것으로 열린 것 (고정 문자열만 textContent 로). 30분을 채운 판은 1초 안에 끝나서 알림을 볼 틈이 없다: 여기서 알린다 */
@@ -1250,8 +1317,8 @@ function showNewAchievements(): void {
   );
 }
 
-/** 결과 화면의 순위 안내. 서버가 준 값이라도 모양을 확인하고 textContent 로만 넣는다. */
-function showPlace(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): void {
+/** 결과 화면의 순위 안내. 서버가 준 값이라도 모양을 확인하고 textContent 로만 넣는다. 순위표에 올랐으면 true */
+function showPlace(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): boolean {
   const ok = place && isBoardId(place.board) && Number.isInteger(place.rank) && place.rank >= 1 && place.rank <= LEADERBOARD_SIZE;
   resultBoard = ok ? place.board : null;
   el.place.classList.toggle('hidden', !ok);
@@ -1263,9 +1330,10 @@ function showPlace(r: RunResult, place?: { board: BoardId; rank: number }, unran
   if (ok) {
     el.place.textContent = `🏆 ${STAGES[boardStage(place.board)].name} · ${boardKind(place.board) === 'solo' ? '솔로' : '함께'} 순위표 ${place.rank}위`;
     board.setMine({ board: place.board, rank: place.rank, name: r.name, time: r.time, kills: r.kills, level: r.level });
-  } else {
-    board.setMine(null);
+    return true;
   }
+  board.setMine(null);
+  return false;
 }
 
 const UNRANKED_HINT: Record<UnrankedReason, string> = {
@@ -1432,11 +1500,13 @@ function onMessage(msg: ServerMsg): void {
         ended: true,
         watched: msg.unranked === 'watched' || !runHadBody,
       });
-      showResult(msg.result, msg.place, msg.unranked);
+      showResult(msg.result, msg.place, msg.unranked, msg.restart === true);
       break;
     }
     case 'error':
       lastError = msg.code;
+      // 지금 화면이 서버와 맞지 않는다: 저장해 둔 화면을 지워서, 새로고침하면 반드시 서버의 새 화면이 뜨게 한다
+      if (msg.code === 'version_mismatch') void savedPage.forget();
       break;
   }
 }
@@ -1448,22 +1518,30 @@ function onClose(reason: string, code: number): void {
   // 혼자 하는 판이 끝났다: 결과 화면은 그대로 둔다 (다시 하기를 누르면 새로 연결)
   if (gotResult && phase === 'over' && mode === 'solo') return forgetSeat();
   if (phase === 'title') return;
+  // 서버가 다시 시작된다고 알리고 닫았다: 자리와 방도 함께 사라졌으니 다시 붙지 않는다
+  const restarted = reason === RESTART_REASON;
   // 서버가 내보낸 것이 아니라 통신이 끊긴 것이면 서버가 자리를 지키고 있다: 다시 붙는다.
   // (다시 붙자마자 또 끊기는 일이 거듭되면 그만둔다)
-  if (seat && !err && resumable(code)) {
-    flaps = performance.now() - resumedAt < 5000 ? flaps + 1 : 0;
+  if (seat && !err && !restarted && resumable(code)) {
+    // 스냅샷을 풀지 못해 스스로 끊은 것이면 더 오래 지켜본다: 같은 곳에서 거듭 어긋난다면 다시 붙어도 소용이 없다
+    flaps = performance.now() - resumedAt < (code === CLOSE_DESYNC ? 60_000 : 5000) ? flaps + 1 : 0;
     if (flaps < 3) return beginReconnect();
     // 다시 붙자마자 또 끊기기를 거듭한다: 그만두고, 서버가 지키던 자리도 비운다
-    return giveUp(ERRORS.unstable!, true);
+    return giveUp(code === CLOSE_DESYNC ? ERRORS.desync! : ERRORS.unstable!, true);
   }
   // 하던 방으로 다시 들어가려다 실패했을 때: 치지도 않은 코드를 확인하라고 하지 않는다
   const rejoin = rejoining ? REJOIN_ERRORS[err] : undefined;
   rejoining = false;
   forgetSeat();
-  if (gotResult && phase === 'over') return; // 결과 화면은 그대로 둔다
+  if (gotResult && phase === 'over') {
+    // 결과 화면은 그대로 둔다. 방이 서버와 함께 사라졌으면 대기실로 돌아가는 버튼만 바꾼다
+    if (restarted && mode === 'coop') showRoomGone(true);
+    return;
+  }
+  const why = restarted && phase === 'lobby' ? 'restart_lobby' : reason;
   renderer.reset();
   setPhase('title');
-  setStatus(rejoin ?? ERRORS[err] ?? ERRORS[reason] ?? `연결이 끊겼어요 (${reason}). 아마 누가 금요일에 배포했나 봐요.`);
+  setStatus(rejoin ?? ERRORS[err] ?? ERRORS[why] ?? `연결이 끊겼어요 (${reason}). 아마 누가 금요일에 배포했나 봐요.`);
 }
 
 /** 자리가 없어져서 하던 방에 코드로 다시 들어가려다 실패했을 때 */
@@ -1508,14 +1586,14 @@ let overlayTimer = 0;
 let overlayShown = false;
 /** 마지막으로 화면에 돌아온 시각 (서버가 멈춰 둔 이유를 맞게 말하려고) */
 let backAt = -Infinity;
-let resumedAt = 0;
+let resumedAt = -Infinity;
 let flaps = 0;
 /** 자리가 없어져서, 하던 방에 코드로 다시 들어가는 중 */
 let rejoining = false;
 
 /** 통신이 끊긴 것으로 볼 닫힘 코드. 서버가 이유를 대고 내보낸 것(1000, 1008, 4xxx)은 다시 붙지 않는다 */
 function resumable(code: number): boolean {
-  return code === CLOSE_TIMEOUT || code === 1001 || code === 1005 || code === 1006 || (code >= 1011 && code <= 1015);
+  return code === CLOSE_TIMEOUT || code === CLOSE_DESYNC || code === 1001 || code === 1005 || code === 1006 || (code >= 1011 && code <= 1015);
 }
 
 function saveSeat(): void {
@@ -1739,6 +1817,7 @@ el.codexBtn.addEventListener('click', () => codexScreen.open(codex));
 el.achvBtn.addEventListener('click', () => achvScreen.open(achievementEntries(progress, rewardName)));
 el.resultBoard.addEventListener('click', () => board.open(resultBoard ?? boardFor('solo', roomStage), true));
 el.invite.addEventListener('click', () => void invite());
+el.share.addEventListener('click', () => void shareResult());
 el.start.addEventListener('click', () => net.sendStart());
 el.leave.addEventListener('click', quitToTitle);
 el.pauseBtn.addEventListener('click', openMenu);
@@ -1799,6 +1878,7 @@ window.addEventListener('keydown', (e) => {
 function onBack(): void {
   if (document.hidden) return;
   takeStored(store.get(ACHIEVEMENTS_KEY), store.get(CODEX_KEY));
+  if (phase === 'title') savedPage.back();
   if (reconnecting) {
     // 화면을 떠나 있던 시간은 "애쓴 시간"으로 세지 않는다
     retrySince = performance.now();

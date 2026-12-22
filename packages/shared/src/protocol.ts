@@ -254,7 +254,7 @@ export interface Snapshot {
   /**
    * 같은 방의 플레이어. 거리와 상관없이 전부 포함 (아군 위치는 비밀이 아니다).
    * [id, x, y, face, alive(0|1), hp 비율(0..100), 돌고 있는 러버덕 수, 되살아난 직후 무적(0|1),
-   *  러버덕 반경(px), 러버덕 각속도(×10 rad/s), 방화벽 반경(px, 없으면 0), 2단계 인증 방패 수(0~3),
+   *  러버덕(코드 리뷰) 반경(px), 각속도(×10 rad/s), 방화벽(방해 금지 모드) 반경(px, 없으면 0), 2단계 인증 방패 수(0~3, 보안 키는 0~5),
    *  맞은 직후 무적(0|1: 깜빡여 그린다)].
    * alive 가 0 이면 그 자리에 묘비가 있다. 관전으로 합류해 몸이 없는 사람은 들어 있지 않다 (나 자신이라도).
    * 러버덕은 서버가 위치를 보내지 않는다: 클라이언트가 같은 반경·각속도·시간으로 같은 자리를 계산해 매끄럽게 그린다.
@@ -273,7 +273,7 @@ export interface Snapshot {
   s: [number, number, number, number, number][];
   /**
    * 이번 틱에 새로 생긴 공격 영역 [id, 종류 번호(ZONE_KINDS 의 순서), x, y, 크기(px), 추가 값(0~255), 남는 틱 수, 진화한 무기의 것인지(0|1)].
-   * 추가 값: 베기·광선은 방향(256 = 한 바퀴), 세로 띠는 높이/4. 나머지는 0.
+   * 추가 값: 베기·광선은 방향(256 = 한 바퀴. 베기의 맨 아래 비트가 1 이면 해커톤), 세로 띠는 높이/4. 나머지는 0.
    * 영역은 생길 때 한 번만 보낸다 (전송량을 아끼려고). 클라이언트가 남는 틱 수만큼 그린다.
    */
   z: [number, number, number, number, number, number, number, number][];
@@ -336,10 +336,22 @@ export type ServerMsg =
    * 화면의 알림용이다 (체력과 수당 횟수는 스냅샷이 보낸다)
    */
   | { t: 'refill'; hp: number; overtimePay?: number }
-  /** place: 이번 판이 순위표에 올랐을 때의 순위 (오르지 못했으면 없음) */
-  | { t: 'over'; result: RunResult; sig: string; place?: { board: BoardId; rank: number }; unranked?: UnrankedReason }
+  /**
+   * place: 이번 판이 순위표에 올랐을 때의 순위 (오르지 못했으면 없음).
+   * restart: 판이 스스로 끝난 것이 아니라, 서버가 다시 시작돼서(배포 등) 이 순간까지로 끝났다. 곧이어 서버가 연결을 닫고(CLOSE_RESTART)
+   * 방도 사라진다. 기록이 서버 메모리에만 있는 서버면(다시 시작하면 사라진다) 순위 이야기(place, unranked)를 넣지 않는다.
+   * 관전만 했다는 것(unranked: 'watched')은 언제나 알려 준다
+   */
+  | { t: 'over'; result: RunResult; sig: string; place?: { board: BoardId; rank: number }; unranked?: UnrankedReason; restart?: true }
   | { t: 'pong'; ts: number }
   | { t: 'error'; code: string };
+
+/**
+ * 서버가 다시 시작돼서(배포 등) 닫는 연결의 닫힘 코드와 이유. 1012 는 WebSocket 표준의 "Service Restart" 다.
+ * 이것으로 닫힌 자리는 서버와 함께 사라졌으므로 이어받을 수 없다
+ */
+export const CLOSE_RESTART = 1012;
+export const RESTART_REASON = 'restart';
 
 /* ───────────── 검증 ───────────── */
 
