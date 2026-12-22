@@ -50,8 +50,8 @@ import { Minimap } from './minimap';
 import { CLOSE_TIMEOUT, ConnectError, Net } from './net';
 import { STARTER_STORE, readStarter, rosterStarter, starterLine, starterOptions, starterTip } from './starter';
 import { starterIndex, type StarterId } from '@friday-deploy/shared';
-import { STAGE_STORE, readStage, rosterStage, stageIndex, stageLine, stageOptions } from './stage';
-import { CHARACTER_STORE, characterLabel, characterLine, characterOptions, characterTip, readCharacter, rosterCharacter } from './character';
+import { STAGE_STORE, readStage, rosterStage, stageBrief, stageIndex, stageLine, stageOptions, stageTip } from './stage';
+import { CHARACTER_STORE, characterBrief, characterLabel, characterLine, characterOptions, characterTip, readCharacter, rosterCharacter } from './character';
 import {
   ACHIEVEMENTS,
   ACHIEVEMENTS_KEY,
@@ -87,6 +87,7 @@ const el = {
   retry: $<HTMLButtonElement>('btn-retry'),
   home: $<HTMLButtonElement>('btn-home'),
   status: $('status-text'),
+  pickDesc: $('pick-desc'),
   lobbyCode: $('lobby-code'),
   lobbyPlayers: $('lobby-players'),
   lobbyStatus: $('lobby-status'),
@@ -836,6 +837,7 @@ function chooseStarter(id: StarterId): void {
   myStarter = id;
   store.set(STARTER_STORE, id);
   showPicker(titlePicker, id);
+  el.pickDesc.textContent = starterLine(id);
 }
 
 const titlePicker = buildPicker('starter-title', chooseStarter);
@@ -846,6 +848,50 @@ const lobbyPicker = buildPicker('starter-lobby', (id) => {
   net.sendStarter(starterIndex(id));
 });
 showPicker(titlePicker, myStarter);
+el.pickDesc.textContent = starterLine(myStarter);
+
+/* ───────────── 고를 수 없는 타일 ─────────────
+ * 잠긴 캐릭터·스테이지, 그리고 대기실에서 방장이 아닌 사람의 스테이지. 누르면 고르는 대신 까닭(여는 방법 등)을 보여 준다.
+ * radio 를 disabled 로 두면 손가락·마우스·키보드 어느 것으로 눌러도 아무 일이 없으므로, 누를 수는 있게 두고 고르기만 막는다 */
+
+/** 고를 수 없는 radio 와 그 까닭 (화면에 그대로 보여 주는 한 줄) */
+const blocked = new Map<HTMLInputElement, string>();
+
+/** why 가 있으면 고를 수 없게, 빈 문자열이면 고를 수 있게 */
+function setBlocked(radio: HTMLInputElement, why: string): void {
+  if (why) {
+    blocked.set(radio, why);
+    radio.setAttribute('aria-disabled', 'true');
+  } else {
+    blocked.delete(radio);
+    radio.removeAttribute('aria-disabled');
+  }
+}
+
+/** 고를 수 있는 것일 때만 pick 을 부르고, 아니면 까닭을 tell 로 알린다 */
+function onPickTile(radio: HTMLInputElement, pick: () => void, tell: (why: string) => void): void {
+  // 방향키로 옮겨 갈 때도 브라우저가 click 을 보낸다. 취소하면 브라우저가 전에 고른 것으로 되돌리고 change 는 오지 않는다
+  radio.addEventListener('click', (e) => {
+    const why = blocked.get(radio);
+    if (!why) return;
+    e.preventDefault();
+    tell(why);
+  });
+  radio.addEventListener('change', () => {
+    if (radio.checked && !blocked.has(radio)) pick();
+  });
+}
+
+/** 타이틀에서 고를 수 없는 까닭: 그 고르기의 설명 줄과, 세로가 모자란 화면의 한 줄 (보이는 쪽만 화면 낭독기가 읽는다) */
+function tellTitle(desc: HTMLElement | null, why: string): void {
+  if (desc) desc.textContent = why;
+  el.pickDesc.textContent = why;
+}
+
+/** 대기실의 안내 줄. 같은 문구를 다시 쓰지 않는다 (사람 목록이 올 때마다 화면 낭독기가 되풀이해 읽지 않게) */
+function lobbySay(text: string): void {
+  if (el.lobbyStatus.textContent !== text) el.lobbyStatus.textContent = text;
+}
 
 /* ───────────── 스테이지 ─────────────
  * 타이틀(시작 무기 아래)에서 고르고, 함께 하기는 대기실에서 방장이 바꿀 수 있다. 서버에는 번호만 보낸다 (hello, 대기실의 stage).
@@ -861,31 +907,48 @@ interface StagePicker {
   desc: HTMLElement | null;
 }
 
-/** 스테이지 타일을 만든다 (아이콘과 이름). 잠긴 스테이지는 고를 수 없다 (지금은 모두 열려 있다) */
-function buildStagePicker(rootId: string, onPick: (id: StageId) => void): StagePicker {
+/** 스테이지 타일을 만든다 (아이콘과 이름). 잠긴 스테이지는 고를 수 없다 (업적으로 열린다). tell: 고를 수 없는 것을 눌렀을 때 까닭을 알리는 곳 */
+function buildStagePicker(rootId: string, onPick: (id: StageId) => void, tell?: (why: string) => void): StagePicker {
   const root = $(rootId);
   const tiles = root.querySelector<HTMLElement>('.starter__tiles')!;
   const desc = root.querySelector<HTMLElement>('.starter__desc');
   const radios = new Map<StageId, HTMLInputElement>();
   tiles.replaceChildren();
   for (const o of stageOptions(progress)) {
-    const tile = node('label', o.locked ? 'starter__tile starter__tile--locked' : 'starter__tile');
-    tile.title = o.locked && o.how ? `🔒 ${o.name}\n여는 방법: ${o.how}` : `${o.name}\n${o.blurb}`;
+    const tile = node('label', 'starter__tile');
     const radio = node('input', 'starter__radio');
     radio.type = 'radio';
     radio.name = rootId;
     radio.value = o.id;
-    radio.disabled = o.locked;
-    radio.addEventListener('change', () => {
-      if (radio.checked) onPick(o.id);
-    });
-    const icon = node('span', 'starter__icon chip__icon', o.locked ? '🔒' : o.icon);
+    onPickTile(radio, () => onPick(o.id), tell ?? ((why) => tellTitle(desc, why)));
+    const icon = node('span', 'starter__icon chip__icon');
     icon.setAttribute('aria-hidden', 'true');
     tile.append(radio, icon, node('span', 'starter__name', o.name));
     tiles.append(tile);
     radios.set(o.id, radio);
   }
-  return { radios, desc };
+  const p: StagePicker = { radios, desc };
+  paintStageLocks(p);
+  return p;
+}
+
+/**
+ * 스테이지 타일의 잠금 표시. canPick 이 false 면(대기실에서 방장이 아닌 사람) 모두 고를 수 없지만 잠긴 모양은 아니다:
+ * 방의 스테이지는 방장이 고르는 것이라, 내가 아직 열지 못한 곳이라도 자물쇠가 아니라 그 스테이지를 보여 준다
+ */
+function paintStageLocks(p: StagePicker, canPick = true): void {
+  for (const o of stageOptions(progress)) {
+    const radio = p.radios.get(o.id)!;
+    const tile = radio.parentElement!;
+    const locked = canPick && o.locked;
+    setBlocked(radio, locked ? o.lock : canPick ? '' : '스테이지는 방장이 골라요');
+    tile.classList.toggle('starter__tile--locked', locked);
+    tile.classList.toggle('starter__tile--view', !canPick);
+    tile.title = stageTip(o, locked);
+    tile.querySelector('.starter__icon')!.textContent = locked ? '🔒' : o.icon;
+    if (locked) radio.setAttribute('aria-label', `${o.name} (잠김: ${o.how})`);
+    else radio.removeAttribute('aria-label');
+  }
 }
 
 function showStagePicker(p: StagePicker, id: StageId): void {
@@ -901,6 +964,7 @@ function chooseStage(id: StageId): void {
   myStage = id;
   store.set(STAGE_STORE, id);
   showStagePicker(titleStage, id);
+  el.pickDesc.textContent = stageBrief(id);
 }
 
 let titleStage = buildStagePicker('stage-title', chooseStage);
@@ -911,11 +975,11 @@ function pickLobbyStage(id: StageId): void {
   showStagePicker(lobbyStage, id);
   net.sendStage(stageIndex(id));
 }
-let lobbyStage = buildStagePicker('stage-lobby', pickLobbyStage);
+let lobbyStage = buildStagePicker('stage-lobby', pickLobbyStage, lobbySay);
 showStagePicker(titleStage, myStage);
 
 /* ───────────── 캐릭터 (0.9.0) ─────────────
- * 타이틀(시작 무기 위)과 대기실에서 고른다. 서버에는 번호만 보낸다 (hello.char, 대기실의 char).
+ * 타이틀(시작 무기 아래)과 대기실에서 고른다. 서버에는 번호만 보낸다 (hello.char, 대기실의 char).
  * 능력치는 서버가 정한다. 잠긴 캐릭터(업적으로 열린다)는 고를 수 없다. 문자열은 textContent 로만 넣는다 */
 
 /** 내가 고른 캐릭터 (브라우저가 기억한다. 모르는 값이거나 잠긴 캐릭터면 신입 개발자) */
@@ -927,7 +991,7 @@ interface CharPicker {
 }
 
 /** 캐릭터 타일을 만든다 (다시 부르면 타일을 새로 만든다: 업적으로 잠금이 풀렸을 때) */
-function buildCharPicker(rootId: string, onPick: (id: CharacterId) => void): CharPicker {
+function buildCharPicker(rootId: string, onPick: (id: CharacterId) => void, tell?: (why: string) => void): CharPicker {
   const root = $(rootId);
   const tiles = root.querySelector<HTMLElement>('.starter__tiles')!;
   const desc = root.querySelector<HTMLElement>('.starter__desc');
@@ -940,11 +1004,9 @@ function buildCharPicker(rootId: string, onPick: (id: CharacterId) => void): Cha
     radio.type = 'radio';
     radio.name = rootId;
     radio.value = o.id;
-    radio.disabled = o.locked;
     radio.setAttribute('aria-label', o.locked ? `${o.name} (잠김: ${o.how})` : `${o.name}: ${o.blurb}`);
-    radio.addEventListener('change', () => {
-      if (radio.checked) onPick(o.id);
-    });
+    setBlocked(radio, o.lock);
+    onPickTile(radio, () => onPick(o.id), tell ?? ((why) => tellTitle(desc, why)));
     const icon = node('span', 'starter__icon chip__icon', o.locked ? '🔒' : o.icon);
     icon.setAttribute('aria-hidden', 'true');
     tile.append(radio, icon, node('span', 'starter__name', o.short));
@@ -967,6 +1029,7 @@ function chooseCharacter(id: CharacterId): void {
   myCharacter = id;
   store.set(CHARACTER_STORE, id);
   showCharPicker(titleChar, id);
+  el.pickDesc.textContent = characterBrief(id);
 }
 
 function pickLobbyChar(id: CharacterId): void {
@@ -977,19 +1040,22 @@ function pickLobbyChar(id: CharacterId): void {
 
 let titleChar = buildCharPicker('char-title', chooseCharacter);
 // 대기실: 바꾸면 서버에 알린다. 사람 목록이 돌아오면 서버가 정한 값으로 다시 그린다 (renderLobby)
-let lobbyChar = buildCharPicker('char-lobby', pickLobbyChar);
+let lobbyChar = buildCharPicker('char-lobby', pickLobbyChar, lobbySay);
 showCharPicker(titleChar, myCharacter);
 
 /** 업적으로 잠금이 풀리면 타일을 새로 그린다 (잠금은 풀리기만 하므로 고른 것이 잠기는 일은 없다) */
 function refreshLocks(): void {
+  blocked.clear();
   titleStage = buildStagePicker('stage-title', chooseStage);
-  lobbyStage = buildStagePicker('stage-lobby', pickLobbyStage);
+  lobbyStage = buildStagePicker('stage-lobby', pickLobbyStage, lobbySay);
   showStagePicker(titleStage, myStage);
   showStagePicker(lobbyStage, roomStage);
   titleChar = buildCharPicker('char-title', chooseCharacter);
-  lobbyChar = buildCharPicker('char-lobby', pickLobbyChar);
+  lobbyChar = buildCharPicker('char-lobby', pickLobbyChar, lobbySay);
   showCharPicker(titleChar, myCharacter);
   showCharPicker(lobbyChar, myCharacter);
+  // 방금 열린 것의 '여는 방법'이 남아 있지 않게
+  el.pickDesc.textContent = characterBrief(myCharacter);
 }
 
 /* ───────────── 대기실 ───────────── */
@@ -1033,17 +1099,18 @@ function renderLobby(): void {
   const host = myId === hostId;
   // 스테이지는 방의 것. 방장이 아니면 보기만 한다 (잠긴 스테이지는 방장이라도 고를 수 없다)
   showStagePicker(lobbyStage, roomStage);
-  const lockedStages = new Set(stageOptions(progress).filter((o) => o.locked).map((o) => o.id));
-  for (const [id, radio] of lobbyStage.radios) radio.disabled = !host || lockedStages.has(id);
+  paintStageLocks(lobbyStage, host);
   const anyAway = roster.some((p) => p.away);
   el.start.classList.toggle('hidden', !host);
-  el.lobbyStatus.textContent = host
-    ? anyAway
-      ? '연결이 끊긴 사람이 있어요. 조금 기다리면 돌아올 수 있어요. 지금 시작하면 그 사람은 빼고 시작해요.'
-      : roster.length < 2
-        ? '혼자 시작해도 돼요. 나중에 들어온 사람도 같은 코드로 합류할 수 있어요.'
-        : '모두 모였으면 시작하세요.'
-    : '방장이 시작하기를 기다리는 중…';
+  lobbySay(
+    host
+      ? anyAway
+        ? '연결이 끊긴 사람이 있어요. 조금 기다리면 돌아올 수 있어요. 지금 시작하면 그 사람은 빼고 시작해요.'
+        : roster.length < 2
+          ? '혼자 시작해도 돼요. 나중에 들어온 사람도 같은 코드로 합류할 수 있어요.'
+          : '모두 모였으면 시작하세요.'
+      : '방장이 시작하기를 기다리는 중…',
+  );
 }
 
 async function invite(): Promise<void> {

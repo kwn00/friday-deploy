@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { CHARACTERS, CHARACTER_IDS, STAGES, STAGE_IDS } from '@friday-deploy/shared';
+import { ALL_THEMES } from './themes';
 
 const CSS = readFileSync(new URL('./style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
@@ -52,24 +54,30 @@ const px = (v: string | undefined, what: string): number => {
 };
 
 const LOW_LANDSCAPE = '@media (orientation: landscape) and (max-height: 480px)';
-/** 닉네임과 시작 무기를 나란히 두는 가로 화면: 가로 폰과 높이 720 이하의 태블릿·노트북 창 (1024×552, 1280×600, 1366×657 등) */
-const SIDE_BY_SIDE = '@media (orientation: landscape) and (max-height: 720px)';
-const SHORT_PORTRAIT = '@media (orientation: portrait) and (max-height: 540px)';
+/** 세로가 모자란 화면의 타이틀과 대기실 (style.css 의 "세로가 모자란 화면"). 모두 함께 쓰는 것 · 세로 · 짧은 세로 · 가로 · 가로로 든 휴대폰 */
+const SHORT = '@media (max-height: 799px)';
+const SHORT_PORTRAIT = '@media (orientation: portrait) and (max-height: 799px), (max-width: 479px) and (max-height: 799px)';
+const TINY_PORTRAIT = '@media (orientation: portrait) and (max-height: 620px), (max-width: 479px) and (max-height: 620px)';
+const SHORT_LANDSCAPE = '@media (orientation: landscape) and (min-width: 480px) and (max-height: 799px)';
+const PHONE_LANDSCAPE = '@media (orientation: landscape) and (min-width: 480px) and (max-height: 480px)';
 
-test('화면: 낮은 가로 화면 타이틀에서 구석 버튼(버전·소리)의 누르는 높이가 방 코드 칸·참가 버튼에 닿지 않는다', () => {
+const HTML = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const TITLE = HTML.slice(HTML.indexOf('id="screen-title"'), HTML.indexOf('id="screen-lobby"'));
+const LOBBY = HTML.slice(HTML.indexOf('id="screen-lobby"'), HTML.indexOf('id="screen-levelup"'));
+
+test('화면: 세로가 모자란 화면에서는 구석 버튼(버전·소리)이 떠 있지 않고 패널의 맨 아래 줄에 들어간다 (다른 버튼을 덮지 않게)', () => {
+  // 떠 있으면(position: fixed) 화면보다 긴 패널이 그 밑으로 지나가, '업적'·'참가' 모서리를 누르면 새 소식이 열렸다
+  const foot = TITLE.slice(TITLE.indexOf('class="title__foot"'));
+  for (const id of ['btn-sound', 'btn-version', 'status-text']) assert.ok(foot.includes(`id="${id}"`), `${id} 는 맨 아래 줄(.title__foot) 안에`);
+  assert.ok(!/class="(btn|join)\b/.test(foot), '맨 아래 줄 뒤에 다른 버튼이 없다');
   const top = rules();
-  const low = rules(LOW_LANDSCAPE);
-  // 구석 버튼은 패널 안쪽 아래 구석에 붙는다 (max-height: 540px). 그 높이만큼 참가 줄 아래에 자리가 있어야 한다:
-  // 안내 한 줄의 위 여백 + 안내 한 줄 높이 + 상태줄 위 여백(빈 상태줄은 높이 0) + 패널 아래 여백
-  const corner = px(top.get('.version')?.['min-height'], '.version min-height');
-  assert.ok(corner >= 44, '구석 버튼은 손가락 크기(44px) 이상');
-  const hintLine = px(top.get('.hint')?.['font-size'], '.hint font-size') * Number(top.get('body')?.['line-height']);
-  const below =
-    px(low.get('.hint')?.['margin-top'], '.hint margin-top') +
-    hintLine +
-    px(low.get('.panel--title .status')?.['margin-top'], '.panel--title .status margin-top') +
-    px(low.get('.panel--title')?.['padding-bottom'], '.panel--title padding-bottom');
-  assert.ok(below >= corner + 2, `참가 줄 아래 ${below}px < 구석 버튼 ${corner}px + 2`);
+  assert.equal(top.get('.version')?.position, 'fixed', '세로가 넉넉한 화면은 화면 구석에');
+  assert.ok(px(top.get('.version')?.['min-height'], '.version min-height') >= 44 && px(top.get('.version')?.['min-width'], '.version min-width') >= 44, '손가락 크기(44px) 이상');
+  const short = rules(SHORT);
+  assert.equal(short.get('.title__foot .version')?.position, 'static');
+  assert.equal(short.get('.title__foot')?.display, 'grid');
+  // 그 뒤에 .version 을 다시 띄우는 화면 크기가 없다
+  assert.equal([...CSS.matchAll(/\.version\b[^{}]*\{[^{}]*position:\s*(?:fixed|absolute)/g)].length, 1);
 });
 
 test('화면: 낮은 가로 화면 결과 화면은 보이는 버튼(2~3개)을 모두 한 줄에 놓는다 (두 줄이면 "처음으로"가 화면 밖)', () => {
@@ -114,19 +122,16 @@ test('화면: 메뉴의 계속하기는 가진 아이템 목록보다 앞에 있
 });
 
 test('화면: 시작 무기는 타이틀의 닉네임 아래와 대기실에 네이티브 radio 묶음(fieldset·legend)으로 있다', () => {
-  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  const title = html.slice(html.indexOf('id="screen-title"'), html.indexOf('id="screen-lobby"'));
   const at = (id: string): number => {
-    const i = title.indexOf(`id="${id}"`);
+    const i = TITLE.indexOf(`id="${id}"`);
     assert.ok(i >= 0, id);
     return i;
   };
   // 닉네임 칸 아래, 시작 버튼 위
   assert.ok(at('name-input') < at('starter-title') && at('starter-title') < at('btn-solo'));
-  assert.match(title, /<fieldset id="starter-title" class="starter">\s*<legend class="starter__legend">/);
-  const lobby = html.slice(html.indexOf('id="screen-lobby"'), html.indexOf('id="screen-levelup"'));
-  assert.match(lobby, /<fieldset id="starter-lobby" class="starter starter--lobby">\s*<legend class="starter__legend">/);
-  assert.ok(lobby.indexOf('id="starter-lobby"') < lobby.indexOf('id="btn-start"'), '시작 버튼보다 위');
+  assert.match(TITLE, /<fieldset id="starter-title" class="starter">\s*<legend class="starter__legend">/);
+  assert.match(LOBBY, /<fieldset id="starter-lobby" class="starter starter--lobby">\s*<legend class="starter__legend">/);
+  assert.ok(LOBBY.indexOf('id="starter-lobby"') < LOBBY.indexOf('id="btn-start"'), '시작 버튼보다 위');
 });
 
 test('화면: 시작 무기 타일은 어느 배치에서도 손가락 크기(44px) 이상이고, 320px 에서 넘치지 않게 네 칸이 줄어든다', () => {
@@ -136,7 +141,7 @@ test('화면: 시작 무기 타일은 어느 배치에서도 손가락 크기(44
   assert.equal(top.get('.starter__tiles')?.['grid-template-columns'], 'repeat(4, minmax(0, 1fr))');
   assert.equal(top.get('.starter__tile')?.['min-width'], '0');
   assert.ok(px(top.get('.starter__tile')?.['min-height'], '.starter__tile min-height') >= 44);
-  for (const head of ['@media (min-width: 480px)', LOW_LANDSCAPE]) {
+  for (const head of ['@media (min-width: 768px)', LOW_LANDSCAPE]) {
     const mh = rules(head).get('.starter__tile')?.['min-height'];
     if (mh) assert.ok(px(mh, `${head} .starter__tile`) >= 44, head);
   }
@@ -146,42 +151,129 @@ test('화면: 시작 무기 타일은 어느 배치에서도 손가락 크기(44
   assert.notEqual(radio.display, 'none');
 });
 
-test('화면: 낮은 가로 화면(높이 720 이하)에서는 닉네임과 시작 무기, 초대 링크와 내 시작 무기를 나란히 둔다 (세로 공간을 늘리지 않게)', () => {
-  const low = rules(SIDE_BY_SIDE);
-  assert.equal(low.get('.setup')?.display, 'grid');
-  assert.equal(low.get('.setup')?.['grid-template-columns'], 'minmax(0, 2fr) minmax(0, 3fr)');
-  assert.equal(low.get('.setup .field')?.['margin-bottom'], '0');
-  assert.equal(low.get('.setup .starter')?.['margin-bottom'], '0');
-  assert.equal(low.get('.lobby__top')?.display, 'grid');
-  assert.equal(low.get('.lobby__top')?.['grid-template-columns'], 'minmax(0, 1fr) minmax(0, 1fr)');
-  assert.equal(low.get('.lobby__top .buttons')?.['grid-template-columns'], '1fr', '초대 버튼은 제 칸을 다 쓴다');
-  // 나란히 둔 줄의 높이가 닉네임 칸과 같다: 설명은 타일 위(닉네임 이름표와 같은 줄), "시작 무기" 이름표는 타일 왼쪽, 타일 높이 = 입력칸
-  const desc = low.get('.setup .starter__desc')!;
-  assert.equal(desc.order, '-1', '설명은 타일 위');
-  // 설명은 늘 한 줄: 무기에 따라 두 줄로 꺾여 아래 버튼이 오르내리지 않게
-  assert.deepEqual([desc['white-space'], desc.overflow, desc['text-overflow']], ['nowrap', 'hidden', 'ellipsis']);
-  assert.equal(low.get('.setup .starter__tile')?.['min-height'], 'calc(40px + var(--px) * 2)', '입력칸(글자 24 + 여백 16 + 테두리)과 같은 높이');
-  assert.ok(px(rules().get(':root')?.['--px'], '--px') >= 2, '타일이 44px 이상');
-  const shared = rules('@media (orientation: portrait) and (max-height: 600px), (orientation: landscape) and (max-height: 720px)');
-  assert.equal(shared.get('.panel--title .starter')?.display, 'grid');
-  assert.equal(shared.get('.panel--title .starter__label')?.display, 'block');
-  assert.equal(shared.get('.panel--title .starter__legend')?.position, 'absolute', 'legend 는 화면 낭독기만 읽는다');
-  // 폭 560 아래(480×320 등)는 시작 무기 쪽을 더 넓혀 가장 긴 설명도 한 줄에 다 보이게
-  assert.equal(rules('@media (orientation: landscape) and (max-width: 559px)').get('.setup')?.['grid-template-columns'], 'minmax(0, 1fr) minmax(0, 2fr)');
-  // 폭 768 아래의 높이 481~720 창은 패널을 가로 폰처럼 넓힌다 (420 이면 설명이 들어가지 않는다)
-  const narrow = rules('@media (orientation: landscape) and (max-height: 720px) and (max-width: 767px)');
-  assert.equal(narrow.get('.panel--title')?.['max-width'], '620px');
-  assert.equal(narrow.get('.panel--lobby')?.['max-width'], '620px');
+test('화면: 낮은 가로 화면은 타이틀과 대기실을 두 칸으로 나누고, 누르는 것은 모두 44px 이상이다', () => {
+  const land = rules(SHORT_LANDSCAPE);
+  const phone = rules(PHONE_LANDSCAPE);
+  for (const p of ['.panel--title', '.panel--lobby']) {
+    assert.equal(land.get(p)?.display, 'grid', p);
+    assert.ok(px(land.get(p)?.['--row'], `${p} --row`) >= 44 && px(phone.get(p)?.['--row'], `${p} --row (휴대폰)`) >= 44, p);
+  }
+  for (const sel of ['.panel--title .btn', '.panel--title .field input', '.panel--title .join input', '.panel--title .starter__tile', '.panel--lobby .btn', '.panel--lobby .starter__tile'])
+    assert.equal(land.get(sel)?.['min-height'], 'var(--row)', sel);
+  // 같은 줄에 놓인 것끼리 겹치지 않는다 (칸을 직접 정하므로, 하나를 더하거나 옮기면 자리를 확인한다)
+  const cells = ['.picks__desc', '#starter-title', '#btn-solo', '#char-title', '#btn-create', '#stage-title', '.panel--title .join', '.buttons__pair'].map((s) => land.get(s)?.['grid-area']);
+  assert.deepEqual(cells, ['4 / 2', '5 / 2', '6 / 1', '6 / 2', '7 / 1', '7 / 2', '8 / 1', '8 / 2']);
+  assert.equal(land.get('.title__foot')?.['grid-row'], '9');
+  // 대기실의 시작 버튼은 오른쪽 칸에 있고, 왼쪽의 사람 목록이 길어지면 마지막 줄(1fr)만 늘어난다: 4명이 다 들어와도 시작 버튼이 밀려 내려가지 않게
+  assert.equal(land.get('.panel--lobby')?.['grid-template-rows'], 'repeat(7, auto) minmax(0, 1fr)');
+  assert.equal(land.get('.panel--lobby .players')?.['grid-area'], '5 / 1 / 9');
+  assert.equal(land.get('.lobby__go')?.['grid-area'], '7 / 2');
+  assert.match(LOBBY, /<div class="buttons lobby__go">\s*<button id="btn-start"/);
 });
 
-test('화면: 짧은 세로 화면(높이 540 이하)에서 빈 상태줄이 접혀도 구석 버튼(버전·소리)의 누르는 높이가 안내 줄에 닿지 않는다', () => {
+test('화면: 세로가 모자란 화면의 타이틀은 360×640 과 568×320 에 스크롤 없이 들어가는 높이다 (줄을 더하면 여기서 걸린다)', () => {
+  // 패널 바로 아래의 줄들. 하나를 더했으면 아래 셈에도 넣고, 실제 화면(Playwright)에서도 잰다
+  const panel = TITLE.slice(TITLE.indexOf('<div class="panel panel--title">'));
+  const kids = [...panel.matchAll(/^ {8}<(?!\/|!--)[a-z0-9]+[^>]*?(?:class|id)="([^" ]+)/gm)].map((m) => m[1]);
+  assert.deepEqual(kids, ['prompt', 'title-text', 'tagline-text', 'setup', 'picks', 'pick-desc', 'buttons', 'join', 'title__foot']);
+
   const top = rules();
-  const short = rules(SHORT_PORTRAIT);
-  const corner = px(top.get('.version')?.['min-height'], '.version min-height');
-  assert.equal(short.get('.panel--title .status')?.['min-height'], '0', '빈 상태줄은 높이를 차지하지 않는다');
-  const below = px(top.get('.status')?.margin?.split(' ')[0], '.status margin-top') + px(short.get('.panel--title')?.['padding-bottom'], '.panel--title padding-bottom');
-  assert.ok(below >= corner, `안내 줄 아래 ${below}px < 구석 버튼 ${corner}px`);
-  // 큰 버튼은 줄여도 손가락 크기(44px) 이상
-  const portrait = rules('@media (orientation: portrait) and (max-height: 600px)');
-  for (const sel of ['.panel--title .btn', '.panel--title .join input', '.panel--lobby .btn']) assert.ok(px(portrait.get(sel)?.['min-height'], sel) >= 44, sel);
+  const lh = Number(top.get('body')?.['line-height']);
+  const border = 2 * 2 * px(top.get(':root')?.['--px'], '--px');
+  const small = px(top.get('.picks__desc')?.['font-size'], '.picks__desc font-size') * lh;
+  // 캐릭터·스테이지 타일: 테두리와 안쪽 여백, 아이콘 한 줄, 사이, 이름 한 줄
+  const tile = Math.max(44, 4 + 2 * 4 + 18 + 2 + 11 * 1.2);
+
+  const pt = rules(SHORT_PORTRAIT);
+  const mb = (sel: string): number => px(pt.get(sel)?.['margin-bottom'], `${sel} margin-bottom`);
+  const gap = px(pt.get('.panel--title .buttons')?.gap, '.panel--title .buttons gap');
+  const row = px(pt.get('.panel--title .btn')?.['min-height'], '.panel--title .btn');
+  const solo = px(pt.get('#btn-solo')?.['min-height'], '#btn-solo');
+  assert.ok(row >= 44 && solo >= 44);
+  const portrait =
+    2 * 8 + border + (8 + 2) + // 화면과 패널의 둘레
+    11 * lh + (2 * 2 + 0.09 * 360 * 1.1) + (13 * lh + 2 * 8) + // ~/prod, 로고, 문구
+    (11 * lh + 4 + 44 + mb('.panel--title .field')) + // 닉네임
+    (44 + 2 * tile + 3 * mb('.panel--title .starter')) + // 고르기 셋
+    (small + mb('.picks__desc')) +
+    (solo + 2 * row + 2 * gap) + (px(pt.get('.panel--title .join')?.['margin-top'], '.join margin-top') + row) + 44;
+  assert.ok(portrait <= 640 - 16, `360×640: ${portrait.toFixed(1)}px`);
+
+  const ph = rules(PHONE_LANDSCAPE);
+  const g = px(ph.get('.panel--title')?.['row-gap'], '.panel--title row-gap');
+  const r = px(ph.get('.panel--title')?.['--row'], '--row');
+  // 둘레 · 빈 두 줄의 사이 · 로고(8vh) · 설명 줄(아래로 4px 겹친다) · 네 줄 · 맨 아래 줄
+  const landscape = 2 * 2 + border + 2 * g + 0.08 * 320 * 1.1 + g + (small - 4) + g + 4 * (r + g) + 44;
+  assert.ok(landscape <= 320 - 8, `568×320: ${landscape.toFixed(1)}px`);
+
+  // 짧은 세로 화면의 줄인 크기도 손가락 크기(44px) 이상
+  assert.ok(px(rules(TINY_PORTRAIT).get('#btn-solo')?.['min-height'], '#btn-solo (짧은 세로)') >= 44);
+  for (const sel of ['.panel--title .join input', '.panel--lobby .btn']) assert.ok(px(pt.get(sel)?.['min-height'], sel) >= 44, sel);
+});
+
+test('화면: 캐릭터·스테이지 이름이 320px 폭에서도 타일에 다 들어가고, 이름표가 타일 밑으로 들어가지 않는다', () => {
+  const top = rules();
+  // 아이콘 위, 이름 아래: 나란히 두면(row) 이름 칸이 좁아져 '스…' 가 된다. 나란히 두는 것은 넓고 높은 화면에서만
+  assert.equal(top.get('.starter__tile')?.['flex-direction'], 'column');
+  assert.equal(top.get('.starter--stage .starter__tile')?.['flex-direction'], undefined);
+  assert.equal([...CSS.matchAll(/flex-direction:\s*row/g)].length, 1);
+  assert.equal(rules('@media (min-width: 768px) and (min-height: 800px)').get('.starter--stage .starter__tile')?.['flex-direction'], 'row');
+  // 이름표: 가장 긴 '스테이지' 네 글자 (한글은 한 글자가 최대 1em)
+  const em = Number(/^([\d.]+)em$/.exec(top.get('.starter__label')?.width ?? '')?.[1]);
+  assert.ok(em >= 4, `이름표 폭 ${em}em`);
+  // 폭 320: 화면 둘레 8×2, 패널 테두리 4×2 와 안쪽 여백 14×2, 이름표와 사이 8, 타일 사이, 타일 테두리 2×2
+  const narrow = rules('@media (max-width: 359px)');
+  const label = em * px(narrow.get('.starter__label')?.['font-size'], '이름표 글자');
+  const gap = px(narrow.get('.starter--stage .starter__tiles')?.gap, '타일 사이');
+  assert.equal(top.get('.starter--stage .starter__tile')?.padding, '4px 0');
+  const size = px(top.get('.starter--stage .starter__name')?.['font-size'], '이름 글자');
+  const room = (n: number): number => (320 - 16 - 8 - 28 - label - 8 - gap * (n - 1)) / n - 4;
+  const width = (s: string): number => [...s].reduce((w, c) => w + (c === ' ' ? 0.6 : 1), 0) * size;
+  for (const id of CHARACTER_IDS) assert.ok(width(CHARACTERS[id].short) * 1.05 <= room(CHARACTER_IDS.length), `${CHARACTERS[id].short}: ${width(CHARACTERS[id].short)} / ${room(CHARACTER_IDS.length).toFixed(1)}px`);
+  for (const id of STAGE_IDS) assert.ok(width(STAGES[id].name) * 1.05 <= room(STAGE_IDS.length), STAGES[id].name);
+});
+
+test('화면: 잠긴 타일의 여는 방법이 보이는 자리가 어느 화면에나 있고, 화면 낭독기에도 전해진다', () => {
+  // 세로가 넉넉하면 고르기마다 제 설명 줄, 모자라면 합친 한 줄, 대기실은 안내 줄
+  for (const id of ['starter-title', 'char-title', 'stage-title']) {
+    const set = TITLE.slice(TITLE.indexOf(`id="${id}"`), TITLE.indexOf('</fieldset>', TITLE.indexOf(`id="${id}"`)));
+    assert.match(set, /<p class="starter__desc" aria-live="polite">/, id);
+  }
+  assert.match(TITLE, /<p id="pick-desc" class="picks__desc" aria-live="polite">/);
+  assert.match(LOBBY, /<p id="lobby-status" class="hint" role="status">/);
+  assert.equal(rules().get('.picks__desc')?.display, 'none');
+  const short = rules(SHORT);
+  assert.equal(short.get('.picks__desc')?.display, 'block');
+  assert.equal(short.get('.panel--title .starter__desc')?.display, 'none', '둘이 함께 보이거나 읽히지 않는다');
+  // radio 를 disabled 로 두면 눌러도 아무 일이 없다: aria-disabled 로 알리고 고르기만 막는다 (main.ts 의 setBlocked)
+  const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
+  assert.ok(!/radio\.disabled\s*=/.test(main), 'radio.disabled 를 쓰지 않는다');
+});
+
+/** WCAG 대비 (글자색, 바탕색: [r, g, b]) */
+function contrast(a: number[], b: number[]): number {
+  const lum = (c: number[]): number => {
+    const [r, g, bl] = c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [lum(a), lum(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+test('화면: 버튼 안의 작은 한글 설명이 모든 테마에서 읽힌다 (대비 4.5:1 이상)', () => {
+  const hex = (s: string): number[] => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
+  const top = rules();
+  // 작은 글씨는 버튼 글자색을 물려받는다. 초록 버튼은 그대로, 다른 버튼은 조금 옅게
+  assert.equal(top.get('.btn small')?.color, 'inherit');
+  assert.equal(top.get('.btn--primary small')?.opacity, '1');
+  assert.deepEqual([top.get('.btn--primary')?.color, top.get('.btn--primary')?.background], ['var(--line)', 'var(--green)']);
+  assert.deepEqual([top.get('.btn')?.color, top.get('.btn')?.background], ['var(--text)', 'rgb(var(--btn-rgb))']);
+  const alpha = Number(top.get('.btn small')?.opacity);
+  for (const { id, ui } of ALL_THEMES) {
+    const primary = contrast(hex(ui.line), hex(ui.green));
+    assert.ok(primary >= 4.5, `${id} 초록 버튼: ${primary.toFixed(2)}`);
+    const btn = ui['btn-rgb'].split(',').map(Number);
+    const other = contrast(hex(ui.text).map((v, i) => v * alpha + btn[i]! * (1 - alpha)), btn);
+    assert.ok(other >= 4.5, `${id} 다른 버튼: ${other.toFixed(2)}`);
+  }
 });

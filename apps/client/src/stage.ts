@@ -11,6 +11,7 @@
  */
 import { DEFAULT_STAGE, STAGES, STAGE_IDS, isStageId, type StageId } from '@friday-deploy/shared';
 import { ACHIEVEMENTS, stageLockedBy, stageUnlockedBy, type Progress } from './achievements';
+import { lockLine } from './unlock';
 
 /** 브라우저 저장소(localStorage)의 키 */
 export const STAGE_STORE = 'stage';
@@ -27,6 +28,8 @@ export interface StageOption {
   locked: boolean;
   /** 잠겼으면 여는 방법 ("🕒 반차 생존: 금요일 사무실에서 15분 버티기"), 아니면 빈 문자열 */
   how: string;
+  /** 잠긴 타일을 눌렀을 때 보여 주는 한 줄 ("🔒 레거시 지하실: 금요일 사무실에서 15분 버티면 열려요"), 아니면 빈 문자열 */
+  lock: string;
 }
 
 /** 아직 열리지 않은 스테이지인지 (브라우저에 남은 업적으로 정한다). 첫 스테이지는 늘 열려 있다 */
@@ -42,8 +45,13 @@ export function stageOptions(progress?: Progress): StageOption[] {
     const locked = stageLocked(id, progress);
     const by = stageUnlockedBy(id);
     const how = locked && by ? `${ACHIEVEMENTS[by].icon} ${ACHIEVEMENTS[by].name}: ${ACHIEVEMENTS[by].desc}` : '';
-    return { id, index, icon: def.icon, name: def.name, blurb: def.blurb, locked, how };
+    return { id, index, icon: def.icon, name: def.name, blurb: def.blurb, locked, how, lock: locked ? lockLine(def.name, by) : '' };
   });
+}
+
+/** 타일에 마우스를 올렸을 때의 안내. 대기실에서 방장이 아니면 잠긴 스테이지도 잠긴 것으로 보이지 않는다 (locked: false) */
+export function stageTip(o: StageOption, locked = o.locked): string {
+  return locked && o.how ? `🔒 ${o.name}\n여는 방법: ${o.how}` : `${o.name}\n${o.blurb}`;
 }
 
 /** 브라우저가 기억한 값 → 스테이지. 없거나 모르는 값이거나 잠긴 스테이지면 첫 스테이지 */
@@ -57,6 +65,12 @@ export const stageIndex = (id: StageId): number => STAGE_IDS.indexOf(id);
 /** 고른 스테이지를 알려 주는 한 줄 (타일에 이름이 있으니 설명만): "더 많고 더 질긴 옛날 버그들" */
 export function stageLine(id: StageId): string {
   return STAGES[id].blurb;
+}
+
+/** 세로가 모자란 화면의 한 줄: 다른 고르기의 설명과 자리를 함께 쓰므로 이름까지 ("🕯️ 레거시 지하실 · 더 많고 더 질긴 옛날 버그들") */
+export function stageBrief(id: StageId): string {
+  const def = STAGES[id];
+  return `${def.icon} ${def.name} · ${def.blurb}`;
 }
 
 /**
