@@ -2,7 +2,7 @@ import {
   LEADERBOARD_SIZE,
   PING_INTERVAL_MS,
   PROTOCOL_VERSION,
-  decodeSnapshot,
+  SnapshotDecoder,
   isBaseWeapon,
   isBoardId,
   isCharacter,
@@ -61,6 +61,11 @@ const RESUME_TIMEOUT_MS = 8000;
 const RESUME_SESSION_TIMEOUT_MS = 4000;
 /** 연결이 죽었다고 클라이언트가 스스로 판단했을 때 onClose 에 넘기는 코드 (서버가 보내는 코드가 아니다) */
 export const CLOSE_TIMEOUT = 4900;
+/**
+ * 스냅샷을 풀지 못해 클라이언트가 스스로 끊었을 때 onClose 에 넘기는 코드. 스냅샷은 앞 장과 달라진 것만 오므로(codec.ts)
+ * 한 장을 버리면 그 뒤가 계속 틀어진다. 다시 연결하면 서버가 처음부터 보내 준다
+ */
+export const CLOSE_DESYNC = 4901;
 
 /**
  * 서버의 JSON 텍스트 메시지. 화면에 옮기는 값이 들어 있는 것(보물상자의 강화 목록)은 모양을 확인하고, 맞지 않으면 버린다 (null).
@@ -90,7 +95,7 @@ export class Net {
 
   constructor(
     private readonly onMessage: (msg: ServerMsg) => void,
-    /** code: WebSocket 닫힘 코드. 응답이 없어 스스로 끊었으면 CLOSE_TIMEOUT */
+    /** code: WebSocket 닫힘 코드. 스스로 끊었으면 CLOSE_TIMEOUT(응답이 없다) 또는 CLOSE_DESYNC(스냅샷을 풀지 못했다) */
     private readonly onClose: (reason: string, code: number) => void,
   ) {}
 
@@ -186,13 +191,23 @@ export class Net {
     }
     stillWanted();
     ws.onerror = null;
+    // 스냅샷의 장부는 연결마다 하나다 (서버도 새 연결에는 처음부터 보낸다)
+    const snaps = new SnapshotDecoder();
     ws.onmessage = (ev) => {
       // 이미 버린 연결에서 뒤늦게 온 것은 화면에 반영하지 않는다
       if (this.ws !== ws) return;
       this.lastRecv = this.quietSince = performance.now();
       try {
         // 스냅샷은 이진 프레임, 그 밖의 메시지는 JSON 텍스트
-        const msg = typeof ev.data === 'string' ? parseText(ev.data) : decodeSnapshot(ev.data as ArrayBuffer);
+        let msg: ServerMsg | null;
+        if (typeof ev.data === 'string') msg = parseText(ev.data);
+        else {
+          try {
+            msg = snaps.decode(ev.data as ArrayBuffer);
+          } catch {
+            return this.fail(ws, 'desync', CLOSE_DESYNC);
+          }
+        }
         if (msg) this.onMessage(msg);
       } catch {
         /* 형식이 맞지 않는 메시지는 버린다 */
@@ -347,12 +362,12 @@ export class Net {
   /** 너무 오래 조용했으면 죽은 연결로 보고 버린다. 버렸으면 true */
   private judge(ws: WebSocket): boolean {
     if (this.ws !== ws || performance.now() - this.quietSince <= DEAD_MS) return false;
-    this.fail(ws);
+    this.fail(ws, 'timeout', CLOSE_TIMEOUT);
     return true;
   }
 
-  /** 응답이 없는 연결을 버린다. 브라우저의 닫힘 이벤트를 기다리지 않는다 (죽은 연결에서는 한참 뒤에야 온다). */
-  private fail(ws: WebSocket): void {
+  /** 응답이 없거나 스냅샷이 어긋난 연결을 버린다. 브라우저의 닫힘 이벤트를 기다리지 않는다 (죽은 연결에서는 한참 뒤에야 온다). */
+  private fail(ws: WebSocket, reason: string, code: number): void {
     if (this.ws !== ws) return;
     this.ws = null;
     this.stopWatch();
@@ -361,7 +376,7 @@ export class Net {
     } catch {
       /* 이미 닫힌 소켓 */
     }
-    this.onClose('timeout', CLOSE_TIMEOUT);
+    this.onClose(reason, code);
   }
 
   private send(msg: ClientMsg): void {

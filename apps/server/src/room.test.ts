@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import type { WebSocket } from 'ws';
-import { OFFER_REROLLS, UPGRADES, decodeSnapshot, maxHpOf, xpForLevel, type RunResult, type ServerMsg, type Snapshot } from '@friday-deploy/shared';
+import { OFFER_REROLLS, SnapshotDecoder, UPGRADES, maxHpOf, xpForLevel, type RunResult, type ServerMsg, type Snapshot } from '@friday-deploy/shared';
 import { characterIndex, starterIndex, type StarterId } from '@friday-deploy/shared';
 import { Leaderboard, MemoryStore, type RunReport } from './leaderboard';
 import { RoomManager, type Conn, type Room } from './room';
@@ -27,6 +27,8 @@ interface FakeSocket {
 }
 
 function socket(): FakeSocket {
+  // 화면(net.ts)처럼 연결마다 장부를 하나씩 가지고 차례로 푼다
+  const dec = new SnapshotDecoder();
   return {
     readyState: 1,
     OPEN: 1,
@@ -36,7 +38,7 @@ function socket(): FakeSocket {
     closed: null,
     send(data) {
       if (typeof data === 'string') this.msgs.push(JSON.parse(data) as ServerMsg);
-      else this.snaps.push(decodeSnapshot(data));
+      else this.snaps.push(dec.decode(data));
     },
     close(code, reason) {
       this.closed = [code, reason];

@@ -9,8 +9,9 @@ export const GAME_TAGLINE = '금요일 저녁 배포에서 살아남기';
  * 17 (0.7.0): 화면의 피해 숫자 (맞은 적의 피해·치명타, 쓰러진 적 목록 k), 진화한 무기의 투사체·영역 표시 (스냅샷 형식 12)
  * 18 (0.8.0): 스테이지 (hello.stage, 대기실의 stage 메시지, roster 의 stage), 스테이지별 순위표, 새 적 아홉 (적 번호를 뒤에 붙였다)
  * 19 (0.9.0): 캐릭터 (hello.char, 대기실의 char 메시지, roster 의 char)
+ * 20 (1.1.0): 스냅샷은 앞 장과 달라진 것만 보낸다 (스냅샷 형식 13), 진화한 무기 다섯을 무기 뒤에 붙여 패시브의 통신 번호가 밀렸다
  */
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 20;
 
 export const TICK_RATE = 20; // 서버 시뮬레이션 Hz
 export const DT = 1 / TICK_RATE;

@@ -1436,6 +1436,9 @@ function segmentDist(px: number, py: number, ax: number, ay: number, bx: number,
 const CANARY = SHOT_KINDS.indexOf('canary');
 const OWL = SHOT_KINDS.indexOf('owl');
 const WATCH = SHOT_KINDS.indexOf('watch');
+/** 적과 투사체 종류의 통신 번호. 스냅샷마다 적 수백 마리의 번호를 목록에서 찾지 않게 미리 만들어 둔다 (서버 CPU) */
+const ENEMY_NO = new Map<EnemyId, number>(ENEMY_IDS.map((id, i) => [id, i]));
+const SHOT_NO = new Map<ShotKind, number>(SHOT_KINDS.map((kind, i) => [kind, i]));
 
 /** 화면에 보일 피해 숫자 (정수, 1 이상. 아주 큰 값은 자른다: 한 바이트 남짓으로 보내려고) */
 const dmgShown = (d: number | undefined): number => Math.max(1, Math.min(99999, Math.round(d ?? 0)));
@@ -1515,14 +1518,15 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
     ]);
   }
   const ev2 = ENEMY_VIEW_RADIUS * ENEMY_VIEW_RADIUS;
+  // 적·투사체·경험치의 자리는 반올림하지 않고 그대로 둔다: 부호화할 때(codec.ts) 1/4 픽셀 격자로 한 번만 반올림한다
   for (const e of world.enemies) {
     const d2 = (e.x - cx) ** 2 + (e.y - cy) ** 2;
     if (d2 > (EN[e.type].boss ? v2 : ev2)) continue;
-    snap.e.push([e.id, ENEMY_IDS.indexOf(e.type), r1(e.x), r1(e.y), e.hit ? 1 : 0, e.frozen > 0 ? 1 : 0, e.hit ? dmgShown(e.dmgTick) : 0, e.hit && e.critTick ? 1 : 0]);
+    snap.e.push([e.id, ENEMY_NO.get(e.type)!, e.x, e.y, e.hit ? 1 : 0, e.frozen > 0 ? 1 : 0, e.hit ? dmgShown(e.dmgTick) : 0, e.hit && e.critTick ? 1 : 0]);
     // 보스 체력바: 남은 비율만 (올림: 조금이라도 남았으면 1 이상)
     if (EN[e.type].boss && !EN[e.type].killRes) snap.b.push([e.id, Math.max(1, Math.min(100, Math.ceil((e.hp / (e.maxHp ?? e.hp)) * 100)))]);
   }
-  for (const s of world.shots) if (near(s.x, s.y)) snap.s.push([s.id, SHOT_KINDS.indexOf(s.kind), r1(s.x), r1(s.y), evolutionOf(s.w) ? 1 : 0]);
+  for (const s of world.shots) if (near(s.x, s.y)) snap.s.push([s.id, SHOT_NO.get(s.kind)!, s.x, s.y, evolutionOf(s.w) ? 1 : 0]);
   // 카나리아·부엉이·감시 새: 서버에서는 위치만 계산하는 것이라 목록에 없다. 보이는 사람에게 투사체처럼 보낸다
   // (24시간 모니터링은 감시 새 한 마리만 보낸다. 재료였던 두 새는 진화하면 없어진다)
   for (const p of world.players.values()) {
@@ -1530,13 +1534,13 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
     const watch = p.pets.monitoring;
     if (watch !== undefined && lv(p, 'monitoring') > 0) {
       const [x, y] = petPosition(world, p, 'monitoring');
-      if (near(x, y)) snap.s.push([watch, WATCH, r1(x), r1(y), 1]);
+      if (near(x, y)) snap.s.push([watch, WATCH, x, y, 1]);
     }
     for (const w of ['canary', 'night_owl'] as const) {
       const id = p.pets[w];
       if (id === undefined || lv(p, w) === 0) continue;
       const [x, y] = petPosition(world, p, w);
-      if (near(x, y)) snap.s.push([id, w === 'canary' ? CANARY : OWL, r1(x), r1(y), 0]);
+      if (near(x, y)) snap.s.push([id, w === 'canary' ? CANARY : OWL, x, y, 0]);
     }
   }
   // 바닥 영역: 아직 보내지 않은 것 중 조금이라도 보이는 것 (크기만큼 넓게 본다). 한 번만, 남는 시간과 함께 보낸다
@@ -1552,16 +1556,17 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
   for (const g of world.gone) if (g.tick > after) snap.zr.push(g.id);
   // 방금 쓰러진 적의 마지막 피해 (화면 바로 바깥까지, 한 번만)
   for (const f of world.fallen) if (f.tick > after && (f.x - cx) ** 2 + (f.y - cy) ** 2 <= ev2) snap.k.push([f.id, dmgShown(f.dmg), f.crit ? 1 : 0]);
-  // 끌려오는 경험치는 움직이므로 소수 좌표로 보낸다 (전송 크기는 같다: 어차피 1/16 픽셀 정수로 부호화한다)
-  // 색 단계 순서로 싣는다 (이진 스냅샷이 단계별로 묶어 보내므로, 풀었을 때와 같은 순서가 되게)
-  const tierOf = (g: Gem): 0 | 1 | 2 => gemTier(g.v);
-  // 경험치는 화면 바로 바깥(ENEMY_VIEW_RADIUS)까지만 보낸다: 400 개까지 쌓여 스냅샷에서 가장 큰 몫이다.
+  // 경험치는 색 단계 순서로 싣는다 (화면에서 값이 큰 것이 위에 그려진다).
+  // 경험치는 화면 바로 바깥(ENEMY_VIEW_RADIUS)까지만 보낸다: 땅에 400 개까지 쌓인다.
   // 일반 적과 같은 범위라, 화면이 스냅샷 중심보다 앞서 갈 때(움직이는 중) 화면 가장자리 몇 픽셀에서 늦게 보일 수 있다
-  const gems: Gem[] = [];
-  for (const g of world.gems) if ((g.x - cx) ** 2 + (g.y - cy) ** 2 <= ev2) gems.push(g);
-  for (let tier = 0; tier < 3; tier++) {
-    for (const g of gems) if (tierOf(g) === tier) snap.g.push([g.id, r1(g.x), r1(g.y), tier]);
+  const tiers: [Snapshot['g'], Snapshot['g'], Snapshot['g']] = [snap.g, [], []];
+  for (const g of world.gems) {
+    if ((g.x - cx) ** 2 + (g.y - cy) ** 2 > ev2) continue;
+    const tier = gemTier(g.v);
+    tiers[tier].push([g.id, g.x, g.y, tier]);
   }
+  for (const g of tiers[1]) snap.g.push(g);
+  for (const g of tiers[2]) snap.g.push(g);
   for (const h of world.heals) if (near(h.x, h.y)) snap.h.push([h.id, Math.round(h.x), Math.round(h.y)]);
   // 필드 아이템은 거리와 상관없이 모두에게 보낸다: 찾아가라고 놓는 것이라 숨길 정보가 아니다 (최대 MAX_FIELD_ITEMS + MAX_MAGNETS 개).
   // 보물상자는 미니맵 범위의 두 배 안의 것만 (보스는 가까이서 쓰러지므로 대개 그 안이다. 최대 MAX_CHESTS 개)

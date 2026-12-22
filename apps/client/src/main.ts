@@ -49,7 +49,7 @@ import { CodexScreen } from './codex-screen';
 import { AchievementsScreen } from './achv-screen';
 import { CODEX_KEY, mergeCodex, parseCodex, recordEnemies, recordUpgrades, serializeCodex } from './codex';
 import { Minimap } from './minimap';
-import { CLOSE_TIMEOUT, ConnectError, Net } from './net';
+import { CLOSE_DESYNC, CLOSE_TIMEOUT, ConnectError, Net } from './net';
 import { STARTER_STORE, readStarter, rosterStarter, starterLine, starterOptions, starterTip } from './starter';
 import { starterIndex, type StarterId } from '@friday-deploy/shared';
 import { STAGE_STORE, readStage, rosterStage, stageBrief, stageIndex, stageLine, stageOptions, stageTip } from './stage';
@@ -376,6 +376,7 @@ const ERRORS: Record<string, string> = {
   replaced: '다른 창에서 이 게임을 이어서 하고 있어요.',
   timeout: '인터넷이 불안정해서 연결이 끊겼어요. 연결을 확인하고 다시 시작해 주세요.',
   unstable: '인터넷이 불안정해서 연결이 자꾸 끊겨요. 연결을 확인하고 다시 시작해 주세요.',
+  desync: '게임 화면을 이어 받지 못했어요. 페이지를 새로고침해 주세요.',
 };
 
 /** 타이틀 화면 아래의 안내 줄. 화면이 낮아 가려져 있으면 보이는 곳으로 스크롤한다. info: 오류가 아닌 진행 안내 */
@@ -1451,10 +1452,11 @@ function onClose(reason: string, code: number): void {
   // 서버가 내보낸 것이 아니라 통신이 끊긴 것이면 서버가 자리를 지키고 있다: 다시 붙는다.
   // (다시 붙자마자 또 끊기는 일이 거듭되면 그만둔다)
   if (seat && !err && resumable(code)) {
-    flaps = performance.now() - resumedAt < 5000 ? flaps + 1 : 0;
+    // 스냅샷을 풀지 못해 스스로 끊은 것이면 더 오래 지켜본다: 같은 곳에서 거듭 어긋난다면 다시 붙어도 소용이 없다
+    flaps = performance.now() - resumedAt < (code === CLOSE_DESYNC ? 60_000 : 5000) ? flaps + 1 : 0;
     if (flaps < 3) return beginReconnect();
     // 다시 붙자마자 또 끊기기를 거듭한다: 그만두고, 서버가 지키던 자리도 비운다
-    return giveUp(ERRORS.unstable!, true);
+    return giveUp(code === CLOSE_DESYNC ? ERRORS.desync! : ERRORS.unstable!, true);
   }
   // 하던 방으로 다시 들어가려다 실패했을 때: 치지도 않은 코드를 확인하라고 하지 않는다
   const rejoin = rejoining ? REJOIN_ERRORS[err] : undefined;
@@ -1508,14 +1510,14 @@ let overlayTimer = 0;
 let overlayShown = false;
 /** 마지막으로 화면에 돌아온 시각 (서버가 멈춰 둔 이유를 맞게 말하려고) */
 let backAt = -Infinity;
-let resumedAt = 0;
+let resumedAt = -Infinity;
 let flaps = 0;
 /** 자리가 없어져서, 하던 방에 코드로 다시 들어가는 중 */
 let rejoining = false;
 
 /** 통신이 끊긴 것으로 볼 닫힘 코드. 서버가 이유를 대고 내보낸 것(1000, 1008, 4xxx)은 다시 붙지 않는다 */
 function resumable(code: number): boolean {
-  return code === CLOSE_TIMEOUT || code === 1001 || code === 1005 || code === 1006 || (code >= 1011 && code <= 1015);
+  return code === CLOSE_TIMEOUT || code === CLOSE_DESYNC || code === 1001 || code === 1005 || code === 1006 || (code >= 1011 && code <= 1015);
 }
 
 function saveSeat(): void {
