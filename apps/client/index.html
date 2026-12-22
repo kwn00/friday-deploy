@@ -181,12 +181,14 @@
 
     <section id="screen-over" class="screen hidden">
       <div class="panel panel--over">
-        <h2 class="panel__title panel__title--danger">Segmentation fault</h2>
-        <p class="panel__sub">(core dumped) — 장애 회고는 월요일에</p>
+        <!-- 제목은 main.ts 가 결과에 맞춰 바꾼다: 30분을 버텼으면 성공으로 (result.ts) -->
+        <h2 id="over-title" class="panel__title panel__title--danger">Segmentation fault</h2>
+        <p id="over-sub" class="panel__sub">(core dumped) — 장애 회고는 월요일에</p>
         <dl id="result" class="result"></dl>
         <p id="result-place" class="place hidden"></p>
         <p id="result-hint" class="hint hint--result hidden"></p>
-        <p id="result-achv" class="hint hint--result hidden"></p>
+        <!-- 새 업적: 무엇이 열린 업적은 하나에 한 줄씩, 나머지는 한 줄에 모아서 -->
+        <div id="result-achv" class="newachv hidden"></div>
         <div class="buttons">
           <button id="btn-retry" class="btn btn--primary" type="button">↻ git revert &amp;&amp; retry</button>
           <button id="btn-result-board" class="btn hidden" type="button">🏆 순위표 보기 <small>리더보드</small></button>

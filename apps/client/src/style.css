@@ -912,6 +912,16 @@ body {
   opacity: 0.5;
   pointer-events: none;
 }
+/* 카드가 막 떠서 아직 누름을 받지 않는 동안 (0.4초, main.ts 의 guardOffers): 흐리게 두었다가 받기 시작하면 밝힌다 */
+.levelup--guard .offer,
+.levelup--guard .reroll__btn {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.offer,
+.reroll__btn {
+  transition: opacity 0.12s;
+}
 /* 새로고침 버튼: 카드와 헷갈려 누르지 않게 카드 아래에 떨어뜨려 작게 */
 .reroll {
   display: flex;
@@ -973,6 +983,29 @@ body {
 }
 .hint--result {
   margin: -6px 0 12px;
+}
+/* 결과 화면의 새 업적. 열린 것이 있는 줄은 눈에 띄게: 30분을 채운 판은 알림을 볼 틈이 없어 여기서 처음 안다 */
+.newachv {
+  margin: 0 0 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+  word-break: keep-all;
+  background: var(--bg-2);
+  border: var(--px) solid var(--line);
+}
+.newachv p {
+  margin: 0;
+}
+/* 좁은 화면에서 한 업적이 두 줄이 되어도 어디까지가 하나인지 보이게 조금 띄운다 */
+.newachv p + p {
+  margin-top: 3px;
+}
+.newachv .newachv__title {
+  font-size: 11px;
+  color: var(--muted);
+}
+.newachv .newachv__unlock {
+  color: var(--yellow);
 }
 
 /* 순위표 오버레이: 목록만 패널 안에서 스크롤되고, 머리(제목·탭·닫기)는 항상 보인다 */
@@ -1531,6 +1564,16 @@ body {
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
   }
+  /* 버틴 시간·처치 수·레벨을 한 줄에: 순위와 새 업적이 함께 나와도 '다시 하기'가 스크롤 없이 보이게 (업적이 여럿이면 스크롤로 닿는다) */
+  .panel--over .result {
+    grid-template-columns: repeat(3, auto auto);
+    justify-content: center;
+    margin-bottom: 8px;
+    padding: 6px 10px;
+  }
+  .panel--over .result dd + dt {
+    margin-left: 16px;
+  }
   /* 칸이 좁아 글자가 두 줄이 되므로, 작은 글씨('리더보드')는 낱말 중간에서 끊기지 않게 아랫줄에 (타이틀 버튼과 같다) */
   .panel--over .btn {
     word-break: keep-all;
@@ -1544,6 +1587,10 @@ body {
   }
   .hint--result {
     margin: -2px 0 8px;
+  }
+  .newachv {
+    margin-bottom: 8px;
+    padding: 4px 10px;
   }
 }
 
@@ -1569,6 +1616,11 @@ body {
     animation: none;
   }
   .bar i {
+    transition: none;
+  }
+  /* 카드는 흐려졌다 밝아지는 과정 없이 바로 바뀐다 (누름을 받지 않는다는 표시는 남긴다) */
+  .offer,
+  .reroll__btn {
     transition: none;
   }
 }

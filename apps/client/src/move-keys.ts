@@ -14,21 +14,29 @@ const KEYMAP: Readonly<Record<string, readonly [number, number]>> = {
   ArrowRight: [1, 0],
 };
 
+/**
+ * 지금 이동 키를 어떻게 다룰지 (main.ts 가 정한다).
+ * move: 판이 진행 중이고 겹친 화면이 없다. 이동으로 쓴다
+ * hold: 판은 진행 중인데 메뉴·선택창 같은 겹친 화면이 떠 있다. 움직이지 않고 무엇이 눌려 있는지만 기억한다:
+ *       닫히면 누르고 있던 방향으로 바로 이어서 움직이게 (자동 반복은 마지막에 누른 키만 오므로, 비워 두면 대각선이 풀린다)
+ * off: 판이 아니다 (타이틀, 대기실, 결과). 기억하지도 않는다
+ */
+export type KeyMode = 'move' | 'hold' | 'off';
+
 export class MoveKeys {
   private held = new Set<string>();
 
   /**
    * 키를 눌렀다. 이동 입력으로 받았으면 true: 그때만 브라우저의 기본 동작(스크롤 등)을 막는다.
-   * active: 지금 이동 입력을 받을 때인지 (판이 진행 중이고, 메뉴·선택창 같은 겹친 화면이 없을 때).
-   * 아닐 때는 키를 건드리지 않는다: 방향키로 순위표나 새 소식 목록을 스크롤할 수 있게
+   * 겹친 화면이 떠 있으면(hold) 기억만 하고 false: 방향키로 메뉴의 목록을 스크롤할 수 있게
    */
-  down(code: string, active: boolean): boolean {
-    if (!active || !Object.hasOwn(KEYMAP, code)) return false;
+  down(code: string, mode: KeyMode): boolean {
+    if (mode === 'off' || !Object.hasOwn(KEYMAP, code)) return false;
     this.held.add(code);
-    return true;
+    return mode === 'move';
   }
 
-  /** 키를 뗐다 (받지 않았던 키여도 괜찮다) */
+  /** 키를 뗐다 (받지 않았던 키여도 괜찮다). 겹친 화면이 떠 있는 동안에 떼도 잊는다 */
   up(code: string): void {
     this.held.delete(code);
   }
@@ -37,10 +45,11 @@ export class MoveKeys {
     this.held.clear();
   }
 
-  /** 눌린 키로 만든 이동 방향 (길이 1, 아무것도 없거나 서로 지우면 0) */
-  dir(): { dx: number; dy: number } {
+  /** 눌린 키로 만든 이동 방향 (길이 1, 아무것도 없거나 서로 지우면 0). 이동으로 쓸 때가 아니면 눌려 있어도 0 */
+  dir(mode: KeyMode): { dx: number; dy: number } {
     let x = 0;
     let y = 0;
+    if (mode !== 'move') return { dx: 0, dy: 0 };
     for (const k of this.held) {
       const v = KEYMAP[k];
       if (v) {

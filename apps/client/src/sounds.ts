@@ -140,11 +140,20 @@ const SFX_DEFS = {
   },
   /** 동료가 쓰러짐 */
   mateDown: { tones: [{ wave: 'triangle', f: 330, to: 165, dur: 0.3, vol: 0.2 }], gap: 300, voices: 1 },
-  /** 판이 끝남 (Segmentation fault) */
+  /** 판이 끝남: 30분 전에 쓰러짐 (Segmentation fault) */
   over: {
     tones: [
       ...seq('square', ['A5', 'A4', 'E5', 'A3', 'A2'], 0.06, 0.16, 0.1),
       { wave: 'noise', f: 1200, at: 0.32, dur: 0.35, vol: 0.25 },
+    ],
+    gap: 1000,
+    voices: 1,
+  },
+  /** 판이 끝남: 30분을 버팀 (Deploy succeeded). 레벨업보다 느긋하게 올라가 화음으로 맺는다 */
+  clear: {
+    tones: [
+      ...seq('square', ['G4', 'C5', 'E5', 'G5'], 0.11, 0.15, 0.12),
+      ...['C5', 'E5', 'G5', 'C6'].map((n): Tone => ({ wave: 'triangle', f: noteHz(n), at: 0.5, dur: 0.8, vol: 0.18 })),
     ],
     gap: 1000,
     voices: 1,

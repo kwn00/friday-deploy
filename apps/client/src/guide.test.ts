@@ -8,7 +8,7 @@ const frame = (g: Guide, seconds: number, v: Partial<GuideView> = {}): boolean =
   return ended;
 };
 
-test('첫 판 안내: 움직이기 → 경험치 → 레벨업 → 자석 차례로, 해 본 만큼 넘어가고 끝나면 한 번만 알린다', () => {
+test('첫 판 안내: 움직이기 → 목표 → 경험치 → 레벨업 → 자석 차례로, 해 본 만큼 넘어가고 끝나면 한 번만 알린다', () => {
   const g = new Guide();
   assert.equal(g.step, 'move');
   assert.equal(g.text, GUIDE_TEXT.move);
@@ -16,6 +16,12 @@ test('첫 판 안내: 움직이기 → 경험치 → 레벨업 → 자석 차례
   frame(g, 2, { moving: true });
   assert.equal(g.step, 'move');
   frame(g, 1.2, { moving: true });
+  // 목표는 할 일이 없는 줄이다: 읽을 틈(3초)만 주고 넘어간다
+  assert.equal(g.step, 'goal');
+  assert.match(GUIDE_TEXT.goal, /30분을 버티면 퇴근/);
+  frame(g, 2.4);
+  assert.equal(g.step, 'goal');
+  frame(g, 0.8);
   assert.equal(g.step, 'gems');
   // 경험치를 주우면 다음 줄
   frame(g, 3.2, { xp: 1 });
@@ -34,7 +40,7 @@ test('첫 판 안내: 아무것도 하지 않아도 한 줄은 10초까지만 �
   assert.equal(g.step, 'move', '선택창·메뉴로 멈춰 있으면 그대로');
   for (const step of GUIDE_STEPS) {
     assert.equal(g.step, step);
-    frame(g, 10.2);
+    frame(g, step === 'goal' ? 3.2 : 10.2);
   }
   assert.equal(g.done, true);
 });
