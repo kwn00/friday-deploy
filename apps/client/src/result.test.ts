@@ -24,13 +24,21 @@ test('결과 화면: 도중에 들어온 사람과 관전한 사람에게도 그
   // 도중에 들어온 사람: 시간은 본인이 함께 한 만큼이라 30분보다 짧다. 까닭을 적는다
   const late = resultHead(700, false, true);
   assert.deepEqual([late.cleared, late.restarted, late.title], [true, false, whole.title]);
-  assert.match(late.sub, /함께 .*버텼어요.*들어온 뒤부터/);
+  assert.match(late.sub, /함께 .*버텼어요.*들어온\s뒤부터/);
   const watched = resultHead(700, true, true);
   assert.deepEqual([watched.cleared, watched.title], [true, whole.title]);
-  assert.match(watched.sub, /^동료들이 .*버텼어요/);
+  assert.match(watched.sub, /^동료가 .*버텼어요/);
   // 30분을 넘긴 뒤에 서버가 다시 시작돼도 클리어가 먼저다
   assert.deepEqual(resultHead(700, false, true, { kept: false }), late);
   assert.deepEqual(resultHead(700, true, true, { kept: false }), watched);
+});
+
+test('결과: 관전만 했는지와 어느 스테이지의 판인지는 서버가 준 것으로 정한다 (main.ts 에 이어 붙인 자리. 1.1.1)', () => {
+  const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
+  // 쓰러진 뒤 새로고침한 화면은 캐릭터를 본 적이 없다: 화면의 기억으로 정하면 직접 한 판의 업적을 받지 못한다
+  assert.match(main, /watched: msg\.unranked === 'watched',/);
+  // 자리를 비운 사이 끝난 판의 결과는 사람 목록보다 먼저 온다: 업적을 보기 전에 스테이지를 맞춘다
+  assert.match(main, /roomStage = rosterStage\(msg\.stage\) \?\? roomStage;\s+noteAchievements\(/);
 });
 
 test('결과 화면: index.html 의 처음 글자는 쓰러졌을 때의 것과 같다', () => {

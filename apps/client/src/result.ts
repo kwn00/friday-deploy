@@ -1,11 +1,12 @@
 import { STAGE_TIME } from '@friday-deploy/shared';
+import { keep } from './chest';
 
 /**
  * 결과 화면의 제목. 30분(월요일 아침)까지 버틴 판은 게임의 목표를 이룬 것이므로 실패 화면과 다르게 보여 준다.
  *
  * 처음부터 함께 한 사람은 서버가 준 결과의 시간이 판 전체의 시간이라 그것으로 안다. 함께 하기에서 도중에 들어온 사람은 본인이 함께 한 시간이
  * 오므로(room.ts 의 finish), 판이 30분을 버텼는지(runCleared)를 서버가 따로 알려 준다. 함께 이룬 것이라 같이 축하하되, 시간이 왜 30분보다 짧은지 적는다.
- * 관전만 한 사람에게는 동료들이 버텼다고 말한다. 공유하는 글은 여기와 상관없이 본인의 시간으로 만든다.
+ * 관전만 한 사람에게는 동료가 버텼다고 말한다. 공유하는 글은 여기와 상관없이 본인의 시간으로 만든다.
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 화면에 넣는 것은 main.ts 가 textContent 로 한다.
  */
 export interface ResultHead {
@@ -36,10 +37,10 @@ export function resultHead(time: number, watched: boolean, runCleared: boolean, 
       restarted: false,
       title: 'Deploy succeeded',
       sub: watched
-        ? '동료들이 월요일 아침까지 버텼어요!'
+        ? '동료가 월요일 아침까지 버텼어요!'
         : whole
           ? '월요일 아침까지 버텼어요! 수고했어요'
-          : '함께 월요일 아침까지 버텼어요! 시간은 들어온 뒤부터 셌어요',
+          : `함께 월요일 아침까지 버텼어요! ${keep('시간은 들어온 뒤부터 셌어요')}`,
     };
   }
   // 배포인지 호스트가 다시 시작한 것인지는 서버도 모른다: '배포했나 봐요' 라고만 한다

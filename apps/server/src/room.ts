@@ -760,7 +760,7 @@ export class Room {
         level: p.level,
         endedAt,
       };
-      const over: OverMsg = { t: 'over', result, sig: sign(JSON.stringify(result)) };
+      const over: OverMsg = { t: 'over', result, sig: sign(JSON.stringify(result)), stage: this.stageId };
       if (restart) over.restart = true;
       // 도중에 들어온 사람의 time 은 본인이 함께 한 시간뿐이라, 이 판이 30분을 버텼는지는 따로 알려 준다
       if (this.world.time >= STAGE_TIME) over.cleared = true;

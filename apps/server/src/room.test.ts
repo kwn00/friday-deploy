@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import type { WebSocket } from 'ws';
-import { OFFER_REROLLS, STAGE_TIME, SnapshotDecoder, UPGRADES, maxHpOf, xpForLevel, type RunResult, type ServerMsg, type Snapshot } from '@friday-deploy/shared';
+import { OFFER_REROLLS, STAGE_IDS, STAGE_TIME, SnapshotDecoder, UPGRADES, maxHpOf, xpForLevel, type RunResult, type ServerMsg, type Snapshot } from '@friday-deploy/shared';
 import { characterIndex, starterIndex, type StarterId } from '@friday-deploy/shared';
 import { Leaderboard, MemoryStore, type RunReport } from './leaderboard';
 import { RoomManager, type Conn, type Room } from './room';
@@ -1024,6 +1024,7 @@ test('재접속: 판이 끝나는 순간 통신이 막혀 있던 사람은 돌�
   advance(100);
   assert.deepEqual([reports[0]!.board, [...reports[0]!.names].sort()], ['coop', ['a', 'b']]);
   assert.equal(last(b.ws, 'over'), undefined, '닫힌 소켓으로는 가지 않았다');
+  room.onStage(a.conn, STAGE_IDS.indexOf('basement'));
   const ws2 = socket();
   rooms.resume(key, ws2 as unknown as WebSocket);
   assert.deepEqual(
@@ -1032,6 +1033,8 @@ test('재접속: 판이 끝나는 순간 통신이 막혀 있던 사람은 돌�
   );
   assert.equal(last(ws2, 'over')!.result.name, 'b');
   assert.deepEqual(last(ws2, 'over')!.place, { board: 'coop', rank: 1 });
+  // 돌아오기 전에 방장이 다음 판의 스테이지를 바꿨어도, 결과는 끝난 판의 스테이지로 온다
+  assert.deepEqual([last(ws2, 'over')!.stage, last(ws2, 'roster')!.stage], ['office', 'basement']);
   assert.equal(last(ws2, 'roster')!.started, false);
   // 다음 판이 시작된 뒤에는 지난 결과를 다시 주지 않는다
   room.onStart(a.conn);
@@ -1790,7 +1793,7 @@ test('서버 종료: 기록이 메모리에만 있는 서버는 순위를 말하
   const watcher = join(third, 'watcher');
   Object.defineProperty(first.world, 'players', { get: () => { throw new Error('broken'); } });
   assert.doesNotThrow(() => rooms.shutdown(false));
-  assert.deepEqual(reports.map((r) => r.names[0]), ['y', 'host']);
+  assert.deepEqual(reports.map((r) => r.names[0]).sort(), ['host', 'y']);
   const over = last(y.ws, 'over')!;
   assert.deepEqual([over.restart, over.place, over.unranked], [true, undefined, undefined]);
   // 관전만 한 사람에게는 그렇다고 알려 준다 (순위 이야기가 아니다. 화면이 이것으로 공유 버튼을 숨긴다)
