@@ -139,6 +139,13 @@ export interface LeaderboardStore {
   load(board: BoardId, season: number, limit: number): Promise<RunRecord[]>;
   /** 저장. 같은 id 가 이미 있으면 아무 일도 하지 않는다 (재시도해도 안전) */
   save(record: RunRecord): Promise<void>;
+  /** 여러 기록을 한 번에 저장한다 (전부 되거나 전부 안 되거나). 같은 id 는 save 와 같다. 없으면 하나씩 save 로 저장한다 */
+  saveAll?(records: readonly RunRecord[]): Promise<void>;
+  /**
+   * 한 시즌에서 since(epoch ms) 뒤에 끝난 기록들 (모든 순위표, 늦게 끝난 것부터 최대 limit 개).
+   * 뜬 뒤에 다른 서버가 저장한 것을 찾는 데 쓴다. 없는 저장소면 다시 읽지 않는다
+   */
+  loadRecent?(season: number, since: number, limit: number): Promise<RunRecord[]>;
   /** 기록이나 아이템 통계가 있는 시즌들 */
   seasons(): Promise<number[]>;
   /** 한 시즌의 아이템 통계를 게임 버전별로 */
@@ -242,6 +249,17 @@ const PAST_CACHE_MS = 10 * 60_000;
 /** 시즌 목록을 읽다 실패하면 이 시간 동안은 다시 묻지 않는다 (DB 가 죽어 있을 때 요청마다 두드리지 않게) */
 const SEASONS_RETRY_MS = 30_000;
 const MAX_PAST_CACHE = 16;
+/**
+ * 불러온 뒤 이만큼씩 지났을 때 최근 기록을 다시 읽어 합친다. 배포하면 새 서버가 먼저 떠서 기록을 읽고, 예전 서버는 그 뒤에도 남은 판을
+ * 이어 가다가 끝나면서 저장한다 (Render: 새 서버로 바뀌고 60초 뒤에 종료 신호, 그 뒤 길어야 30초). 다시 읽지 않으면 그 기록은
+ * 다음에 서버가 뜰 때까지 순위표에 보이지 않는다. 앞쪽은 촘촘하게: 방금 끝난 사람이 순위표를 열어 본다.
+ */
+const RECHECK_MS = [30_000, 60_000, 90_000, 120_000, 180_000, 300_000];
+/** 다시 읽을 때 뜨기 전 이만큼 앞의 기록부터 본다 (예전 서버가 DB 문제로 늦게 저장했거나 두 서버의 시계가 다를 때를 넉넉히) */
+const RECHECK_BEFORE_MS = 60 * 60_000;
+const RECHECK_LIMIT = 500;
+/** 끝낼 때 한 번에 저장하는 기록 수의 상한 */
+const FLUSH_BATCH = MAX_PENDING;
 
 /** 기록 → 순위표 줄 (같은 사람은 가장 좋은 기록 하나만) */
 function toEntries(rows: readonly RunRecord[]): LeaderboardEntry[] {
@@ -271,6 +289,9 @@ export class Leaderboard {
   private flushing: Promise<void> | null = null;
   /** 저장이 실패해 다음 재시도를 기다리는 중인지. 그동안에는 새 기록이 들어와도 저장소를 건드리지 않는다 */
   private resting = false;
+  /** 끝내는 중(flushAll)에 한 번에 저장할 기록 수. 0 이면 평소: 하나씩 저장하고, 실패하면 간격을 늘려 가며 쉰다 */
+  private batch = 0;
+  private recheckTimers: NodeJS.Timeout[] = [];
   private closed = false;
   private loaded = false;
   private loadAttempt = 0;
@@ -299,12 +320,17 @@ export class Leaderboard {
    * (DB 가 잠깐 안 되는 것 때문에 게임 서버가 뜨지 못하면 안 된다).
    */
   async init(): Promise<void> {
+    const since = Date.now() - RECHECK_BEFORE_MS;
     try {
       for (const board of BOARDS) {
         const rows = await this.store.load(board, this.season, KEEP);
         for (const r of rows) this.insert(r);
       }
       this.loaded = true;
+      if (this.store.loadRecent && !this.closed) {
+        this.recheckTimers = RECHECK_MS.map((ms) => setTimeout(() => void this.recheck(since), ms));
+        for (const t of this.recheckTimers) t.unref?.();
+      }
       // 시즌 목록도 미리 읽어 둔다 (첫 요청이 기다리지 않게)
       void this.refreshSeasons();
     } catch (err) {
@@ -312,6 +338,22 @@ export class Leaderboard {
       const wait = LOAD_RETRY_MS[Math.min(this.loadAttempt++, LOAD_RETRY_MS.length - 1)]!;
       console.error(`[leaderboard] 기록을 불러오지 못했습니다. ${wait / 1000}초 뒤 다시 시도합니다.`, err);
       setTimeout(() => void this.init(), wait).unref();
+    }
+  }
+
+  /**
+   * 뜬 뒤에 다른 서버(배포로 겹친 예전 서버)가 저장한 기록을 합친다. 이미 있는 기록은 id 로 걸러지고(insert), 그동안 이 서버에서
+   * 새로 끝난 판은 건드리지 않는다: 더하기만 한다. 실패하면 다음 차례에 다시 읽는다.
+   */
+  private async recheck(since: number): Promise<void> {
+    if (this.closed || this.batch > 0) return;
+    try {
+      const rows = await this.store.loadRecent!(this.season, since, RECHECK_LIMIT);
+      if (this.closed) return;
+      const added = rows.filter((r) => BOARDS.includes(r.board) && this.insert(r) !== null).length;
+      if (added > 0) console.log(`[leaderboard] 다른 서버가 저장한 기록 ${added}개를 합쳤습니다`);
+    } catch (err) {
+      if (!this.closed) console.error('[leaderboard] 최근 기록을 다시 읽지 못했습니다', err instanceof Error ? err.message : err);
     }
   }
 
@@ -468,16 +510,22 @@ export class Leaderboard {
   async close(timeoutMs = 2500): Promise<void> {
     await this.flushAll(timeoutMs);
     this.closed = true;
+    for (const t of this.recheckTimers) clearTimeout(t);
     await this.store.close();
   }
 
-  /** 아직 저장하지 못한 기록을 timeoutMs 안에서 마저 쓴다 (저장소는 닫지 않는다: 같은 저장소를 쓰는 통계도 마저 쓸 수 있게) */
+  /**
+   * 아직 저장하지 못한 기록을 timeoutMs 안에서 마저 쓴다 (저장소는 닫지 않는다: 같은 저장소를 쓰는 통계도 마저 쓸 수 있게).
+   * 배포할 때는 하던 판이 한꺼번에 끝나므로 묶어서 저장한다: 기록 하나에 DB 를 세 번 오가서, 하나씩 하면 왕복 100ms 인 DB 에서
+   * 방 40개에 13초가 걸렸다. 실패하면 제한 시간까지 다시 해 본다
+   */
   async flushAll(timeoutMs: number): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     this.resting = false;
-    while (this.pending.length > 0 && Date.now() < deadline) {
+    this.batch = FLUSH_BATCH;
+    for (let pause = 100; this.pending.length > 0 && Date.now() < deadline; pause = Math.min(1000, pause * 2)) {
       await Promise.race([this.flush(), new Promise((r) => setTimeout(r, Math.max(0, deadline - Date.now())))]);
-      if (this.pending.length > 0) await new Promise((r) => setTimeout(r, 100));
+      if (this.pending.length > 0) await new Promise((r) => setTimeout(r, Math.max(0, Math.min(pause, deadline - Date.now()))));
     }
   }
 
@@ -523,9 +571,32 @@ export class Leaderboard {
     return this.flushing;
   }
 
+  /** 끝내는 중: 한 묶음을 저장한다. 실패하면 false (flushAll 이 조금 쉬었다가 다시 부른다. 버리는 기록은 없다) */
+  private async drainBatch(): Promise<boolean> {
+    const jobs = this.pending.slice(0, this.store.saveAll ? this.batch : 1);
+    const rest = (): typeof this.pending => this.pending.filter((j) => !jobs.includes(j));
+    try {
+      if (jobs.length > 1) await this.store.saveAll!(jobs.map((j) => j.record));
+      else await this.store.save(jobs[0]!.record);
+      this.pending = rest();
+      this.batch = Math.min(FLUSH_BATCH, this.batch * 2);
+      return true;
+    } catch (err) {
+      console.error(`[leaderboard] 종료 중 기록 ${jobs.length}개 저장 실패, 다시 시도합니다`, err instanceof Error ? err.message : err);
+      // 저장할 수 없는 기록이 하나 섞여 있어도 나머지는 남게: 묶음을 반으로 줄이고 맨 뒤로 돌린다 (되면 다시 늘린다)
+      this.batch = Math.max(1, jobs.length >> 1);
+      this.pending = [...rest(), ...jobs];
+      return false;
+    }
+  }
+
   /** 순서대로 저장한다. 실패하면 간격을 늘려 가며 다시 시도하고, 끝내 안 되면 그 기록의 저장만 포기한다 */
   private async drain(): Promise<void> {
     while (this.pending.length > 0) {
+      if (this.batch > 0) {
+        if (await this.drainBatch()) continue;
+        return;
+      }
       const job = this.pending[0]!;
       try {
         await this.store.save(job.record);

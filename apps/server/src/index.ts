@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { APP_VERSION, PROTOCOL_VERSION, greetingVersion, parseClientMsg, type ServerMsg } from '@friday-deploy/shared';
+import { CLOSE_RESTART, RESTART_REASON } from '@friday-deploy/shared';
 import { DEFAULT_CHARACTER, DEFAULT_STAGE, DEFAULT_STARTER, characterAt, isBoardId, stageAt, starterAt, type BoardId } from '@friday-deploy/shared';
 import { RoomManager, type Conn, type Room } from './room';
 import { LEADERBOARD_SEASON, type LeaderboardResponse, type UpgradeStatsResponse } from '@friday-deploy/shared';
@@ -25,6 +26,17 @@ const MAX_CONNS_PER_IP = 6;
 const MAX_HELD_PER_IP = 6;
 const HELLO_TIMEOUT_MS = 5000;
 const MAX_VIOLATIONS = 5;
+/**
+ * 종료 신호(SIGTERM)를 받고 끝낼 때까지의 최대 시간. Render 는 신호를 보내고 30초 뒤에 강제로 끝낸다 (기본값): 그 절반으로 잡는다.
+ * 평소에는 저장이 끝나는 대로 끝난다 (왕복 100ms 를 흉내 낸 DB 에서 방 40개의 기록과 통계를 저장하는 데 2초 안팎이었다).
+ * 다 쓰는 것은 DB 가 답하지 않을 때뿐이다: 잠든 DB 가 깨어나거나, 연결 시도 하나(10초)가 실패한 뒤 한 번 더 해 볼 만큼은 기다린다
+ */
+const SHUTDOWN_LIMIT_MS = 15_000;
+const SHUTDOWN_SAVE_MS = 13_000;
+/** 결과를 받은 화면이 닫힘에 답할 때까지 기다리는 시간. 바로 끝내면 보낸 결과가 도착하기 전에 연결이 끊길 수 있다 */
+const SHUTDOWN_SOCKET_MS = 3000;
+/** 종료 신호를 받았다: 새 연결·새 방을 받지 않는다 */
+let stopping = false;
 
 /**
  * 리더보드 저장소. DATABASE_URL 이 있으면 PostgreSQL 에 저장하고, 없으면 메모리에만 둔다
@@ -179,6 +191,8 @@ function handleRequest(req: IncomingMessage, res: ServerResponse): void {
     if (!originAllowed(req)) return json(res, 403, { error: 'forbidden_origin' });
     // 허용된 Origin 에만 CORS 응답 (클라이언트가 Vercel 등 다른 도메인에 있을 때). 쿠키는 쓰지 않으므로 credentials 불필요.
     const cors: Record<string, string> = req.headers.origin ? { 'Access-Control-Allow-Origin': req.headers.origin, Vary: 'Origin' } : {};
+    // 끝나는 중에는 새로 들어올 수 없다. 화면은 "잠시 후 다시" 라고 안내하거나, 다시 붙던 중이면 조금 뒤에 새 서버로 다시 시도한다
+    if (stopping) return json(res, 503, { error: 'restarting' }, { ...cors, 'Retry-After': '5' });
     if (!sessionLimiter.take(clientIp(req))) return json(res, 429, { error: 'rate_limited' }, cors);
     req.resume(); // 본문은 읽지 않는다
     return json(res, 200, { token: issueSession().token, v: PROTOCOL_VERSION }, cors);
@@ -273,6 +287,7 @@ function reject(socket: import('node:stream').Duplex, status: string): void {
 server.on('upgrade', (req, socket, head) => {
   try {
     if (pathnameOf(req.url) !== '/ws') return reject(socket, '404 Not Found');
+    if (stopping) return reject(socket, '503 Service Unavailable');
     if (!originAllowed(req)) return reject(socket, '403 Forbidden');
     const ip = clientIp(req);
     if (wss.clients.size >= MAX_CONNS_TOTAL || (connsPerIp.get(ip) ?? 0) >= MAX_CONNS_PER_IP) {
@@ -479,14 +494,26 @@ function onConnection(ws: WebSocket, ip: string): void {
   ws.on('error', () => ws.terminate());
 }
 
-// 배포·재시작 때 아직 저장하지 못한 기록을 마저 쓰고 끝낸다 (최대 3초)
+/** 열려 있던 연결이 모두 닫힐 때까지 (길어야 ms 만큼) 기다린다 */
+async function socketsClosed(ms: number): Promise<void> {
+  for (const until = Date.now() + ms; wss.clients.size > 0 && Date.now() < until; ) await new Promise((r) => setTimeout(r, 25));
+}
+
+// 배포·재시작 때: 하던 판을 여기까지로 끝내 기록하고, 하던 사람에게 결과와 까닭을 보내고, 저장을 마친 뒤 끝낸다 (최대 SHUTDOWN_LIMIT_MS)
 // (이 신호가 서버까지 오려면 node 가 직접 떠 있어야 한다: render.yaml 의 startCommand 참고)
 process.once('SIGTERM', () => {
   const at = Date.now();
-  console.log('[server] SIGTERM: 남은 기록을 저장하고 끝냅니다');
-  setTimeout(() => process.exit(0), 3000).unref();
+  stopping = true;
+  setTimeout(() => {
+    console.error(`[server] ${SHUTDOWN_LIMIT_MS / 1000}초 안에 끝내지 못해 그대로 끝냅니다 (저장하지 못한 기록 ${leaderboard.unsaved}개)`);
+    process.exit(0);
+  }, SHUTDOWN_LIMIT_MS).unref();
+  const done = rooms.shutdown(leaderboard.persistent);
+  // 방에 들어가지 않은 연결도 닫는다 (방의 연결은 위에서 닫혔다: 다시 닫아도 아무 일도 없다)
+  for (const ws of wss.clients) ws.close(CLOSE_RESTART, RESTART_REASON);
+  console.log(`[server] SIGTERM: 방 ${done.rooms}개를 닫고(하던 판 ${done.runs}개는 여기까지로 기록) 남은 기록을 저장한 뒤 끝냅니다`);
   // 리더보드 기록과 통계를 함께 마저 쓰고(기록이 통계를 기다리지 않게), 그다음에 같은 저장소를 한 번 닫는다
-  void Promise.allSettled([leaderboard.flushAll(2400), stats.close(2400)])
+  void Promise.allSettled([socketsClosed(SHUTDOWN_SOCKET_MS), leaderboard.flushAll(SHUTDOWN_SAVE_MS), stats.close(SHUTDOWN_SAVE_MS)])
     .then(() => leaderboard.close(0))
     .finally(() => {
       console.log(`[server] 종료 (${Date.now() - at}ms)`);

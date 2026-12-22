@@ -983,6 +983,7 @@ body {
 }
 .hint--result {
   margin: -6px 0 12px;
+  word-break: keep-all;
 }
 /* 결과 화면의 새 업적. 열린 것이 있는 줄은 눈에 띄게: 30분을 채운 판은 알림을 볼 틈이 없어 여기서 처음 안다 */
 .newachv {

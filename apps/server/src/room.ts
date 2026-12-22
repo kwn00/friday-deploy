@@ -3,11 +3,13 @@ import type { RunPlacement, RunReport } from './leaderboard';
 import { newWorld } from './world';
 import type { WebSocket } from 'ws';
 import {
+  CLOSE_RESTART,
   DT,
   LEADERBOARD_MIN_SECONDS,
   MAX_PAUSE_SECONDS,
   MAX_PLAYERS_PER_ROOM,
   OFFER_TIMEOUT,
+  RESTART_REASON,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LEN,
   SEAT_HOLD_SECONDS,
@@ -663,6 +665,31 @@ export class Room {
   }
 
   /**
+   * 서버가 끝난다 (배포·재시작). 하던 판이면 이 순간까지로 판을 끝내 평소와 같은 길(finish)로 기록하고 결과를 보낸 뒤 방을 닫는다.
+   * 값은 모두 서버의 것이고, 누가 기록에 오르는지도 평소의 규칙 그대로다: 30초 미만·관전만 한 사람·도중 합류자는 오르지 않는다.
+   * 연결이 끊겨 자리만 지키던 사람은 오른다 (돌아올 수 있었는데 서버가 먼저 끝났다. 함께 하는 판이 끝날 때와 같다).
+   * 멈춰 둔 판과 선택창이 떠 있는 판은 멈춘 그 순간까지다. 대기실은 닫기만 한다.
+   * keeps: 기록이 다시 시작한 뒤에도 남는지 (저장소가 없는 서버면 false: 순위를 말하지 않는다). 하던 판이었으면 true 를 돌려준다
+   */
+  shutdown(keeps: boolean): boolean {
+    if (this.closed) return false;
+    const running = this.started && !this.world.over;
+    if (running) {
+      try {
+        // 멈춰 둔 채로 끝난다: 지금의 일시정지도 멈춰 있던 시간(pausedSeconds)에 넣는다
+        if (this.userPaused) this.pausedTotal += Date.now() - this.pausedAt;
+        this.finish({ keeps });
+      } catch (err) {
+        // 한 방의 오류로 다른 방의 기록까지 잃지 않게
+        console.error('[error] room shutdown', err);
+      }
+    }
+    for (const c of this.conns.values()) c.ws.close(CLOSE_RESTART, RESTART_REASON);
+    this.close();
+    return running;
+  }
+
+  /**
    * 끝난 판을 리더보드에 올린다. 기록은 서버가 직접 만든다 (클라이언트가 내는 값은 없다).
    * 이름이 오르는 것은 처음부터 함께 해서 끝까지 남은 사람뿐이다: 도중에 들어온 사람이나 관전자는 빠진다.
    * 관전으로 들어온 사람(몸이 없다)은 판이 시작된 직후에 들어왔더라도 빠진다: 한 번도 플레이하지 않았다.
@@ -705,7 +732,8 @@ export class Room {
     }
   }
 
-  private finish(): void {
+  /** restart: 판이 스스로 끝난 것이 아니라 서버가 끝나서 여기까지로 끝낸다 (shutdown). 방을 닫는 것은 부른 쪽이 한다 */
+  private finish(restart?: { keeps: boolean }): void {
     const endedAt = Date.now();
     this.runs++;
     const ranked = this.report(endedAt);
@@ -725,7 +753,9 @@ export class Room {
         endedAt,
       };
       const over: OverMsg = { t: 'over', result, sig: sign(JSON.stringify(result)) };
-      if (ranked) {
+      if (restart) over.restart = true;
+      // 메모리에만 있는 기록은 곧 사라진다: 순위에 올랐다고 말하지 않는다
+      if (ranked && restart?.keeps !== false) {
         const named = ranked.crew.has(conn);
         // 순위가 없으면 이유를 알려준다 (화면이 "순위표 밖"이라고 잘못 말하지 않게)
         if (named && typeof ranked.rank === 'number') over.place = { board: ranked.board, rank: ranked.rank };
@@ -737,11 +767,13 @@ export class Room {
       // 지금 통신이 막혀 있는 사람도 있을 수 있다(서버는 아직 모른다). 돌아오면 다시 전해 줄 수 있게 남겨 둔다
       conn.lastOver = over;
       this.send(conn, over);
+      if (restart) continue;
       if (this.mode === 'solo') {
         this.onResult?.(conn.key, over);
         conn.ws.close(1000, 'over');
       }
     }
+    if (restart) return;
     if (this.mode === 'solo') return this.close();
     this.resetToLobby();
   }
@@ -886,5 +918,14 @@ export class RoomManager {
   /** 코드로 페어 방 찾기. 없으면 undefined. */
   find(code: string): Room | undefined {
     return this.byCode.get(code);
+  }
+
+  /**
+   * 서버가 끝난다: 모든 방을 닫는다 (Room.shutdown). 닫은 방의 수와, 그 가운데 하던 판이 있어 여기까지로 끝낸 수를 돌려준다.
+   * 오래 버틴 방부터 끝낸다: 순위는 기록하는 순간의 것이라, 짧은 판을 먼저 기록하면 한꺼번에 끝난 여러 사람이 모두 1위라고 듣는다
+   */
+  shutdown(keeps: boolean): { rooms: number; runs: number } {
+    const all = [...this.rooms].sort((a, b) => b.world.time - a.world.time);
+    return { rooms: all.length, runs: all.filter((r) => r.shutdown(keeps)).length };
   }
 }

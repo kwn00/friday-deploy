@@ -9,15 +9,36 @@ import { STAGE_TIME } from '@friday-deploy/shared';
  */
 export interface ResultHead {
   cleared: boolean;
+  /** 쓰러진 것이 아니라 서버가 다시 시작돼서 끝났다 (제목을 실패의 빨간색으로 하지 않는다) */
+  restarted: boolean;
   title: string;
   sub: string;
 }
 
-/** time: 서버가 준 결과의 시간(초) / watched: 이번 판은 관전만 했다 */
-export function resultHead(time: number, watched: boolean): ResultHead {
+/**
+ * 서버가 다시 시작돼서 끝난 판이 기록으로 남았다고 말해도 되는지. 순위에 올랐거나(placed), 기록은 남았지만 순위만 없는 이유일 때다.
+ * 30초 미만·관전·도중 합류는 남지 않고, 순위표 밖(outside)은 남지 않았을 수도 있다 (서버는 순위표에서 한참 먼 기록은 저장하지 않는다).
+ * 이유가 없으면 모르는 것이다: 확실할 때만 기록했다고 말한다
+ */
+export const keptOnRestart = (placed: boolean, unranked: unknown): boolean => placed || unranked === 'pending' || unranked === 'notBest';
+
+/**
+ * time: 서버가 준 결과의 시간(초) / watched: 이번 판은 관전만 했다 /
+ * restart: 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판. kept 는 keptOnRestart 의 값
+ */
+export function resultHead(time: number, watched: boolean, restart?: { kept: boolean }): ResultHead {
   // 30분을 넘기면 월요일 아침이 와서 곧 쓰러진다: 쓰러진 뒤에 읽어도 맞는 말로 적는다
   if (!watched && Number.isFinite(time) && time >= STAGE_TIME) {
-    return { cleared: true, title: 'Deploy succeeded', sub: '월요일 아침까지 버텼어요! 수고했어요' };
+    return { cleared: true, restarted: false, title: 'Deploy succeeded', sub: '월요일 아침까지 버텼어요! 수고했어요' };
   }
-  return { cleared: false, title: 'Segmentation fault', sub: '(core dumped) — 장애 회고는 월요일에' };
+  // 배포인지 호스트가 다시 시작한 것인지는 서버도 모른다: '배포했나 봐요' 라고만 한다
+  if (restart) {
+    return {
+      cleared: false,
+      restarted: true,
+      title: 'Deploying…',
+      sub: `하필 지금 누가 배포했나 봐요. 서버가 다시 시작돼서 ${restart.kept ? '여기까지 기록했어요' : '여기서 끝났어요'}`,
+    };
+  }
+  return { cleared: false, restarted: false, title: 'Segmentation fault', sub: '(core dumped) — 장애 회고는 월요일에' };
 }

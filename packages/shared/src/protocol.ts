@@ -336,10 +336,21 @@ export type ServerMsg =
    * 화면의 알림용이다 (체력과 수당 횟수는 스냅샷이 보낸다)
    */
   | { t: 'refill'; hp: number; overtimePay?: number }
-  /** place: 이번 판이 순위표에 올랐을 때의 순위 (오르지 못했으면 없음) */
-  | { t: 'over'; result: RunResult; sig: string; place?: { board: BoardId; rank: number }; unranked?: UnrankedReason }
+  /**
+   * place: 이번 판이 순위표에 올랐을 때의 순위 (오르지 못했으면 없음).
+   * restart: 판이 스스로 끝난 것이 아니라, 서버가 다시 시작돼서(배포 등) 이 순간까지로 끝났다. 곧이어 서버가 연결을 닫고(CLOSE_RESTART)
+   * 방도 사라진다. 기록이 서버 메모리에만 있는 서버면(다시 시작하면 사라진다) place 와 unranked 를 넣지 않는다
+   */
+  | { t: 'over'; result: RunResult; sig: string; place?: { board: BoardId; rank: number }; unranked?: UnrankedReason; restart?: true }
   | { t: 'pong'; ts: number }
   | { t: 'error'; code: string };
+
+/**
+ * 서버가 다시 시작돼서(배포 등) 닫는 연결의 닫힘 코드와 이유. 1012 는 WebSocket 표준의 "Service Restart" 다.
+ * 이것으로 닫힌 자리는 서버와 함께 사라졌으므로 이어받을 수 없다
+ */
+export const CLOSE_RESTART = 1012;
+export const RESTART_REASON = 'restart';
 
 /* ───────────── 검증 ───────────── */
 

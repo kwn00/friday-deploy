@@ -1569,3 +1569,153 @@ test('캐릭터: 판이 끝나면 기록에 그 캐릭터가 남는다', () => {
   assert.equal(reports.length, 1);
   assert.deepEqual(reports[0]!.charsBy, ['startup']);
 });
+
+/* ───────────── 서버가 끝날 때 (배포·재시작) ───────────── */
+
+test('서버 종료(혼자): 하던 판을 여기까지로 기록하고, 까닭과 순위를 담은 결과를 보낸 뒤 1012 로 닫는다. 한 번만 기록한다', () => {
+  const reports: RunReport[] = [];
+  const rooms = new RoomManager((r) => (reports.push(r), 1));
+  const room = rooms.create('solo')!;
+  const a = join(room, 'a');
+  survive(room, [a.conn], 40);
+  const p = room.world.players.get(a.conn.pid)!;
+  p.kills = 12;
+  assert.deepEqual(rooms.shutdown(true), { rooms: 1, runs: 1 });
+  assert.equal(reports.length, 1);
+  assert.deepEqual([reports[0]!.board, reports[0]!.names, reports[0]!.killsBy, reports[0]!.time], ['solo', ['a'], [12], Math.floor(room.world.time)]);
+  assert.ok(reports[0]!.time >= 40);
+  const over = last(a.ws, 'over')!;
+  assert.deepEqual([over.restart, over.place, over.unranked], [true, { board: 'solo', rank: 1 }, undefined]);
+  assert.deepEqual([over.result.time, over.result.kills], [reports[0]!.time, 12], '값은 서버의 것 그대로다');
+  assert.deepEqual(a.ws.closed, [1012, 'restart']);
+  assert.equal(rooms.count, 0);
+  // 다시 불러도, 시간이 더 흘러도 두 번 기록하지 않는다
+  assert.deepEqual(rooms.shutdown(true), { rooms: 0, runs: 0 });
+  assert.equal(room.shutdown(true), false);
+  advance(1000);
+  assert.equal(reports.length, 1);
+  assert.equal(a.ws.msgs.filter((m) => m.t === 'over').length, 1);
+});
+
+test('서버 종료(혼자): 멈춰 둔 판·선택창이 떠 있는 판·연결이 끊겨 자리만 지키던 판도 그 순간까지로 기록한다', () => {
+  const reports: RunReport[] = [];
+  const rooms = new RoomManager((r) => (reports.push(r), 1));
+  const at = (name: string): { room: Room; a: { conn: Conn; ws: FakeSocket }; time: number } => {
+    const room = rooms.create('solo')!;
+    const a = join(room, name);
+    survive(room, [a.conn], 35);
+    return { room, a, time: Math.floor(room.world.time) };
+  };
+  const away = at('away');
+  hangUp(away.room, away.a);
+  const paused = at('paused');
+  paused.room.onPause(paused.a.conn, true);
+  const picking = at('picking');
+  const p = picking.room.world.players.get(picking.a.conn.pid)!;
+  p.xp = p.xpNext;
+  picking.room.world.gems.push({ id: 99_999, x: p.x, y: p.y, v: 1 });
+  advance(100);
+  assert.ok(p.offers, '선택창이 떠 있다');
+  picking.time = Math.floor(picking.room.world.time);
+  assert.deepEqual(rooms.shutdown(true), { rooms: 3, runs: 3 });
+  const of = (name: string): RunReport => reports.find((r) => r.names[0] === name)!;
+  assert.equal(reports.length, 3);
+  assert.equal(of('away').time, away.time);
+  assert.equal(of('paused').time, paused.time);
+  assert.equal(of('picking').time, picking.time);
+  // 지금의 일시정지도 멈춰 있던 시간에 들어간다 (멈춘 뒤 picking 이 35초를 버티는 동안)
+  assert.ok(of('paused').pausedSeconds >= 35 && of('paused').pausedSeconds <= 36, `pausedSeconds ${of('paused').pausedSeconds}`);
+  assert.equal(of('picking').pausedSeconds, 0);
+  assert.equal(last(paused.a.ws, 'over')!.restart, true);
+  assert.equal(last(away.a.ws, 'over'), undefined, '끊긴 연결에는 보내지 않는다');
+});
+
+test('서버 종료: 기록에 오르는 사람은 평소와 같다 (30초 미만·관전·도중 합류는 이유를 알려 주고, 기록하지 않는다)', () => {
+  const reports: RunReport[] = [];
+  const rooms = new RoomManager((r) => (reports.push(r), r.time < 30 ? null : 2));
+  const room = rooms.create('coop')!;
+  const host = join(room, 'host');
+  const mate = join(room, 'mate');
+  room.onStart(host.conn);
+  survive(room, [host.conn, mate.conn], 20);
+  const late = join(room, 'late');
+  survive(room, [host.conn, mate.conn, late.conn], 20);
+  // 한 사람이 쓰러진 뒤에 온 사람은 관전. 처음부터 하던 mate 는 쓰러져 있어도 이름이 오른다
+  down(room, mate.conn);
+  advance(100);
+  const watcher = join(room, 'watcher');
+  hangUp(room, host); // 끊겨 있어도 이름이 오른다 (함께 하는 판이 끝날 때와 같다)
+  // 막 시작한 판
+  const quick = rooms.create('solo')!;
+  const q = join(quick, 'quick');
+  advance(3000);
+  rooms.shutdown(true);
+
+  const coop = reports.filter((r) => r.board === 'coop');
+  assert.equal(coop.length, 1);
+  assert.deepEqual([...coop[0]!.names].sort(), ['host', 'mate']);
+  assert.deepEqual([last(mate.ws, 'over')!.restart, last(mate.ws, 'over')!.place], [true, { board: 'coop', rank: 2 }]);
+  assert.deepEqual([last(late.ws, 'over')!.restart, last(late.ws, 'over')!.place, last(late.ws, 'over')!.unranked], [true, undefined, 'late']);
+  assert.ok(last(late.ws, 'over')!.result.time <= 26, '도중에 온 사람은 본인이 함께 한 시간만');
+  assert.equal(last(watcher.ws, 'over')!.unranked, 'watched');
+  assert.deepEqual([last(q.ws, 'over')!.restart, last(q.ws, 'over')!.place, last(q.ws, 'over')!.unranked], [true, undefined, 'short']);
+  for (const c of [mate, late, watcher, q]) assert.deepEqual(c.ws.closed, [1012, 'restart']);
+  // 대기실로 돌려보내지 않는다 (방이 사라진다)
+  assert.equal(mate.ws.msgs.filter((m) => m.t === 'welcome').length, 1);
+  assert.equal(rooms.find(room.code), undefined);
+});
+
+test('서버 종료: 여러 판이 한꺼번에 끝나도 알려 주는 순위가 순위표와 같다 (오래 버틴 판부터 기록한다)', () => {
+  const lb = new Leaderboard(new MemoryStore());
+  const rooms = new RoomManager((r) => lb.record(r));
+  // 먼저 만든 방이 더 오래 버텼다는 보장은 없다: 시계를 직접 정한다
+  const seats = [40, 90, 60].map((time) => {
+    const room = rooms.create('solo')!;
+    const who = join(room, `t${time}`);
+    room.world.tick = time * 20;
+    room.world.time = time;
+    return who;
+  });
+  rooms.shutdown(true);
+  assert.deepEqual(seats.map((s) => last(s.ws, 'over')!.place), [3, 1, 2].map((rank) => ({ board: 'solo', rank })));
+  assert.deepEqual(lb.top('solo').map((e) => e.names[0]), ['t90', 't60', 't40']);
+});
+
+test('서버 종료(대기실): 결과 없이 까닭만 알리고 닫는다. 이미 끝난 판을 다시 기록하지 않는다', () => {
+  const reports: RunReport[] = [];
+  const rooms = new RoomManager((r) => (reports.push(r), 1));
+  const lobby = rooms.create('coop')!;
+  const a = join(lobby, 'a');
+  // 한 판을 끝내고 대기실에 돌아와 있는 방 (화면은 결과를 보고 있을 수 있다)
+  const done = rooms.create('coop')!;
+  const b = join(done, 'b');
+  done.onStart(b.conn);
+  survive(done, [b.conn], 35);
+  down(done, b.conn);
+  advance(100);
+  assert.equal(reports.length, 1);
+  assert.deepEqual(rooms.shutdown(true), { rooms: 2, runs: 0 });
+  assert.equal(reports.length, 1);
+  assert.equal(last(a.ws, 'over'), undefined);
+  assert.equal(last(b.ws, 'over')!.restart, undefined, '스스로 끝난 판의 결과에는 표시가 없다');
+  for (const c of [a, b]) assert.deepEqual(c.ws.closed, [1012, 'restart']);
+});
+
+test('서버 종료: 기록이 메모리에만 있는 서버는 순위를 말하지 않는다. 한 방의 오류가 다른 방의 기록을 막지 않는다', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const reports: RunReport[] = [];
+  const rooms = new RoomManager((r) => (reports.push(r), 1));
+  const first = rooms.create('solo')!;
+  const x = join(first, 'x');
+  survive(first, [x.conn], 35);
+  const second = rooms.create('solo')!;
+  const y = join(second, 'y');
+  survive(second, [y.conn], 35);
+  Object.defineProperty(first.world, 'players', { get: () => { throw new Error('broken'); } });
+  assert.doesNotThrow(() => rooms.shutdown(false));
+  assert.deepEqual(reports.map((r) => r.names[0]), ['y']);
+  const over = last(y.ws, 'over')!;
+  assert.deepEqual([over.restart, over.place, over.unranked], [true, undefined, undefined]);
+  assert.deepEqual([x.ws.closed, y.ws.closed], [[1012, 'restart'], [1012, 'restart']]);
+  assert.equal(rooms.count, 0);
+});

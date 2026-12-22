@@ -45,6 +45,11 @@ import {
 const RETRY_MS = [1_000, 5_000, 30_000, 120_000, 300_000];
 /** 처음 불러오기에 실패했을 때 다시 시도하는 간격 (마지막 값을 반복) */
 const LOAD_RETRY_MS = [3_000, 10_000, 30_000];
+/**
+ * 불러온 뒤 이만큼씩 지났을 때 저장된 합계를 다시 읽는다: 배포로 겹친 예전 서버가, 이 서버가 뜬 뒤에 더한 몫도 보이게
+ * (leaderboard.ts 의 RECHECK_MS 와 같은 까닭. 합계는 급하지 않아 두 번만)
+ */
+const RECHECK_MS = [150_000, 300_000];
 /** 지난 시즌 통계를 메모리에 들고 있는 시간 */
 const PAST_CACHE_MS = 10 * 60_000;
 const MAX_PAST_CACHE = 8;
@@ -194,6 +199,7 @@ export class UpgradeStats {
   private attempt = 0;
   private loaded = false;
   private loadAttempt = 0;
+  private recheckTimers: NodeJS.Timeout[] = [];
   private closed = false;
   private seen = new Set<string>();
   private past = new Map<number, { at: number; stats: Promise<StatsByVersion> }>();
@@ -226,6 +232,10 @@ export class UpgradeStats {
       const base = await this.store.loadStats(this.season);
       for (const [v, s] of Object.entries(base)) addStatsInto((this.totals[v] ??= emptyStats()), s);
       this.loaded = true;
+      if (this.store.persistent && !this.closed) {
+        this.recheckTimers = RECHECK_MS.map((ms) => setTimeout(() => void this.recheck(), ms));
+        for (const t of this.recheckTimers) t.unref?.();
+      }
       // 불러오기 전에 센 몫은 아직 저장소에 없다: 이제 더한다 (불러오기 전에는 더하지 않는다. 두 번 세지 않게)
       if (this.unsaved > 0) void this.flush();
     } catch (err) {
@@ -233,6 +243,33 @@ export class UpgradeStats {
       const wait = LOAD_RETRY_MS[Math.min(this.loadAttempt++, LOAD_RETRY_MS.length - 1)]!;
       console.error(`[stats] 아이템 통계를 불러오지 못했습니다. ${wait / 1000}초 뒤 다시 시도합니다.`, err instanceof Error ? err.message : err);
       setTimeout(() => void this.init(), wait).unref();
+    }
+  }
+
+  /**
+   * 저장된 합계를 다시 읽어 지금 합계와 바꾼다. 더하는 것이 아니라 바꾼다: 저장소의 합계(이 서버가 더한 몫이 이미 들어 있다)에
+   * 아직 더하지 않은 몫만 얹으므로 두 번 세지 않는다. 보낸 묶음이 저장소에 들어갔는지 알 수 없는 동안(보내는 중이거나 실패해서
+   * 다시 보낼 것이 있을 때)에는 읽지 않고, 읽는 동안에는 새 묶음을 보내지 않는다 (flushing 자리를 함께 쓴다).
+   */
+  private async recheck(): Promise<void> {
+    while (this.flushing) await this.flushing;
+    if (this.closed || this.batch) return;
+    this.flushing = this.reread()
+      .then(() => this.drain())
+      .finally(() => {
+        this.flushing = null;
+      });
+    await this.flushing;
+  }
+
+  private async reread(): Promise<void> {
+    try {
+      const base = await this.store.loadStats(this.season);
+      // 읽는 사이에 끝난 판은 pending 에 있다 (아직 저장소에 없다)
+      if (this.pending.runs > 0) addStatsInto((base[this.version] ??= emptyStats()), this.pending);
+      this.totals = base;
+    } catch (err) {
+      if (!this.closed) console.error('[stats] 아이템 통계를 다시 읽지 못했습니다', err instanceof Error ? err.message : err);
     }
   }
 
@@ -374,11 +411,12 @@ export class UpgradeStats {
     const deadline = this.now() + timeoutMs;
     this.loaded = true;
     this.resting = false;
-    while (this.unsaved > 0 && this.now() < deadline) {
+    for (let pause = 100; this.unsaved > 0 && this.now() < deadline; pause = Math.min(1000, pause * 2)) {
       await Promise.race([this.flush(), new Promise((r) => setTimeout(r, Math.max(0, deadline - this.now())))]);
-      if (this.unsaved > 0) await new Promise((r) => setTimeout(r, 100));
+      if (this.unsaved > 0) await new Promise((r) => setTimeout(r, Math.max(0, Math.min(pause, deadline - this.now()))));
     }
     this.closed = true;
+    for (const t of this.recheckTimers) clearTimeout(t);
     if (this.unsaved > 0) console.error(`[stats] 종료: 판 ${this.unsaved}개의 통계를 저장하지 못했습니다`);
   }
 }

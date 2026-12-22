@@ -40,7 +40,7 @@ import { chestText } from './chest';
 import { evolveHints, readyMaterials } from './evolve';
 import { Input } from './input';
 import { sendInvite, takeInvite } from './invite';
-import { resultHead } from './result';
+import { keptOnRestart, resultHead } from './result';
 import { Leaderboard } from './leaderboard';
 import { loadoutOf, type LoadoutItem } from './loadout';
 import { GUIDE_DONE_KEY, Guide } from './guide';
@@ -70,6 +70,7 @@ import {
 } from './achievements';
 import { characterIndex, type CharacterId } from '@friday-deploy/shared';
 import { STAGES, boardFor, boardKind, boardStage, isBoardId, type StageId } from '@friday-deploy/shared';
+import { RESTART_REASON } from '@friday-deploy/shared';
 import type { Box } from './edge';
 import { Renderer } from './render';
 
@@ -126,6 +127,7 @@ const el = {
   result: $('result'),
   place: $('result-place'),
   resultHint: $('result-hint'),
+  resultGone: $('result-gone'),
   overTitle: $('over-title'),
   overSub: $('over-sub'),
   resultBoard: $<HTMLButtonElement>('btn-result-board'),
@@ -375,6 +377,8 @@ const ERRORS: Record<string, string> = {
   idle: '오랫동안 입력이 없어서 연결이 끊겼어요.',
   replaced: '다른 창에서 이 게임을 이어서 하고 있어요.',
   timeout: '인터넷이 불안정해서 연결이 끊겼어요. 연결을 확인하고 다시 시작해 주세요.',
+  [RESTART_REASON]: '서버가 다시 시작돼서 연결이 끊겼어요. 아마 누가 금요일에 배포했나 봐요. 잠시 뒤 다시 시작해 주세요.',
+  restart_lobby: '서버가 다시 시작돼서 방이 사라졌어요. 아마 누가 금요일에 배포했나 봐요. 한 사람이 새 방을 만들고 코드를 알려 주세요.',
   unstable: '인터넷이 불안정해서 연결이 자꾸 끊겨요. 연결을 확인하고 다시 시작해 주세요.',
   desync: '게임 화면을 이어 받지 못했어요. 페이지를 새로고침해 주세요.',
 };
@@ -1212,26 +1216,39 @@ async function invite(): Promise<void> {
 
 /* ───────────── 결과 ───────────── */
 
-function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): void {
+/** restart: 쓰러진 것이 아니라 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판 */
+function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason, restart = false): void {
   gotResult = true;
-  // 혼자 하는 판은 끝나면 방도 닫힌다: 이어받을 자리가 없다
-  if (mode === 'solo') forgetSeat();
+  // 혼자 하는 판은 끝나면 방도 닫힌다: 이어받을 자리가 없다. 서버가 다시 시작되면 함께 하던 방도 사라진다
+  if (mode === 'solo' || restart) forgetSeat();
   const rows: [string, string][] = [
     ['uptime', mmss(r.time)],
     ['resolved bugs', String(r.kills)],
     ['level', String(r.level)],
   ];
   el.result.replaceChildren(...rows.flatMap(([k, v]) => [node('dt', '', k), node('dd', '', v)]));
+  const placed = showPlace(r, place, unranked);
   // 30분을 버텼으면 성공 화면 (다음 판에서 쓰러지면 원래대로)
-  const head = resultHead(r.time, unranked === 'watched');
+  const head = resultHead(r.time, unranked === 'watched', restart ? { kept: keptOnRestart(placed, unranked) } : undefined);
   el.overTitle.textContent = head.title;
-  el.overTitle.classList.toggle('panel__title--danger', !head.cleared);
+  el.overTitle.classList.toggle('panel__title--danger', !head.cleared && !head.restarted);
+  el.overTitle.classList.toggle('panel__title--warn', head.restarted);
   el.overSub.textContent = head.sub;
   sound.play(head.cleared ? 'clear' : 'over');
   el.retry.textContent = mode === 'coop' ? '↻ 한 판 더 (대기실로)' : '↻ git revert && retry';
-  showPlace(r, place, unranked);
+  showRoomGone(restart && mode === 'coop');
   showNewAchievements();
   setPhase('over');
+}
+
+/**
+ * 함께 하던 방이 서버와 함께 사라졌으면 돌아갈 대기실이 없다. 모두가 '한 판 더'를 눌러 저마다 새 방을 만들지 않게,
+ * 그 버튼을 치우고 처음으로 돌아가 한 사람이 새 방을 만들라고 안내한다
+ */
+function showRoomGone(gone: boolean): void {
+  el.resultGone.classList.toggle('hidden', !gone);
+  el.retry.classList.toggle('hidden', gone);
+  el.home.classList.toggle('btn--primary', gone);
 }
 
 /** 이번 판에 이룬 업적과 그것으로 열린 것 (고정 문자열만 textContent 로). 30분을 채운 판은 1초 안에 끝나서 알림을 볼 틈이 없다: 여기서 알린다 */
@@ -1245,8 +1262,8 @@ function showNewAchievements(): void {
   );
 }
 
-/** 결과 화면의 순위 안내. 서버가 준 값이라도 모양을 확인하고 textContent 로만 넣는다. */
-function showPlace(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): void {
+/** 결과 화면의 순위 안내. 서버가 준 값이라도 모양을 확인하고 textContent 로만 넣는다. 순위표에 올랐으면 true */
+function showPlace(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): boolean {
   const ok = place && isBoardId(place.board) && Number.isInteger(place.rank) && place.rank >= 1 && place.rank <= LEADERBOARD_SIZE;
   resultBoard = ok ? place.board : null;
   el.place.classList.toggle('hidden', !ok);
@@ -1258,9 +1275,10 @@ function showPlace(r: RunResult, place?: { board: BoardId; rank: number }, unran
   if (ok) {
     el.place.textContent = `🏆 ${STAGES[boardStage(place.board)].name} · ${boardKind(place.board) === 'solo' ? '솔로' : '함께'} 순위표 ${place.rank}위`;
     board.setMine({ board: place.board, rank: place.rank, name: r.name, time: r.time, kills: r.kills, level: r.level });
-  } else {
-    board.setMine(null);
+    return true;
   }
+  board.setMine(null);
+  return false;
 }
 
 const UNRANKED_HINT: Record<UnrankedReason, string> = {
@@ -1427,7 +1445,7 @@ function onMessage(msg: ServerMsg): void {
         ended: true,
         watched: msg.unranked === 'watched' || !runHadBody,
       });
-      showResult(msg.result, msg.place, msg.unranked);
+      showResult(msg.result, msg.place, msg.unranked, msg.restart === true);
       break;
     }
     case 'error':
@@ -1443,9 +1461,11 @@ function onClose(reason: string, code: number): void {
   // 혼자 하는 판이 끝났다: 결과 화면은 그대로 둔다 (다시 하기를 누르면 새로 연결)
   if (gotResult && phase === 'over' && mode === 'solo') return forgetSeat();
   if (phase === 'title') return;
+  // 서버가 다시 시작된다고 알리고 닫았다: 자리와 방도 함께 사라졌으니 다시 붙지 않는다
+  const restarted = reason === RESTART_REASON;
   // 서버가 내보낸 것이 아니라 통신이 끊긴 것이면 서버가 자리를 지키고 있다: 다시 붙는다.
   // (다시 붙자마자 또 끊기는 일이 거듭되면 그만둔다)
-  if (seat && !err && resumable(code)) {
+  if (seat && !err && !restarted && resumable(code)) {
     // 스냅샷을 풀지 못해 스스로 끊은 것이면 더 오래 지켜본다: 같은 곳에서 거듭 어긋난다면 다시 붙어도 소용이 없다
     flaps = performance.now() - resumedAt < (code === CLOSE_DESYNC ? 60_000 : 5000) ? flaps + 1 : 0;
     if (flaps < 3) return beginReconnect();
@@ -1456,10 +1476,15 @@ function onClose(reason: string, code: number): void {
   const rejoin = rejoining ? REJOIN_ERRORS[err] : undefined;
   rejoining = false;
   forgetSeat();
-  if (gotResult && phase === 'over') return; // 결과 화면은 그대로 둔다
+  if (gotResult && phase === 'over') {
+    // 결과 화면은 그대로 둔다. 방이 서버와 함께 사라졌으면 대기실로 돌아가는 버튼만 바꾼다
+    if (restarted && mode === 'coop') showRoomGone(true);
+    return;
+  }
+  const why = restarted && phase === 'lobby' ? 'restart_lobby' : reason;
   renderer.reset();
   setPhase('title');
-  setStatus(rejoin ?? ERRORS[err] ?? ERRORS[reason] ?? `연결이 끊겼어요 (${reason}). 아마 누가 금요일에 배포했나 봐요.`);
+  setStatus(rejoin ?? ERRORS[err] ?? ERRORS[why] ?? `연결이 끊겼어요 (${reason}). 아마 누가 금요일에 배포했나 봐요.`);
 }
 
 /** 자리가 없어져서 하던 방에 코드로 다시 들어가려다 실패했을 때 */
