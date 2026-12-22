@@ -754,12 +754,13 @@ export class Room {
       };
       const over: OverMsg = { t: 'over', result, sig: sign(JSON.stringify(result)) };
       if (restart) over.restart = true;
+      // 관전만 했다는 것은 순위와 상관없이 언제나 알려 준다 (화면이 0마리짜리 기록을 공유하게 두지 않는다)
+      if (!p.body) over.unranked = 'watched';
       // 메모리에만 있는 기록은 곧 사라진다: 순위에 올랐다고 말하지 않는다
-      if (ranked && restart?.keeps !== false) {
+      else if (ranked && restart?.keeps !== false) {
         const named = ranked.crew.has(conn);
         // 순위가 없으면 이유를 알려준다 (화면이 "순위표 밖"이라고 잘못 말하지 않게)
         if (named && typeof ranked.rank === 'number') over.place = { board: ranked.board, rank: ranked.rank };
-        else if (!p.body) over.unranked = 'watched';
         else if (this.world.time < LEADERBOARD_MIN_SECONDS) over.unranked = 'short';
         else if (!named) over.unranked = 'late';
         else over.unranked = ranked.rank === 'pending' || ranked.rank === 'notBest' ? ranked.rank : 'outside';

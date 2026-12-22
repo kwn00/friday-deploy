@@ -384,7 +384,7 @@ const ERRORS: Record<string, string> = {
   [RESTART_REASON]: '서버가 다시 시작돼서 연결이 끊겼어요. 아마 누가 금요일에 배포했나 봐요. 잠시 뒤 다시 시작해 주세요.',
   restart_lobby: '서버가 다시 시작돼서 방이 사라졌어요. 아마 누가 금요일에 배포했나 봐요. 한 사람이 새 방을 만들고 코드를 알려 주세요.',
   unstable: '인터넷이 불안정해서 연결이 자꾸 끊겨요. 연결을 확인하고 다시 시작해 주세요.',
-  desync: '게임 화면을 이어 받지 못했어요. 페이지를 새로고침해 주세요.',
+  desync: '게임 화면을 이어 받지 못했어요. 다시 시작해 주세요.',
 };
 
 /** 타이틀 화면 아래의 안내 줄. 화면이 낮아 가려져 있으면 보이는 곳으로 스크롤한다. info: 오류가 아닌 진행 안내 */
@@ -394,7 +394,7 @@ function setStatus(text: string, info = false): void {
   if (text === ERRORS.version_mismatch) {
     const btn = node('button', 'status__btn', '🔄 새로고침');
     btn.type = 'button';
-    btn.addEventListener('click', () => location.reload());
+    btn.addEventListener('click', () => void savedPage.reload());
     el.status.append(' ', btn);
   }
   el.status.classList.toggle('status--info', info);
@@ -735,7 +735,7 @@ function showReroll(rerolls: number, rerollable: boolean): void {
   // 서버가 줄 수 있는 최대(시작 + 배포 기도 최대 단계)까지만 믿는다
   const left = Number.isInteger(rerolls) ? Math.max(0, Math.min(MAX_REROLLS, rerolls)) : 0;
   el.reroll.disabled = left === 0 || rerollable !== true;
-  el.rerollLeft.textContent = left === 0 ? '새로고침을 다 썼어요' : rerollable !== true ? '새로 나올 카드가 없어요' : `새로고침 · ${left}번 남음`;
+  el.rerollLeft.textContent = left === 0 ? '새로고침을 다 썼어요' : rerollable !== true ? '새 카드가 없어요' : `새로고침 · ${left}번 남음`;
   el.offers.classList.remove('offers--wait');
 }
 

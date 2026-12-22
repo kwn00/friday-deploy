@@ -512,7 +512,9 @@ async function socketsClosed(ms: number): Promise<void> {
 
 // 배포·재시작 때: 하던 판을 여기까지로 끝내 기록하고, 하던 사람에게 결과와 까닭을 보내고, 저장을 마친 뒤 끝낸다 (최대 SHUTDOWN_LIMIT_MS)
 // (이 신호가 서버까지 오려면 node 가 직접 떠 있어야 한다: render.yaml 의 startCommand 참고)
-process.once('SIGTERM', () => {
+// 신호가 또 와도 하던 저장을 마친다: once 로 받으면 두 번째 신호는 Node 의 기본 동작(바로 죽음)이 되어, 화면에는 순위까지 알린 판이 저장되지 않는다
+process.on('SIGTERM', () => {
+  if (stopping) return;
   const at = Date.now();
   stopping = true;
   setTimeout(() => {

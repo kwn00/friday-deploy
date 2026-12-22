@@ -55,6 +55,8 @@ test('SIGTERM: 하던 사람에게 결과와 까닭을, 대기실에는 까닭�
     setTimeout(() => solo.ws.resume(), 600);
     const at = Date.now();
     child.kill('SIGTERM');
+    // 끝내는 동안 신호가 또 와도 하던 일을 마치고 끝난다
+    setTimeout(() => child.kill('SIGTERM'), 200);
     assert.deepEqual(await solo.closed, [1012, 'restart']);
     assert.deepEqual(await lobby.closed, [1012, 'restart']);
     const over = solo.msgs.find((m) => m.t === 'over');

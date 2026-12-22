@@ -339,7 +339,8 @@ export type ServerMsg =
   /**
    * place: 이번 판이 순위표에 올랐을 때의 순위 (오르지 못했으면 없음).
    * restart: 판이 스스로 끝난 것이 아니라, 서버가 다시 시작돼서(배포 등) 이 순간까지로 끝났다. 곧이어 서버가 연결을 닫고(CLOSE_RESTART)
-   * 방도 사라진다. 기록이 서버 메모리에만 있는 서버면(다시 시작하면 사라진다) place 와 unranked 를 넣지 않는다
+   * 방도 사라진다. 기록이 서버 메모리에만 있는 서버면(다시 시작하면 사라진다) 순위 이야기(place, unranked)를 넣지 않는다.
+   * 관전만 했다는 것(unranked: 'watched')은 언제나 알려 준다
    */
   | { t: 'over'; result: RunResult; sig: string; place?: { board: BoardId; rank: number }; unranked?: UnrankedReason; restart?: true }
   | { t: 'pong'; ts: number }

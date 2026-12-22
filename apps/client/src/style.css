@@ -1647,8 +1647,8 @@ body {
   }
 }
 
-/* 좁은 가로 화면(568×320, 480×320 등): 왼쪽 위 새로고침 버튼이 제목·안내 글자를 가리지 않게 글자를 그만큼 오른쪽으로 비켜 둔다 */
-@media (orientation: landscape) and (max-height: 480px) and (max-width: 639px) {
+/* 가로로 든 휴대폰(480×320 ~ 767px): 왼쪽 위 새로고침 버튼이 제목·안내 글자를 가리지 않게 글자를 그만큼 오른쪽으로 비켜 둔다 */
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 767px) {
   .panel--levelup .panel__title {
     padding: 0 40px 0 124px;
   }

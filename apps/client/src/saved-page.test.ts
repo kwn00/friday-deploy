@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { PAGE_CACHE, assetsOf, isOurPage, syncPage, type PageIO } from './saved-page';
+import { PAGE_CACHE, assetsOf, canKeep, dropStale, isOurPage, syncPage, type PageIO } from './saved-page';
 
 const ORIGIN = 'https://game.example';
+const MANIFEST = '<link rel="manifest" href="/manifest.webmanifest">';
 const pageOf = (v: string): string =>
-  `<!doctype html><html><head><script type="module" crossorigin src="/assets/index-${v}.js"></script><link rel="stylesheet" href="/assets/index-${v}.css"></head><body><section id="screen-title"></section></body></html>`;
+  `<!doctype html><html><head>${MANIFEST}<script type="module" crossorigin src="/assets/index-${v}.js"></script><link rel="stylesheet" href="/assets/index-${v}.css"></head><body><section id="screen-title"></section></body></html>`;
 const SLEEPING = '<!doctype html><title>friday-deploy</title><body>SERVICE WAKING UP</body>';
 const html = (body: string, init: ResponseInit = {}): Response => new Response(body, { ...init, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 
@@ -133,7 +134,33 @@ test('첫 화면 저장: 통신 버전이 맞지 않으면 저장본을 지우�
   const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
   // 지우지 않으면 서버가 느린 날 새로고침해도 옛 저장본이 다시 떠서 같은 안내를 되풀이할 수 있다
   assert.match(main, /if \(msg\.code === 'version_mismatch'\) void savedPage\.forget\(\);/);
-  assert.match(main, /if \(text === ERRORS\.version_mismatch\) \{[^}]*location\.reload\(\)/);
+  assert.match(main, /if \(text === ERRORS\.version_mismatch\) \{[^}]*savedPage\.reload\(\)/);
+});
+
+test('첫 화면 저장: 저장할 줄 모르는 버전(1.0.1)으로 되돌리면 그 화면은 저장하지 않고, 있던 저장본의 첫 화면을 지운다', async () => {
+  // 1.0.1 화면을 저장해 두면 다음 배포 뒤에 빠져나올 길이 없다: 그 화면에는 저장본을 지우는 코드가 없다
+  const s = server('b');
+  const cache = new FakeCache();
+  await syncPage(ioOf(s, cache), files('b'));
+  s.instead = () => html(pageOf('a').replace(MANIFEST, ''));
+  assert.equal(await syncPage(ioOf(s, cache), files('b')), 'new', '되돌린 화면이 있다는 것은 알린다');
+  assert.ok(!cache.kept.has('/') && !cache.kept.has('/assets/index-a.js'));
+  // 다시 올리면 다시 저장한다
+  s.instead = null;
+  s.version = 'c';
+  assert.equal(await syncPage(ioOf(s, cache), files('b')), 'new');
+  assert.deepEqual(paths(cache), ['/', ...files('c')].sort());
+  assert.ok(canKeep(readFileSync(new URL('../index.html', import.meta.url), 'utf8')), '지금 화면에는 표시가 있다');
+});
+
+test('첫 화면 저장: 새로고침 버튼은 저장본이 지금 화면 그대로일 때만 지운다 (이미 새것이면 두어, 서버가 다시 잠들었어도 바로 뜬다)', async () => {
+  const cache = await filled('a');
+  await dropStale(cache, files('a'));
+  assert.ok(!cache.kept.has('/'), '새 화면을 저장하지 못했다: 지우고 서버를 기다린다');
+  await dropStale(cache, files('a')); // 저장본이 없어도 괜찮다
+  const fresh = await filled('b');
+  await dropStale(fresh, files('a'));
+  assert.deepEqual(paths(fresh), ['/', ...files('b')].sort());
 });
 
 /* ───────────── 서비스 워커 (public/sw.js) ───────────── */

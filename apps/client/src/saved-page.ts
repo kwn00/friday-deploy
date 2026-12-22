@@ -8,6 +8,7 @@
  * 지키는 것:
  * - 저장본의 첫 화면과 JS·CSS 는 언제나 짝이 맞는다: 새 JS·CSS 를 다 넣은 뒤에 첫 화면을 바꾼다 (중간에 끊겨도 옛 한 벌이 남는다)
  * - 우리 화면이 아닌 것(잠든 서버의 임시 화면, 429, 5xx)은 저장하지 않는다
+ * - 저장할 줄 모르던 버전(1.0.1)으로 되돌린 화면도 저장하지 않는다 (canKeep)
  * - 옛 버전의 파일은 지운다: 늘 한 벌, 막 바뀐 직후에만 두 벌
  *
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 언제 부를지는 app.ts 가 정한다.
@@ -39,6 +40,12 @@ export function isOurPage(html: string): boolean {
   return html.includes('id="screen-title"') && assetsOf(html).some((a) => a.endsWith('.js'));
 }
 
+/**
+ * 첫 화면을 저장해 두는 버전의 화면인지. 1.0.1 로 되돌리면 서버의 화면은 저장본을 지울 줄 모르는 옛 화면이다: 그것을 저장해 두면
+ * 다음 배포 뒤에 서버가 느린 동안 그 저장본에서 빠져나오지 못한다. 앱 설치 정보(manifest)와 저장 기능은 같은 버전에 들어갔다
+ */
+export const canKeep = (html: string): boolean => html.includes('rel="manifest"');
+
 /** same: 서버의 화면이 지금 떠 있는 것과 같다, new: 새 버전이 있다, away: 서버가 아직 답하지 못한다 (잠듦, 끊김, 요청이 많음) */
 export type Freshness = 'same' | 'new' | 'away';
 
@@ -60,11 +67,21 @@ export async function syncPage(io: PageIO, running: readonly string[]): Promise<
   if (!isOurPage(html)) return 'away';
   const list = assetsOf(html);
   try {
-    await keep(io, res, html, list);
+    if (canKeep(html)) await keep(io, res, html, list);
+    else await (await io.open()).delete('/');
   } catch {
     /* 저장 공간이 없거나, 막혀 있거나, 받다가 끊겼다: 전에 저장한 한 벌이 그대로 남아 있다 */
   }
   return running.every((a) => list.includes(a)) ? 'same' : 'new';
+}
+
+/**
+ * 새로고침하기 전에: 저장본의 첫 화면이 지금 떠 있는 것(running)과 같은 버전이면 지운다. 새 화면을 저장하지 못했을 때(저장 공간이 없거나
+ * 받다가 끊겼다) 서버가 느리면 새로고침해도 같은 옛 화면이 다시 뜨기 때문이다. 이미 새것이면 둔다: 서버가 다시 잠들었어도 바로 뜬다
+ */
+export async function dropStale(store: PageStore, running: readonly string[]): Promise<void> {
+  const html = await (await store.match('/', { ignoreVary: true }))?.text();
+  if (html !== undefined && assetsOf(html).some((a) => a.endsWith('.js') && running.includes(a))) await store.delete('/');
 }
 
 async function keep(io: PageIO, res: Response, html: string, list: readonly string[]): Promise<void> {

@@ -2,7 +2,7 @@
  * 앱처럼 쓰기: 첫 화면을 저장해 두는 일(saved-page.ts, public/sw.js)을 언제 할지와, 앱으로 설치하는 버튼.
  * 저장소나 서비스 워커를 쓸 수 없는 브라우저(사생활 보호 모드, 쿠키 막음, http 주소)에서는 아무 일도 하지 않는다: 게임은 예전과 같다.
  */
-import { PAGE_CACHE, syncPage } from './saved-page';
+import { PAGE_CACHE, dropStale, syncPage } from './saved-page';
 
 /** 다 불러온 뒤 이만큼 있다가 시작한다 (첫 화면을 그리는 일과 다투지 않게) */
 const START_MS = 1000;
@@ -17,6 +17,8 @@ const STALE_MS = 30 * 60_000;
 export interface SavedPage {
   /** 저장해 둔 첫 화면을 지운다: 그다음에 새로고침하면 반드시 서버의 화면을 받는다 (저장본이 없으면 끝까지 기다린다) */
   forget(): Promise<void>;
+  /** 새로고침 버튼: 새 화면이 뜨게 새로고침한다. 새 화면을 저장하지 못해 저장본이 지금 화면 그대로면 먼저 지운다 */
+  reload(): Promise<void>;
   /** 열어 둔 화면으로 돌아왔다. 오래됐으면 새 버전이 있는지 조용히 확인한다 */
   back(): void;
 }
@@ -30,6 +32,8 @@ export function savePage(onNew: () => void): SavedPage {
       /* 저장소를 쓸 수 없는 브라우저: 저장본도 없다 */
     }
   };
+  // 지금 떠 있는 화면이 쓰는 파일들 (이름의 해시가 버전마다 다르다)
+  const running = (): string[] => [...document.querySelectorAll('script[src^="/assets/"], link[href^="/assets/"]')].map((n) => (n.getAttribute('src') ?? n.getAttribute('href'))!);
   let reg: ServiceWorkerRegistration | null = null;
   let busy = false;
   let tries = 0;
@@ -40,11 +44,9 @@ export function savePage(onNew: () => void): SavedPage {
     if (busy) return;
     busy = true;
     window.clearTimeout(timer);
-    // 지금 떠 있는 화면이 쓰는 파일들 (이름의 해시가 버전마다 다르다)
-    const running = [...document.querySelectorAll('script[src^="/assets/"], link[href^="/assets/"]')].map((n) => (n.getAttribute('src') ?? n.getAttribute('href'))!);
     const got = await syncPage(
       { fetch: (path, init) => fetch(path, { ...init, signal: AbortSignal.timeout?.(PATIENCE_MS) }), open: () => caches.open(PAGE_CACHE) },
-      running,
+      running(),
     );
     busy = false;
     if (got === 'away') {
@@ -79,6 +81,14 @@ export function savePage(onNew: () => void): SavedPage {
 
   return {
     forget,
+    async reload() {
+      try {
+        await dropStale(await caches.open(PAGE_CACHE), running());
+      } catch {
+        /* 저장소를 쓸 수 없는 브라우저: 저장본도 없다 */
+      }
+      location.reload();
+    },
     back() {
       if (!reg || Date.now() - checkedAt < STALE_MS) return;
       reg.update().catch(() => {});

@@ -1711,11 +1711,23 @@ test('서버 종료: 기록이 메모리에만 있는 서버는 순위를 말하
   const second = rooms.create('solo')!;
   const y = join(second, 'y');
   survive(second, [y.conn], 35);
+  const third = rooms.create('coop')!;
+  const host = join(third, 'host');
+  const mate = join(third, 'mate');
+  third.onStart(host.conn);
+  survive(third, [host.conn, mate.conn], 35);
+  down(third, mate.conn);
+  advance(100);
+  const watcher = join(third, 'watcher');
   Object.defineProperty(first.world, 'players', { get: () => { throw new Error('broken'); } });
   assert.doesNotThrow(() => rooms.shutdown(false));
-  assert.deepEqual(reports.map((r) => r.names[0]), ['y']);
+  assert.deepEqual(reports.map((r) => r.names[0]), ['y', 'host']);
   const over = last(y.ws, 'over')!;
   assert.deepEqual([over.restart, over.place, over.unranked], [true, undefined, undefined]);
+  // 관전만 한 사람에게는 그렇다고 알려 준다 (순위 이야기가 아니다. 화면이 이것으로 공유 버튼을 숨긴다)
+  const seen = last(watcher.ws, 'over')!;
+  assert.deepEqual([seen.restart, seen.place, seen.unranked], [true, undefined, 'watched']);
+  assert.equal(last(host.ws, 'over')!.unranked, undefined);
   assert.deepEqual([x.ws.closed, y.ws.closed], [[1012, 'restart'], [1012, 'restart']]);
   assert.equal(rooms.count, 0);
 });

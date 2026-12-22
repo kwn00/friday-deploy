@@ -253,6 +253,13 @@ test('화면: 레벨업 카드 네 장이 모두 진화 안내 두 줄인 패시
   assert.ok(landscape <= 320 - 24, `568×320: ${landscape.toFixed(1)}px`);
 });
 
+test('화면: 가로로 든 휴대폰(767px 까지)의 레벨업 창에서 제목과 안내가 왼쪽 위 새로고침 버튼을 비켜 간다 (1.1.0)', () => {
+  // 768px 부터는 패널이 넓어 겹치지 않는다. 639px 까지만 비켜 두었을 때 667×375, 740×360 에서 안내의 첫 글자가 가려졌다
+  const r = rules('@media (orientation: landscape) and (max-height: 480px) and (max-width: 767px)');
+  assert.ok(px(r.get('.panel--levelup .panel__sub')?.['margin-left'], '안내') >= 124);
+  assert.ok(px(r.get('.panel--levelup .panel__title')?.padding?.split(' ')[3], '제목') >= 124);
+});
+
 test('화면: 캐릭터·스테이지 이름이 320px 폭에서도 타일에 다 들어가고, 이름표가 타일 밑으로 들어가지 않는다', () => {
   const top = rules();
   // 아이콘 위, 이름 아래: 나란히 두면(row) 이름 칸이 좁아져 '스…' 가 된다. 나란히 두는 것은 넓고 높은 화면에서만
