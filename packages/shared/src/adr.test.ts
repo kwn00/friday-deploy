@@ -37,6 +37,7 @@ import {
   standUp,
   step,
   weaponSlotsOf,
+  weaponStats,
   type AdrId,
   type AdrState,
   type Enemy,
@@ -745,6 +746,18 @@ test('첫 선물: 첫 틱에 한 번, 사람마다 여섯 개가 저마다 다�
 });
 
 /* ───────────── 약한 무기 다섯 ───────────── */
+
+test('약한 무기 다섯의 수치 (설계의 값)', () => {
+  const of = (w: WeaponId): number[] => {
+    const { dmg, cd, amount, area, dur, pierce } = weaponStats(w, 1);
+    return [dmg, cd, amount, area, dur, pierce];
+  };
+  assert.deepEqual(of('grep_r'), [32, 0.4, 5, 6, 0.65, 5]);
+  assert.deepEqual(of('agi'), [150, 1.6, 4, 10, 2, 6]);
+  assert.deepEqual(of('absolute_zero'), [30, 0.5, 1, 150, 3, 999]);
+  assert.deepEqual(of('fork_bomb'), [45, 1, 6, 26, 0.6, 3]);
+  assert.equal(of('rm_rf')[1], 32);
+});
 
 test('언 버그는 얼리는 무기를 가진 사람의 다른 무기에 더 다친다: 코드 프리즈 1.3배, 절대 영도 1.6배. 얼리는 무기 셋은 붙지 않는다', () => {
   const hurt = (up: Partial<Record<UpgradeId, number>>, w: WeaponId, frozen: number): number => {

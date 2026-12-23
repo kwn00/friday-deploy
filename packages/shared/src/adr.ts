@@ -59,7 +59,7 @@ export const ADR_NUMBERS = {
   /** 코드 리뷰의 오리는 스냅샷에서 3비트라 수를 늘리지 않는다 */
   pets: { dmg: 1.2, area: 1.2, amount: 1 },
   retry: { pierce: 2 },
-  /** 확률, 폭발의 반경(px), 피해 = base + 레벨 × perLevel, 한 틱에 터지는 최대 수 (다음 틱에 터뜨린다: 폭발이 폭발을 부르지 않게) */
+  /** 확률, 폭발의 반경(px), 피해 = base + 레벨 × perLevel, 한 틱에 터지는 최대 수 (다음 틱에 터뜨린다: 한 틱 안에서 폭발이 폭발을 끝없이 부르지 않게) */
   event_queue: { chance: 0.1, r: 34, base: 12, perLevel: 1, max: 8 },
   /** 주운 경험치의 수, 물결의 반경(px)과 퍼지는 시간(초), 피해, 물결 사이의 간격(초: 자석으로 한꺼번에 주워도 물결이 겹치지 않고 차례로 나간다) */
   gc: { gems: 60, r: 234, dur: 0.9, base: 20, perLevel: 1.5, gap: 0.5 },
