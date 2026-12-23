@@ -100,7 +100,7 @@ function tickCause(world: World, alive: readonly Player[], dt: number): void {
     world.items.splice(old, 1);
   } else {
     world.finale.cause -= dt;
-    if (world.finale.cause > 0) return;
+    if (world.finale.cause > 1e-9) return;
   }
   const p = alive[Math.floor(world.secret() * alive.length)]!;
   const a = world.secret() * Math.PI * 2;
