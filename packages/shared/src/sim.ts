@@ -84,7 +84,7 @@ import { HAZARD_KINDS, brainFor, dropHazards, hitInvuln, interrupt, newThreatClo
 import { raiseGauge, tickRaise } from './raise';
 import { newLog, noteEvo, noteHurt, strike, type Blow, type DealtId, type RunLog } from './report';
 import { newTicketClock, tickTicket, type Ticket, type TicketClock } from './ticket';
-import { Grid, auraRadius, duckState, hatchWatch, insertKey, petPosition, runWeapons, shieldWeapon, updateShots, updateZones } from './combat';
+import { Grid, auraRadius, duckState, hatchWatch, insertKey, newGem, petPosition, runWeapons, shieldWeapon, updateShots, updateZones } from './combat';
 import { curseOf, effectiveStats, extraOfferChanceOf, growthOf, healAmountOf, hitDamage, luckOf, lv, maxHpOf, moveSpeedOf, pickupOf, recoveryOf } from './stats';
 import type { Offer, Snapshot, TicketMsg } from './protocol';
 import { derivedSecret, sfc32, type Rand, type Seed } from './rng';
@@ -1116,12 +1116,16 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
     x = anchor.x + Math.cos(a) * d;
     y = anchor.y + Math.sin(a) * d;
   }
+  const hp =
+    def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? (yolo ? ADR_NUMBERS.yolo.bossHp : 1) : mobGrowth(world));
+  // 없는 칸도 undefined 로 적어 둔다: 적마다 가진 칸이 다르면(보스의 상자, 생각하는 적, 한 번 맞은 적) 틱마다 수천 번 읽는 자리가 느려진다 (서버 CPU)
   const e: Enemy = {
     id: world.nextId++,
     type,
     x,
     y,
-    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? (yolo ? ADR_NUMBERS.yolo.bossHp : 1) : mobGrowth(world)),
+    hp,
+    maxHp: hp,
     spd: world.waveCurse,
     frozen: 0,
     kbTaken: def.kb,
@@ -1131,12 +1135,16 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
     vx: 0,
     vy: 0,
     life: 0,
+    chest: undefined,
+    yolo: yolo ? true : undefined,
+    brain: brainFor(world, type),
+    phase: undefined,
+    immune: undefined,
+    lock: undefined,
     hit: false,
+    dmgTick: 0,
+    critTick: false,
   };
-  e.maxHp = e.hp;
-  if (yolo) e.yolo = true;
-  const brain = brainFor(world, type);
-  if (brain) e.brain = brain;
   world.enemies.push(e);
   return e;
 }
@@ -1303,7 +1311,7 @@ function startGift(world: World, alive: readonly Player[]): void {
     for (let i = 0; i < GIFT.gems; i++) {
       const along = GIFT.from + i * GIFT.step;
       const off = i % 2 === 0 ? -GIFT.zigzag : GIFT.zigzag;
-      world.gems.push({ id: world.nextId++, x: p.x + ux * along - uy * off, y: p.y + uy * along + ux * off, v: 1 });
+      world.gems.push(newGem(world, p.x + ux * along - uy * off, p.y + uy * along + ux * off, 1));
     }
   });
 }

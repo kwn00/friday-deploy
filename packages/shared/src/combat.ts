@@ -209,6 +209,9 @@ export function damage(world: World, e: Enemy, dmg: number, by: Player | undefin
   }
 }
 
+/** 땅에 놓인 경험치 하나. 끌려올 때 쓰는 칸도 처음부터 둔다 (sim.ts 의 spawnEnemy 와 같은 까닭: 모두 같은 모양이어야 훑는 것이 빠르다) */
+export const newGem = (world: World, x: number, y: number, v: number): Gem => ({ id: world.nextId++, x, y, v, to: undefined, sp: undefined, hold: undefined });
+
 /**
  * 경험치를 떨어뜨린다. 땅에는 MAX_GEMS 개까지만 둔다 (스냅샷과 서버 계산이 커지지 않게).
  * 가득 차 있으면, 살아 있는 모두에게서 가장 멀리 있는 경험치 하나를 없애고 그 값을 새로 떨어지는 경험치에 더한다.
@@ -226,7 +229,7 @@ function dropGem(world: World, x: number, y: number, v: number): void {
       return;
     }
   }
-  world.gems.push({ id: world.nextId++, x, y, v });
+  world.gems.push(newGem(world, x, y, v));
 }
 
 /**
@@ -299,7 +302,23 @@ export function addZone(world: World, z: Omit<Zone, 'id' | 'born' | 'w'> & { w?:
   // 이번 틱에 끝난 것(남은 시간 0: 날려 보낸 커밋 등)은 세지 않는다 (틱 끝에 빠진다)
   for (const other of world.zones) if (other.ttl > 0 && other.dmg > 0 === hurts) n++;
   if (n >= (hurts ? MAX_ZONES : MAX_FLASHES)) return null;
-  const zone: Zone = { id: world.nextId++, born: world.tick, w: z.w ?? 'console_log', ...z };
+  const zone: Zone = {
+    id: world.nextId++,
+    kind: z.kind,
+    w: z.w ?? 'console_log',
+    owner: z.owner,
+    x: z.x,
+    y: z.y,
+    r: z.r,
+    aux: z.aux,
+    ttl: z.ttl,
+    dmg: z.dmg,
+    every: z.every,
+    born: world.tick,
+    hit: z.hit,
+    band: z.band,
+    src: z.src,
+  };
   world.zones.push(zone);
   return zone;
 }
@@ -372,6 +391,8 @@ function fire(world: World, p: Player, s: ShotSpec): Shot | null {
     rehit: s.rehit ?? 0,
     hit: new Set(),
     turn: 0,
+    gen: undefined,
+    split: undefined,
   };
   world.shots.push(shot);
   return shot;
