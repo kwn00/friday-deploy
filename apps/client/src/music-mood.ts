@@ -78,10 +78,12 @@ export const RUSH_BPM = 12;
 const RUSH_PITCH = 2 ** (2 / 12);
 /** 보스 악절은 한 번 시작하면 이만큼(마디)은 이어진다: 보스가 화면 끝을 들락날락해도 곡이 토막 나지 않게 */
 export const BOSS_BARS = 4;
+/** 보스가 살아 있어도 보스 악절은 이만큼(마디)까지만 잇고 form 의 악절 하나를 끼운다: 후반에는 보스가 몇 분씩 살아 있어서 네 마디만 되풀이됐다 */
+export const BOSS_LOOP = 8;
 
 /**
  * 마디마다 무엇을 낼지 정한다 (1.2.0). 악절은 마디의 경계에서만 바뀐다.
- * - 전면 장애가 있으면 결전 악절 → 큰 보스가 있으면 보스 악절(네 마디씩) → 아니면 form 의 차례
+ * - 전면 장애가 있으면 결전 악절 → 큰 보스가 있으면 보스 악절(네 마디씩, 여덟 마디마다 form 의 악절 하나를 끼워서) → 아니면 form 의 차례
  * - 보스 악절에서 돌아오면 form 의 다음 악절을 처음부터: 끊긴 데서 이으면 가락이 어디쯤인지 알 수 없다
  */
 export class Conductor {
@@ -89,6 +91,8 @@ export class Conductor {
   private bar = 0;
   /** form 에서 다음에 낼 악절 */
   private at = 0;
+  /** 보스 악절을 다 냈고 그 보스가 아직 살아 있다: 지금 악절이 끝나야 보스 악절로 돌아간다 */
+  private breather = false;
   /** 빨라지기 시작한 뒤의 마디 수 */
   private rushed = 0;
 
@@ -118,12 +122,16 @@ export class Conductor {
       return { part: this.part, bar: this.bar++, layers: PLAIN_LAYERS, bpm: this.track.bpm, pitch: 1 };
     }
     const fight = this.part === 'boss' || this.part === 'finale';
+    if (!m.boss) this.breather = false; // 새로 온 보스에는 바로 바뀐다
+    const boss = m.boss && !!this.track.parts.boss && (this.part === 'boss' ? this.bar < BOSS_LOOP : !this.breather || this.bar >= this.bars(this.part));
     if (m.finale && this.track.parts.finale) {
       if (this.part !== 'finale') this.enter('finale');
-    } else if (m.boss && this.track.parts.boss && this.part !== 'finale') {
+    } else if (boss && this.part !== 'finale') {
       if (this.part !== 'boss') this.enter('boss');
+      this.breather = false;
     } else if (this.part === 'finale' || (this.part === 'boss' && this.bar >= BOSS_BARS && this.bar % BOSS_BARS === 0)) {
       this.begin();
+      this.breather = m.boss;
     }
     if (!fight && this.part !== 'boss' && this.part !== 'finale' && this.bar >= this.bars(this.part)) this.begin();
     const layers = layersOf(m);

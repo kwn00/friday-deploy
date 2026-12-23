@@ -165,7 +165,9 @@ test('업적: 결과 화면에는 무엇이 열렸는지 한 줄씩, 나머지�
   });
   // 열린 것이 없는 업적이 셋부터는 몇 개인지만: 처음 이긴 판은 열 개가 넘어 회고를 밀어낸다
   assert.equal(summary('office_30', 'first_run', 'level_30', 'kills_500').others, '그 밖의 업적 3개');
-  assert.equal(summary('first_run', 'level_30', 'kills_500').others, '업적 3개');
+  // 열린 것이 하나도 없는 판(첫 판이 대개 그렇다)은 넷까지 이름을 적는다: '새 업적 3개' 아래에 '업적 3개' 만 있으면 무엇인지 모른다
+  assert.equal(summary('first_run', 'level_30', 'kills_500').others.split(', ').length, 3);
+  assert.equal(summary('first_run', 'level_30', 'kills_500', 'ticket_5', 'adr_all').others, '업적 5개');
   // 좁은 화면에서 줄이 바뀔 수 있는 곳은 · 와 쉼표 뒤뿐
   assert.equal(achievementSummary(['office_30'], name).unlocks[0]!.split(' ').length, 3);
   assert.equal(achievementSummary(['first_run', 'level_30'], name).others.split(' ').length, 2);

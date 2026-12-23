@@ -53,6 +53,15 @@ test('music-mood: 보스가 들락날락해도 보스 악절은 네 마디씩 �
   for (let i = 0; i < seen.length - BOSS_BARS; i++) if (seen[i] === 'boss0') assert.deepEqual(seen.slice(i, i + BOSS_BARS), ['boss0', 'boss1', 'boss2', 'boss3']);
 });
 
+test('music-mood: 보스가 오래 살아 있으면 보스 악절 여덟 마디마다 form 의 악절 하나를 끼운다', () => {
+  const boss = at(18, { boss: true });
+  const heads = (moods: Mood[]): string => run(moods).filter((b) => b.endsWith('0')).join(' ');
+  // 4분 넘게 살아 있는 보스: 네 마디가 끝없이 되풀이되지 않고, 새 가락(B, C)까지 차례가 온다
+  assert.equal(heads(Array.from({ length: 80 }, () => boss)), 'boss0 boss0 A0 boss0 boss0 B0 boss0 boss0 A0 boss0 boss0 C0 boss0 boss0 A0');
+  // 쉬는 악절 도중에 보스가 쓰러지고 다음 보스가 오면 바로 보스 악절이다
+  assert.deepEqual(run([...Array.from({ length: 10 }, () => boss), at(18), boss]).slice(8), ['A0', 'A1', 'A2', 'boss0']);
+});
+
 test('music-mood: 전면 장애는 다음 마디부터 결전 악절이고, 쓰러지면 바로 풀린다', () => {
   const fight = at(28, { boss: true, finale: true });
   assert.deepEqual(run([at(27), at(27, { boss: true }), fight, fight, at(29), at(29)]), ['A0', 'boss0', 'finale0', 'finale1', 'A0', 'A1']);

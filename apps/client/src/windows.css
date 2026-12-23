@@ -857,6 +857,13 @@
   width: 0;
   line-height: 12px;
 }
+/* 마지막 칸(29분대)의 표시는 스크롤 칸의 끝에서 잘리지 않게 안쪽으로 붙인다 */
+.pace__col:last-child .pace__marks {
+  right: 0;
+  left: auto;
+  justify-items: end;
+  width: auto;
+}
 .pace__icon {
   font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', var(--font);
   font-size: 10px;

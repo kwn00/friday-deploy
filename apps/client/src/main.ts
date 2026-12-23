@@ -149,6 +149,7 @@ const el = {
   spectateRaise: $('spectate-raise'),
   fx: $('stage-fx'),
   levelupPanel: $('levelup-panel'),
+  lobbyPanel: $('lobby-panel'),
   levelupTitle: $('levelup-title'),
   levelupBadge: $('levelup-badge'),
   levelupSub: $('levelup-sub'),
@@ -533,7 +534,11 @@ function setPhase(next: Phase): void {
     // 일시정지한 채로 판을 떠나면 "재개" 알림이 오지 않는다. 남겨 두면 다음 판의 선택 시간 표시가 틀어진다.
     pausedSince = 0;
   }
+  // 결과 창 뒤의 Ⅱ 버튼으로 Tab 이 빠져나가지 않게
+  el.hud.inert = next === 'over';
   if (next === 'over') guardResult();
+  // 누른 버튼이 사라진 뒤에 초점이 아무 데도 없으면 Tab 이 처음부터 시작한다 (시작 버튼이 아니라 창에: 누르고 있던 Enter 로 시작되지 않게)
+  if (next === 'lobby') el.lobbyPanel.focus({ preventScroll: true });
   if (next === 'title') showTitleBest();
   el.solo.disabled = el.create.disabled = el.join.disabled = next === 'connecting';
   offerReload();
@@ -772,7 +777,7 @@ function noticeItems(s: Snapshot): void {
     const { w, h } = renderer.viewSize;
     const away = Math.abs(freshAt[0]! - s.view[0]) > w / 2 || Math.abs(freshAt[1]! - s.view[1]) > h / 2;
     if (fresh === 'heal') pizzaTold = true;
-    toast(`${FIELD_ITEMS[fresh].icon} ${ITEM_DROPPED[fresh]}${away ? ' · 화면 끝 화살표를 따라가요' : ''}`, 'item', fresh === 'cause' ? { pinned: true, key: 'cause' } : {});
+    toast(`${FIELD_ITEMS[fresh].icon} ${ITEM_DROPPED[fresh]}${away ? ' · 화면 끝 화살표를 따라가요' : ''}`, 'item', fresh === 'cause' ? { pinned: true, key: 'cause' } : fresh === 'chest' ? { key: 'chest' } : {});
   }
   // 30분: 화면의 버그가 모두 사라지고 1분마다 월요일 아침(닿으면 바로 쓰러진다)이 온다. 그 순간 한 번 알린다
   // (다른 알림보다 먼저: 같은 순간에 이룬 30분 업적은 그 뒤에 이어서 뜬다)
@@ -1833,7 +1838,8 @@ function onMessage(msg: ServerMsg): void {
       hideLevelup();
       // '다음 보물상자에서 …로 진화!' 는 그 상자를 열었으니 지난 말이다
       for (const id of msg.items) if (evolutionOf(id)) toasts.drop(`ready:${id}`, performance.now());
-      drawToast();
+      // '보물상자가 떨어졌어요' 도: 뜨자마자 창에 가려졌으면 다 연 뒤에 다시 보였다
+      dropToast('chest');
       // 결전을 이긴 직후에는 창이 '롤백 성공'을 덮지 않게 띠로 보여 주고, 멈춰 있을 월드를 바로 풀어 준다
       lastChest = msg;
       const cheer = mode === 'solo' && bossCard.celebrating(performance.now());

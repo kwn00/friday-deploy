@@ -1631,7 +1631,11 @@ export class Renderer {
       if (t.label) {
         const ns = this.nameSprite(t.label, t.what === 'cause' ? color : NAME_COLOR.mate);
         // 화면 밖으로 잘리지 않게: 옆으로는 밀어 넣고, 위가 모자라거나 화살표가 위로 나가면 상자 아래에 적는다
-        tags.push([ns, Math.max(0, Math.min(pxW - ns.width, x - (ns.width >> 1))), tagAbove([ox, oy], t, gap) ? y - half - 2 * S - ns.height : y + half + 2 * S]);
+        const above = tagAbove([ox, oy], t, gap);
+        // 낮은 화면에서는 상자 바로 아래가 내 머리와 체력 막대일 수 있다: 그때는 상자 옆(내게서 먼 쪽)에 적는다
+        const onMe = !above && y < cy && y + half + 2 * S + ns.height > cy - 20 * S && Math.abs(x - cx) < ns.width / 2 + 10 * S;
+        if (onMe) tags.push([ns, x >= cx ? x + half + 3 * S : x - half - 3 * S - ns.width, y - (ns.height >> 1)]);
+        else tags.push([ns, Math.max(0, Math.min(pxW - ns.width, x - (ns.width >> 1))), above ? y - half - 2 * S - ns.height : y + half + 2 * S]);
       }
 
       // 새로 놓인 것: 테두리가 퍼져 나간다

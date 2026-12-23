@@ -374,6 +374,8 @@ const openedText = (unlockName: string): string => `${unlockName}${josa(unlockNa
 
 /** 열린 것이 없는 새 업적을 이름으로 적는 수. 이보다 많으면 몇 개인지만 (모두는 업적 창에 있다) */
 const NAMED_OTHERS = 2;
+/** 무엇이 열린 업적이 하나도 없는 판에서는 이만큼까지: 접으면 '새 업적 3개' 아래에 '업적 3개' 만 남는다 (첫 판이 대개 그렇다) */
+const NAMED_ALONE = 4;
 
 /**
  * 결과 화면에 적을 새 업적. unlocks: 무엇이 열린 업적은 하나에 한 줄씩 (열린 것부터), others: 나머지는 한 줄에 모아서 (없으면 빈 문자열).
@@ -392,7 +394,7 @@ export function achievementSummary(
     else others.push(keep(titleOf(id)));
   }
   const folded = `${unlocks.length > 0 ? '그 밖의 ' : ''}업적 ${others.length}개`;
-  return { unlocks, others: others.length > NAMED_OTHERS ? folded : others.join(', ') };
+  return { unlocks, others: others.length > (unlocks.length > 0 ? NAMED_OTHERS : NAMED_ALONE) ? folded : others.join(', ') };
 }
 
 /** 받침에 따라 "이" 또는 "가" */
