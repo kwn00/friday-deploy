@@ -1,4 +1,5 @@
 import { ENEMIES, ENEMY_IDS, FIELD_ITEM_KINDS, VIEW_RADIUS, type Snapshot } from '@friday-deploy/shared';
+import type { Mark } from './layers';
 
 /** 경험치 점의 색: 색 단계(0 파랑, 1 초록, 2 빨강)별 */
 const GEM_DOT = ['rgba(137,180,250,0.45)', 'rgba(166,227,161,0.45)', 'rgba(230,69,83,0.8)'] as const;
@@ -26,7 +27,8 @@ export class Minimap {
     this.ctx = el.getContext('2d')!;
   }
 
-  draw(snap: Snapshot, view: { w: number; h: number }, now: number): void {
+  /** marks: 티켓과 쓰러진 동료처럼 따로 그리는 것들 (월드 좌표). 필드 아이템처럼 범위 밖이면 가장자리에 붙인다 */
+  draw(snap: Snapshot, view: { w: number; h: number }, now: number, marks: readonly Mark[] = []): void {
     const css = this.el.clientWidth;
     if (css === 0) return; // 숨겨져 있음
     // 스냅샷은 초당 20번 바뀐다. 그보다 자주 그릴 필요가 없다 (회복 아이템 깜빡임 때문에 가만히 있어도 가끔은 다시 그린다)
@@ -114,7 +116,7 @@ export class Minimap {
       // 새로 놓인 것: 4초 동안 테두리가 퍼져 나간다 (동작 줄이기 설정에서는 고정된 테두리)
       if (age < 4000) {
         const grow = this.calm ? u * 4 : u * 3 + ((age % 1000) / 1000) * u * 5;
-        ctx.strokeStyle = kind === 'revive' ? '#89dceb' : kind === 'levelup' ? '#f9e2af' : kind === 'chest' ? '#fab387' : kind === 'magnet' ? '#e64553' : '#a6e3a1';
+        ctx.strokeStyle = kind === 'revive' ? '#89dceb' : kind === 'levelup' ? '#f9e2af' : kind === 'chest' ? '#fab387' : kind === 'magnet' ? '#e64553' : kind === 'cause' ? '#f5c2e7' : '#a6e3a1';
         ctx.lineWidth = Math.max(1, u >> 1);
         ctx.strokeRect(Math.round(x - grow) + 0.5, Math.round(y - grow) + 0.5, Math.round(grow * 2), Math.round(grow * 2));
       }
@@ -154,6 +156,10 @@ export class Minimap {
         ctx.fillStyle = '#eff1f5';
         ctx.fillRect(x - u * 2, top + u * 2, u, u);
         ctx.fillRect(x + u, top + u * 2, u, u);
+      } else if (kind === 'cause') {
+        // 전면 장애의 원인: 분홍 마름모 (임시. 3갈래가 다듬는다)
+        this.diamond(x, y, u + 1, '#11111b');
+        this.diamond(x, y, u, '#f5c2e7');
       } else {
         // 백업: 하늘색 네모 (가장 드물다. 조금 크게)
         dot(x, y, u * 4 + 2, '#11111b');
@@ -162,6 +168,16 @@ export class Minimap {
       }
     }
     for (const id of this.firstSeen.keys()) if (!present.has(id)) this.firstSeen.delete(id);
+
+    // 티켓과 쓰러진 동료 (임시로 테두리를 두른 네모. 3갈래가 다듬는다)
+    for (const m of marks) {
+      if (m.blink && !this.calm && Math.floor(now / 250) % 2 === 0) continue;
+      const pad = u * 3;
+      const x = Math.min(px - pad, Math.max(pad, mx(m.x)));
+      const y = Math.min(px - pad, Math.max(pad, my(m.y)));
+      dot(x, y, u * 4 + 2, '#11111b');
+      dot(x, y, u * 4, m.color);
+    }
 
     // 동료: 범위를 벗어나면 가장자리에 붙여서 방향을 알려준다
     for (const p of snap.p) {

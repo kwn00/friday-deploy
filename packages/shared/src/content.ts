@@ -34,6 +34,10 @@ export const ENEMY_IDS = [
   'todo_swarm',
   'mainframe',
   'y2k',
+  // 1.2.0. 웨이브 표에는 넣지 않는다: 앞의 둘은 따로 센 시간에 (hazards.ts 의 spawnThreats), 전면 장애는 28분에 온다 (finale.ts)
+  'stack_trace',
+  'oom',
+  'outage',
 ] as const;
 export type EnemyId = (typeof ENEMY_IDS)[number];
 
@@ -58,7 +62,7 @@ export interface EnemyDef {
   /** 크기(px) */
   r: number;
   boss?: boolean;
-  /** git clean 에 지워지지 않는다 (뱀서의 instant kill resistance: 사신만) */
+  /** git clean 에 지워지지 않는다 (뱀서의 instant kill resistance: 사신과 전면 장애) */
   killRes?: boolean;
   /** 방화벽의 약화(넉백·빙결 저항 깎기)를 받지 않는다 */
   debuffRes?: boolean;
@@ -105,6 +109,13 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
   todo_swarm: { name: 'TODO 떼', hp: 1, power: 1, speed: 700 * V, kb: 1, kbMax: 3, resFreeze: 0, xp: 1, r: 4, fixed: true },
   mainframe: { name: '메인프레임', hp: 600, lvHp: true, power: 25, speed: 120 * V, kb: 0, kbMax: 1, resFreeze: 1, xp: 30, r: 15, boss: true },
   y2k: { name: 'Y2K 버그', hp: 180, lvHp: true, power: 20, speed: 170 * V, kb: 0, kbMax: 1, resFreeze: 1.1, xp: 50, r: 12, boss: true },
+  // 1.2.0. 예고하고 때리는 적 (뱀서에는 없는 우리 규칙이라 속도도 px/s 로 바로 적는다). 무엇을 하는지는 hazards.ts 의 think
+  /** 멀찍이 멈춰서 느린 탄을 하나씩 쏜다 */
+  stack_trace: { name: '스택 트레이스', hp: 40, power: 8, speed: 25, kb: 0.8, kbMax: 3, resFreeze: 0, xp: 2.5, r: 6 },
+  /** 닿아도 아프지 않다. 다가와 부풀다가 터진다 (먼저 잡으면 터지지 않는다) */
+  oom: { name: 'OOM', hp: 90, power: 0, speed: 63, kb: 0, kbMax: 3, resFreeze: 0, xp: 2, r: 8 },
+  /** 28분의 최종 보스 (finale.ts). 밀리지도 얼지도 않고(방화벽의 약화도 받지 않는다) git clean 에 지워지지 않는다. 체력바는 보인다 */
+  outage: { name: '전면 장애', hp: 500, lvHp: true, power: 25, speed: 38, kb: 0, kbMax: 0, resFreeze: 1.1, xp: 100, r: 18, boss: true, killRes: true, debuffRes: true },
 };
 
 /* ───────────── 스테이지 (1분에 웨이브 하나) ─────────────
@@ -223,6 +234,15 @@ export const STAGE_IDS = ['office', 'basement'] as const;
 export type StageId = (typeof STAGE_IDS)[number];
 export const DEFAULT_STAGE: StageId = 'office';
 
+/** 웨이브 표와 따로 더 오는 보스 (1.2.0): 그 분이 시작될 때 하나 더 */
+export interface ExtraBoss {
+  minute: number;
+  type: EnemyId;
+  chest: ChestOdds;
+  /** 보통 체력에 곱하는 값 */
+  hpMul: number;
+}
+
 export interface StageDef {
   name: string;
   /** 고르는 화면의 한 줄 소개 */
@@ -234,11 +254,15 @@ export interface StageDef {
   hpMul: number;
   /** 버그 떼 이벤트(swarm)에 나오는 적 */
   swarm: EnemyId;
+  /** 졸개의 체력이 5분부터 1분마다 늘어나는 몫 (1.2.0. sim.ts 의 spawnEnemy). 0 이면 늘지 않는다 */
+  growth: number;
+  /** 웨이브 표의 보스와 따로 더 오는 보스 (1.2.0) */
+  extraBosses: readonly ExtraBoss[];
 }
 
 export const STAGES: Record<StageId, StageDef> = {
-  office: { name: '금요일 사무실', blurb: '익숙한 사무실. 처음이라면 여기서', icon: '🏢', waves: STAGE, hpMul: 1, swarm: 'bug_swarm' },
-  basement: { name: '레거시 지하실', blurb: '더 많고 더 질긴 옛날 버그들', icon: '🕯️', waves: BASEMENT, hpMul: 1.2, swarm: 'todo_swarm' },
+  office: { name: '금요일 사무실', blurb: '익숙한 사무실. 처음이라면 여기서', icon: '🏢', waves: STAGE, hpMul: 1, swarm: 'bug_swarm', growth: 0, extraBosses: [] },
+  basement: { name: '레거시 지하실', blurb: '더 많고 더 질긴 옛날 버그들', icon: '🕯️', waves: BASEMENT, hpMul: 1.2, swarm: 'todo_swarm', growth: 0, extraBosses: [] },
 };
 
 export const isStageId = (v: unknown): v is StageId => typeof v === 'string' && (STAGE_IDS as readonly string[]).includes(v);
@@ -863,14 +887,14 @@ export function upgradesOf(up: Partial<Record<UpgradeId, number>>): OwnedUpgrade
 /* ───────────── 필드 아이템 ───────────── */
 
 /** 순서가 곧 통신에서 쓰는 번호다. 중간에 끼워 넣지 말고 뒤에 추가할 것 */
-export const FIELD_ITEM_KINDS = ['heal', 'levelup', 'revive', 'chest', 'magnet'] as const;
+export const FIELD_ITEM_KINDS = ['heal', 'levelup', 'revive', 'chest', 'magnet', 'cause'] as const;
 export type FieldItemKind = (typeof FIELD_ITEM_KINDS)[number];
 
 export interface FieldItemDef {
   name: string;
   icon: string;
   desc: string;
-  /** 놓일 때 이 종류가 뽑힐 비중 (0 이면 이 굴림으로는 나오지 않는다: 보물상자는 보스가, 자석은 따로 센 시간이 놓는다) */
+  /** 놓일 때 이 종류가 뽑힐 비중 (0 이면 이 굴림으로는 나오지 않는다: 보물상자는 보스가, 자석은 따로 센 시간이, 원인은 결전이 놓는다) */
   weight: number;
 }
 
@@ -882,6 +906,8 @@ export const FIELD_ITEMS: Record<FieldItemKind, FieldItemDef> = {
   chest: { name: '보물상자', icon: '🎁', desc: '가진 것이 1~5번 강화된다', weight: 0 },
   // 다른 필드 아이템과 따로, 평균 MAGNET_INTERVAL 초에 하나 놓인다 (sim.ts). 주우면 맵의 경험치가 모두 끌려온다
   magnet: { name: '자석', icon: '🧲', desc: '맵의 경험치를 모두 끌어당긴다', weight: 0 },
+  // 1.2.0. 전면 장애와 싸우는 동안에만 하나씩 놓인다 (finale.ts). 보물상자처럼 직접 닿아야 줍는다
+  cause: { name: '원인', icon: '🔍', desc: '전면 장애의 체력을 크게 깎고 잠깐 멈춘다', weight: 0 },
 };
 
 /* ───────────── 시작 무기 ─────────────

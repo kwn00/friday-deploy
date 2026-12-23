@@ -7,6 +7,7 @@ import {
   UPGRADE_IDS,
   WEAPON_IDS,
   evolutionOf,
+  type AdrId,
   type EnemyId,
   type UpgradeId,
 } from '@friday-deploy/shared';
@@ -84,6 +85,14 @@ export function recordUpgrades(codex: Codex, up: Partial<Record<UpgradeId, numbe
     changed = true;
   }
   return changed;
+}
+
+/**
+ * 고른 결정(스냅샷의 me.adr)을 적는다 (1.2.0). 새로 적은 것이 있으면 true.
+ * 뼈대: 적지 않는다 (2갈래: Codex 에 칸을 더하고 'ADR' 묶음을 만든다. 저장된 예전 도감에는 그 칸이 없다)
+ */
+export function recordAdrs(_codex: Codex, _adr: readonly AdrId[]): boolean {
+  return false;
 }
 
 /** 스냅샷의 적 목록([id, 종류 번호, ...])에서 본 버그를 적는다. 새로 적은 것이 있으면 true */

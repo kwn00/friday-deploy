@@ -45,6 +45,7 @@ import {
   speedMultOf,
   upgradeText,
   weaponStats,
+  type AdrId,
   type CharacterId,
   type HasUpgrades,
   type PassiveId,
@@ -338,8 +339,9 @@ function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>,
  * 메뉴에 보여 줄 가진 아이템. 순서는 게임 화면의 칩과 같다 (무기 먼저, 각각 UPGRADE_IDS 순).
  * up: 서버가 스냅샷에 실어 보낸 내 강화 단계 / revives: 되살아날 수 있는 횟수 (백업 + 스냅샷) / overtimePay: 야근 수당을 받은 횟수
  * char: 내 캐릭터 (서버가 사람 목록에 실어 준 것). 캐릭터의 특기가 무기의 피해·쿨다운을 바꾼다. 넘기지 않으면 특기가 없는 신입으로 본다
+ * _adr: 이번 판에 고른 결정 (1.2.0. 2갈래: 무기의 수치와 무기 칸 수에 반영하고, 메뉴 맨 위에 보일 설명을 더한다)
  */
-export function loadoutOf(up: Levels, revives: number, overtimePay = 0, char?: CharacterId): Loadout {
+export function loadoutOf(up: Levels, revives: number, overtimePay = 0, char?: CharacterId, _adr: readonly AdrId[] = []): Loadout {
   const ready = readyMaterials(up);
   const n = Number.isInteger(revives) && revives > 0 ? revives : 0;
   const pay = overtimePayOf({ up, overtimePay: Number.isInteger(overtimePay) ? overtimePay : 0 });

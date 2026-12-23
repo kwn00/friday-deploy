@@ -1,8 +1,10 @@
 import {
+  ADR_TIMES,
   LEADERBOARD_SIZE,
   PING_INTERVAL_MS,
   PROTOCOL_VERSION,
   SnapshotDecoder,
+  isAdr,
   isBaseWeapon,
   isBoardId,
   isCharacter,
@@ -15,6 +17,7 @@ import {
   type ServerMsg,
 } from '@friday-deploy/shared';
 import { parseChest } from './chest';
+import { parseAdr, parseTicket } from './messages';
 
 /**
  * 네트워크 계층. 클라이언트는 "입력 의도"만 보내고, 서버가 보내준 상태를 그리기만 한다.
@@ -68,14 +71,22 @@ export const CLOSE_TIMEOUT = 4900;
 export const CLOSE_DESYNC = 4901;
 
 /**
- * 서버의 JSON 텍스트 메시지. 화면에 옮기는 값이 들어 있는 것(보물상자의 강화 목록)은 모양을 확인하고, 맞지 않으면 버린다 (null).
+ * 서버의 JSON 텍스트 메시지. 화면에 옮기는 값이 들어 있는 것(보물상자의 강화 목록, 결정의 카드, 티켓)은 모양을 확인하고, 맞지 않으면 버린다 (null).
  * 나머지는 받는 쪽(main.ts)이 쓰기 전에 필요한 만큼 확인한다.
  */
 function parseText(raw: string): ServerMsg | null {
   const m: unknown = JSON.parse(raw);
   if (typeof m !== 'object' || m === null || Array.isArray(m)) return null;
-  if ((m as { t?: unknown }).t === 'chest') return parseChest(m);
-  return m as ServerMsg;
+  switch ((m as { t?: unknown }).t) {
+    case 'chest':
+      return parseChest(m);
+    case 'adr':
+      return parseAdr(m);
+    case 'ticket':
+      return parseTicket(m);
+    default:
+      return m as ServerMsg;
+  }
 }
 
 export class Net {
@@ -238,9 +249,14 @@ export class Net {
     this.send({ t: 'pick', choice });
   }
 
-  /** level: 새로고침하려는 선택지의 레벨 (서버가 levelup 에 실어 준 값) */
+  /** level: 새로고침하려는 창의 열쇠 (서버가 levelup 의 level, adr 의 key 에 실어 준 값) */
   sendReroll(level: number): void {
     this.send({ t: 'reroll', level });
+  }
+
+  /** 보물상자 창을 다 봤다: 멈춰 둔 월드를 이어 달라고 한다 (열린 상자가 없으면 서버가 무시한다) */
+  sendOpened(): void {
+    this.send({ t: 'opened' });
   }
 
   sendStart(): void {
@@ -426,6 +442,9 @@ function parseEntries(raw: unknown): LeaderboardEntry[] | null {
     // 개인별 캐릭터: 이름과 개수가 맞고 모두 아는 캐릭터일 때만 쓴다 (0.9.0 전의 기록에는 없다: 화면은 신입으로 보인다)
     const chars = o.charsBy;
     const charsBy = Array.isArray(chars) && chars.length === names.length && chars.every(isCharacter) ? chars : undefined;
+    // 개인별 결정: 이름과 개수가 맞고 모두 아는 결정일 때만 쓴다 (1.2.0 전의 기록에는 없다)
+    const adrs = o.adrsBy;
+    const adrsBy = Array.isArray(adrs) && adrs.length === names.length && adrs.every((list) => Array.isArray(list) && list.length <= ADR_TIMES.length && list.every(isAdr)) ? adrs : undefined;
     out.push({
       rank: o.rank,
       names,
@@ -433,6 +452,8 @@ function parseEntries(raw: unknown): LeaderboardEntry[] | null {
       ...(itemsBy ? { itemsBy } : {}),
       ...(startsBy ? { startsBy } : {}),
       ...(charsBy ? { charsBy } : {}),
+      ...(adrsBy ? { adrsBy } : {}),
+      ...(o.sev1 === true ? { sev1: true } : {}),
       time: o.time,
       kills: o.kills,
       level: o.level,

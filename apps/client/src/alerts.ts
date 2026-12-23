@@ -45,7 +45,7 @@ export function magnetPeerText(name: unknown): string {
  * 한 번에 여러 아이템이 새로 놓였을 때 알릴 순서 (앞일수록 먼저). 놓일 때의 비중(weight)은 0 이 "따로 놓는다"는 뜻이라
  * 드문 정도로 쓸 수 없다: 자석(평균 3분에 하나)은 백업(평균 3시간에 하나)보다 흔하다
  */
-const NOTICE_ORDER: readonly FieldItemKind[] = ['chest', 'revive', 'magnet', 'levelup', 'heal'];
+const NOTICE_ORDER: readonly FieldItemKind[] = ['cause', 'chest', 'revive', 'magnet', 'levelup', 'heal'];
 export const noticeRank = (kind: FieldItemKind): number => {
   const i = NOTICE_ORDER.indexOf(kind);
   return i < 0 ? NOTICE_ORDER.length : i;

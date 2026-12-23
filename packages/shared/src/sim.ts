@@ -73,9 +73,15 @@ import {
 } from './content';
 import { DEFAULT_STARTER, isStarter, type StarterId } from './content';
 import { DEFAULT_CHARACTER, isCharacter, type CharacterId } from './characters';
+import { adrBossHp, adrChestTier, adrGem, adrHurt, askAdr, canRerollAdr, newAdrState, rerollAdr, takeAdr, tickAdr, weaponSlotsOf, type AdrId, type AdrState } from './adr';
+import { CAUSE_REACH, endWon, newFinale, takeCause, tickFinale, type FinaleState } from './finale';
+import { HAZARD_KINDS, brainFor, hitInvuln, newThreatClock, pickInvuln, runHazards, spawnThreats, think, tickAlerts, type Brain, type Hazard, type ThreatClock } from './hazards';
+import { raiseGauge, tickRaise } from './raise';
+import { newLog, noteEvo, noteHurt, strike, type Blow, type RunLog } from './report';
+import { newTicketClock, tickTicket, type Ticket, type TicketClock } from './ticket';
 import { Grid, auraRadius, duckState, hatchWatch, insertKey, petPosition, runWeapons, shieldWeapon, updateShots, updateZones } from './combat';
 import { curseOf, effectiveStats, extraOfferChanceOf, growthOf, healAmountOf, hitDamage, luckOf, lv, maxHpOf, moveSpeedOf, pickupOf, recoveryOf } from './stats';
-import type { Offer, Snapshot } from './protocol';
+import type { Offer, Snapshot, TicketMsg } from './protocol';
 import { derivedSecret, sfc32, type Rand, type Seed } from './rng';
 
 /** 적 정의를 지역 상수로 잡아 둔다 (모듈 경계 너머의 이름은 틱마다 수천 번 읽으면 그 자체로 무겁다) */
@@ -174,10 +180,30 @@ export interface Player {
   on: Partial<Record<UpgradeId, number>>;
   up: Partial<Record<UpgradeId, number>>;
   cd: Partial<Record<UpgradeId, number>>;
+  /** 레벨업 선택지. null 이 아니면 고르는 중이다. 결정을 고르는 동안(offerKind 가 'adr')에는 빈 배열이고 카드는 adrOffers 에 있다 */
   offers: UpgradeId[] | null;
+  /** 지금(또는 마지막에) 고르는 것: 레벨업의 강화인지, 결정(1.2.0. adr.ts)인지 */
+  offerKind: 'up' | 'adr';
   offerTimer: number;
-  /** 이번 판에 남은 레벨업 선택지 새로고침 수 (OFFER_REROLLS 에서 시작하고, 배포 기도 단계마다 하나 는다) */
+  /** 이번 판에 남은 선택지 새로고침 수 (OFFER_REROLLS 에서 시작하고, 배포 기도 단계마다 하나 는다. 레벨업과 결정이 같이 쓴다) */
   rerolls: number;
+  /**
+   * 보물상자 창을 보고 있는 남은 시간(초). 혼자 하는 판(World.solo)에서만 0 보다 크고, 그동안 월드가 멈춘다.
+   * 화면이 다 봤다고 알리거나(closeChest) 시간이 지나면 0 이 된다. 그사이 뜬 선택지는 창이 닫힌 뒤에 보여 준다 (room.ts)
+   */
+  opening: number;
+  /** 고른 결정 (고른 순서), 떠 있는 결정 창의 카드, 때가 됐지만 아직 묻지 못한 결정의 번호(1~4), 마지막으로 물은 번호 (adr.ts) */
+  adr: AdrId[];
+  adrOffers: AdrId[];
+  adrDue: number[];
+  adrNo: number;
+  adrState: AdrState;
+  /** 이 판에 들어온 시각 (게임 시간, 초). 도중에 들어온 사람에게는 그 뒤의 결정만 묻는다 */
+  joined: number;
+  /** 쓰러져 있는 동안 동료가 채워 준 살리기 게이지(초) (raise.ts) */
+  lift: number;
+  /** 장애 회고에 쓸 기록 (report.ts. 판정에는 쓰지 않는다) */
+  log: RunLog;
   /** 이번 판에서 센 무기·패시브 횟수 (통계용) */
   tally: UpgradeTally;
   /** 이 판을 시작한 무기 (STARTER_WEAPONS 중 하나. 1단계로 받았다). 순위표 기록에 남긴다 */
@@ -210,6 +236,11 @@ export interface Enemy {
   life: number;
   /** 보스: 쓰러지면 떨어뜨릴 보물상자 설정 */
   chest?: ChestOdds;
+  /** 예고하고 때리는 적의 생각 (1.2.0. hazards.ts). 없으면 걷기만 한다 */
+  brain?: Brain;
+  /** 전면 장애: 지금 단계(0~2)와, 단계가 바뀌어 다치지 않는 마지막 틱 (finale.ts) */
+  phase?: number;
+  immune?: number;
   /** 공격별로 다음에 다시 맞을 수 있는 시각 (같은 공격에 너무 자주 맞지 않게) */
   lock?: Map<number, number>;
   /** 이번 틱에 피해를 입고 살아남았는지. 클라이언트가 피격 이펙트를 그리는 데만 쓴다 (체력은 보스만 비율로 보낸다) */
@@ -314,11 +345,16 @@ export interface FieldItem {
   ttl: number;
   /** 보물상자: 떨어뜨린 보스의 상자 설정 */
   chest?: ChestOdds;
+  /** 보물상자: 보스가 떨어뜨린 것이 아니라 티켓의 보상이다 */
+  ticket?: true;
 }
 
 export type WorldEvent =
+  /** 고를 것이 생겼다 (레벨업이나 결정. Player.offerKind) */
   | { type: 'offers'; pid: number }
   | { type: 'over' }
+  /** 티켓이 생겼거나, 찼거나, 끝났다: 방의 모두에게 그대로 보낸다 (ticket.ts) */
+  | { type: 'ticket'; msg: TicketMsg }
   /** 보물상자를 열었다: 오른 것들 (같은 것이 여러 번 있을 수 있다)과 대신 찬 체력 */
   | { type: 'chest'; pid: number; items: UpgradeId[]; heal: number }
   /** 자석을 주웠다: 이번에 끌어당기기 시작한 경험치의 수 (이미 내게 끌려오던 것은 세지 않는다) */
@@ -338,6 +374,8 @@ interface PendingEvent {
 export interface World {
   /** 스테이지 (0.8.0). 판이 시작되기 전(대기실)에만 바꾼다 */
   stage: StageId;
+  /** 혼자 하는 방 (1.2.0. room.ts 가 정한다): 보물상자를 열면 월드를 멈춘다. 함께 하는 방은 혼자 남았어도 멈추지 않는다 */
+  solo: boolean;
   tick: number;
   time: number;
   paused: boolean;
@@ -384,6 +422,18 @@ export interface World {
   /** 30분이 지났는지 (적을 모두 지우고 1분마다 '월요일 아침'을 보낸다)와 다음 것까지 남은 시간 */
   overtime: boolean;
   reaperCd: number;
+  /** 적의 예고 공격과 그 시계 (1.2.0. hazards.ts) */
+  hazards: Hazard[];
+  threat: ThreatClock;
+  /** 결전의 상태와, 전면 장애를 쓰러뜨린 시각(게임 시간, 초. 아직이면 null), 이긴 채로 끝났는지 (finale.ts) */
+  finale: FinaleState;
+  outageDown: number | null;
+  won: boolean;
+  /** 지금 열려 있는 티켓과 티켓의 시계 (ticket.ts) */
+  ticket: Ticket | null;
+  tickets: TicketClock;
+  /** 이번 판에서 팀이 쓰러진 동료를 살린 횟수 (raise.ts) */
+  raised: number;
   events: WorldEvent[];
 }
 
@@ -404,6 +454,7 @@ export function createWorld(source: Seed | WorldRandom, secret?: Rand): World {
     typeof source === 'object' && 'rng' in source ? source : { rng: sfc32(source), secret: secret ?? derivedSecret(source) };
   return {
     stage: DEFAULT_STAGE,
+    solo: false,
     tick: 0,
     time: 0,
     paused: false,
@@ -430,6 +481,14 @@ export function createWorld(source: Seed | WorldRandom, secret?: Rand): World {
     fallen: [],
     overtime: false,
     reaperCd: 0,
+    hazards: [],
+    threat: newThreatClock(),
+    finale: newFinale(),
+    outageDown: null,
+    won: false,
+    ticket: null,
+    tickets: newTicketClock(),
+    raised: 0,
     events: [],
   };
 }
@@ -502,8 +561,18 @@ export function addPlayer(
     up: { [start]: 1 },
     cd: {},
     offers: null,
+    offerKind: 'up',
     offerTimer: 0,
     rerolls: OFFER_REROLLS,
+    opening: 0,
+    adr: [],
+    adrOffers: [],
+    adrDue: [],
+    adrNo: 0,
+    adrState: newAdrState(),
+    joined: world.time,
+    lift: 0,
+    log: newLog(),
     tally: { ...newTally(), start: { [start]: 1 } },
     start,
     char,
@@ -571,21 +640,25 @@ export function setInput(world: World, id: number, dx: number, dy: number, at = 
 }
 
 /**
- * 레벨업 선택. 서버가 제시한 선택지의 인덱스만 받는다. 유효하지 않으면 false.
+ * 레벨업이나 결정의 선택. 서버가 제시한 선택지의 인덱스만 받는다. 유효하지 않으면 false.
  * auto: 시간이 지나 서버가 대신 고른 것 (통계에서 따로 센다)
  */
 export function pickOffer(world: World, id: number, choice: number, auto = false): boolean {
   const p = world.players.get(id);
   if (!p || !p.offers) return false;
-  const up = p.offers[choice];
-  if (up === undefined) return false;
-  tallyUp(auto ? p.tally.auto : p.tally.picked, up);
-  levelUp(p, up);
+  if (p.offerKind === 'adr') {
+    if (!takeAdr(world, p, choice)) return false;
+  } else {
+    const up = p.offers[choice];
+    if (up === undefined) return false;
+    tallyUp(auto ? p.tally.auto : p.tally.picked, up);
+    levelUp(p, up);
+  }
   p.offers = null;
   p.offerTimer = 0;
   if (auto) releaseHeld(world, p);
   // 고르고 나서 잠깐 무적 (뱀서: 레벨업 뒤 "a brief moment of invulnerability")
-  p.iframe = Math.max(p.iframe, INVULN_SECONDS);
+  p.iframe = Math.max(p.iframe, pickInvuln());
   checkLevelUp(world, p);
   return true;
 }
@@ -643,6 +716,7 @@ export function offersOf(p: Player): Offer[] {
 export function rerollOffers(world: World, id: number): boolean {
   const p = world.players.get(id);
   if (!p || !p.offers || !canReroll(p)) return false;
+  if (p.offerKind === 'adr') return rerollAdr(world, p);
   const old = p.offers;
   const fresh = offerPool(p).filter((u) => !old.includes(u));
   const next = drawOffers(world, p, fresh, Math.min(old.length, fresh.length));
@@ -661,6 +735,7 @@ export function rerollOffers(world: World, id: number): boolean {
 export function canReroll(p: Player): boolean {
   const shown = p.offers;
   if (!shown || p.rerolls <= 0) return false;
+  if (p.offerKind === 'adr') return canRerollAdr(p);
   return offerPool(p).some((u) => !shown.includes(u));
 }
 
@@ -702,8 +777,8 @@ function spawnFieldItem(world: World, alive: Player[], fixed?: FieldItemKind): v
   world.items.push({ id: world.nextId++, kind, x, y, ttl: FIELD_ITEM_TTL });
 }
 
-/** 피자·LGTM·백업처럼 저절로 놓이는 것 (MAX_FIELD_ITEMS 로 세는 것). 보물상자와 자석은 따로 센다 */
-const isRegularItem = (it: FieldItem): boolean => it.kind !== 'chest' && it.kind !== 'magnet';
+/** 피자·LGTM·백업처럼 저절로 놓이는 것 (MAX_FIELD_ITEMS 로 세는 것). 보물상자와 자석, 결전의 원인은 따로 센다 */
+const isRegularItem = (it: FieldItem): boolean => it.kind !== 'chest' && it.kind !== 'magnet' && it.kind !== 'cause';
 
 /** 이 플레이어가 지금 이 아이템을 주울 수 있는지 (못 줍는 것은 그 자리에 남는다) */
 function canTake(p: Player, kind: FieldItemKind): boolean {
@@ -724,12 +799,14 @@ function takeItem(world: World, p: Player, it: FieldItem): void {
   if (kind === 'heal') {
     heal(p);
   } else if (kind === 'chest') {
-    openChest(world, p, it.chest ?? [1, 0, 0, 0]);
+    openChest(world, p, it.chest ?? [1, 0, 0, 0], it.ticket === true);
   } else if (kind === 'revive') {
     p.revives++;
     p.backups++;
   } else if (kind === 'magnet') {
     pullAllGems(world, p);
+  } else if (kind === 'cause') {
+    takeCause(world, p);
   } else {
     // 지금 레벨을 채우는 데 필요한 만큼을 통째로 준다: 정확히 한 레벨 오르고, 모으던 경험치는 그대로 남는다
     p.xp += p.xpNext;
@@ -769,14 +846,15 @@ function pullAllGems(world: World, p: Player): void {
  * 다만 진화할 수 있는 것이 있으면 그 몫은 진화가 먼저 차지한다 (EVOLUTIONS 순서, 한 상자에서 여러 번도 된다).
  * 올릴 것이 하나도 없으면(강화를 모두 마쳤다) 체력을 가득 채운다 (레벨업과 같은 규칙. 0.3.5 전에는 한 몫에 피자 하나만큼).
  * 모두 비밀 난수로 정한다 (진화와 체력 채우기는 난수를 쓰지 않는다).
+ * 2갈래: 진화할 것이 없으면 재료부터 올리기, 혼자 하는 판(world.solo)에서 p.opening 을 CHEST_OPENING_SECONDS 로 (창을 보여 주는 동안 멈춘다)
  */
-function openChest(world: World, p: Player, odds: ChestOdds): void {
+function openChest(world: World, p: Player, odds: ChestOdds, fromTicket: boolean): void {
   const [base, p5, p3, p1] = odds;
   const luck = luckOf(p);
   const roll = (pct: number): boolean => world.secret() * 100 < pct * luck;
   // 굴리는 순서와 횟수는 예전과 같다 (처음 성공한 데서 멈춘다)
   const rolled = roll(p5) ? 3 : roll(p3) ? 2 : roll(p1) ? 1 : 0;
-  const tier = Math.max(base, rolled);
+  const tier = adrChestTier(p, fromTicket, Math.max(base, rolled));
   const n = tier === 3 ? 5 : tier === 2 ? 3 : 1;
   const items: UpgradeId[] = [];
   let healed = 0;
@@ -813,6 +891,7 @@ function openChest(world: World, p: Player, odds: ChestOdds): void {
  * 보안 키는 방패를 바로 가득 채운다. 걸은 시간(해커톤)은 플레이어의 것이라 그대로 이어지고, 이미 땅에 있던 발자국은 제 시간만큼 남는다
  */
 function evolve(world: World, p: Player, evo: Evolution): void {
+  noteEvo(world, p, evo.id);
   if (evo.id === 'monitoring') hatchWatch(world, p);
   for (const f of evo.from) {
     delete p.up[f];
@@ -831,6 +910,13 @@ function revive(world: World, p: Player): void {
   if (p.backups > 0) p.backups--;
   // 스냅샷으로 받은 부활을 다 쓰면 스냅샷이 칸에서 빠진다 (뱀서 Tiragisu: 다시 얻을 수 있다)
   else if (p.revives <= p.backups) delete p.up.snapshot;
+  standUp(world, p);
+}
+
+/** 그 자리에서 다시 일어난다 (부활과, 동료가 살린 것: raise.ts): 체력 절반, 잠깐 무적, 둘레의 적을 밀어낸다. 부활 수는 부르는 쪽이 센다 */
+export function standUp(world: World, p: Player): void {
+  p.alive = true;
+  p.lift = 0;
   p.hp = Math.ceil(maxHpOf(p) * REVIVE_HP_FRACTION);
   p.shield = REVIVE_SHIELD_SECONDS;
   // 주변의 적을 반경 밖으로 밀어낸다. 방향은 지금 있는 쪽 그대로 (겹쳐 있으면 적마다 다른 고정된 방향)
@@ -867,10 +953,23 @@ function checkLevelUp(world: World, p: Player): void {
     const picked = drawOffers(world, p, pool, count);
     shuffleOffers(world, picked);
     p.offers = picked;
+    p.offerKind = 'up';
     p.offerTimer = 0;
     for (const u of picked) tallyUp(p.tally.offered, u);
     world.events.push({ type: 'offers', pid: p.id });
   }
+}
+
+/**
+ * 보물상자 창을 닫는다: 다 봤다는 메시지(opened)가 왔거나 시간이 다 됐다. 닫을 창이 없으면 false.
+ * 창을 보는 동안 뜬 선택지가 있으면 이제 보여 준다 (그동안 제한 시간은 흐르지 않았다)
+ */
+export function closeChest(world: World, id: number): boolean {
+  const p = world.players.get(id);
+  if (!p || p.opening <= 0) return false;
+  p.opening = 0;
+  if (p.offers) world.events.push({ type: 'offers', pid: p.id });
+  return true;
 }
 
 /**
@@ -899,7 +998,7 @@ function offerPool(p: Player): UpgradeId[] {
     if (l > 0) return !PICK_ONCE.includes(u);
     // 진화한 무기는 보물상자로만 얻는다. 진화해서 없어진 재료 무기도 다시 나오지 않는다
     if (evolutionOf(u) || evolvedAway(p.up, u)) return false;
-    return isWeapon(u) ? weapons < WEAPON_SLOTS : passives < PASSIVE_SLOTS;
+    return isWeapon(u) ? weapons < weaponSlotsOf(p) : passives < PASSIVE_SLOTS;
   });
 }
 
@@ -908,7 +1007,7 @@ function drawOffers(world: World, p: Player, pool: UpgradeId[], count: number): 
   const weapons = WEAPON_IDS.filter((u) => lv(p, u) > 0).length;
   const passives = PASSIVE_IDS.filter((u) => lv(p, u) > 0).length;
   const picked: UpgradeId[] = [];
-  if (weapons < WEAPON_SLOTS || passives < PASSIVE_SLOTS) {
+  if (weapons < weaponSlotsOf(p) || passives < PASSIVE_SLOTS) {
     const ownedChance = 1 + 0.3 * (p.level % 2 === 0 ? 2 : 1) - 1 / luckOf(p);
     for (let k = 0; k < 2 && picked.length < count; k++) {
       if (world.secret() >= ownedChance) continue;
@@ -949,8 +1048,9 @@ const RECALL_DIST = 520;
 /**
  * 적 하나를 낸다. 위치는 보이는 난수로: 살아 있는 사람 중 하나의 둘레 300~360px (화면 바로 밖).
  * 체력은 그 사람의 저주(바로 적용)와, HP x Level 인 적이면 그 사람의 레벨을 곱한다. 속도는 이번 분의 저주.
+ * 1갈래: 졸개의 체력 곡선(StageDef.growth). hazards.ts 와 finale.ts 도 이것으로 적을 낸다
  */
-function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: number, y?: number): Enemy {
+export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: number, y?: number): Enemy {
   const def = EN[type];
   if (x === undefined || y === undefined) {
     const a = world.rng() * Math.PI * 2;
@@ -963,7 +1063,7 @@ function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: number, y?:
     type,
     x,
     y,
-    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul),
+    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? adrBossHp(anchor, type) : 1),
     spd: world.waveCurse,
     frozen: 0,
     kbTaken: def.kb,
@@ -976,6 +1076,8 @@ function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: number, y?:
     hit: false,
   };
   e.maxHp = e.hp;
+  const brain = brainFor(world, type);
+  if (brain) e.brain = brain;
   world.enemies.push(e);
   return e;
 }
@@ -1108,12 +1210,26 @@ export function step(world: World, dt: number): void {
   }
 }
 
+/** 2갈래: 첫 선물. 판이 움직이기 시작한 첫 틱에 한 번, 시작 자리 옆에 작은 경험치를 놓는다 (사람마다. 난수를 쓰지 않는다) */
+function startGift(_world: World, _alive: readonly Player[]): void {}
+
+/**
+ * 한 틱의 차례 (1.2.0 에 고정했다: 갈래들이 이 사이에 끼어든다).
+ * 고르는 시간·상자 창 → 멈춤 확인 → 30:00 의 끝 → 아이템 놓기 → 이동 → 스폰(웨이브, 따로 내는 적, 결전) → 적 이동과 생각 →
+ * 장애 알림과 위험 구역의 판정 → 피해 적용 → 적끼리 밀어내기 → 결정(ADR)의 한 틱 → 무기 → 경험치 → 아이템 줍기 → 티켓 → 살리기 → 결정 묻기
+ */
 function advance(world: World, dt: number): void {
   world.stepped = false;
   if (world.over) return;
   const players = [...world.players.values()];
 
   for (const p of players) {
+    // 상자 창을 보는 동안에는 고르는 시간이 흐르지 않는다 (선택지는 창이 닫힌 뒤에 보여 준다)
+    if (p.opening > 0) {
+      if (p.opening > dt + 1e-9) p.opening -= dt;
+      else closeChest(world, p.id);
+      continue;
+    }
     if (!p.offers) continue;
     p.offerTimer += dt;
     if (p.offerTimer >= OFFER_TIMEOUT) pickOffer(world, p.id, 0, true);
@@ -1128,14 +1244,17 @@ function advance(world: World, dt: number): void {
     return;
   }
 
-  // 살아있는 모든 플레이어가 레벨업 선택 중이면 월드 정지 (솔로에서는 익숙한 '일시정지' 느낌)
-  world.paused = alive.every((p) => p.offers !== null);
+  // 살아있는 모든 플레이어가 고르는 중이거나 상자 창을 보고 있으면 월드 정지 (솔로에서는 익숙한 '일시정지' 느낌)
+  world.paused = alive.every((p) => p.offers !== null || p.opening > 0);
   if (world.paused) return;
 
   world.tick++;
   world.stepped = true;
   // 누적 덧셈 대신 틱에서 계산: 오차가 쌓이지 않고, 클라이언트가 tick 만으로 같은 시간을 구할 수 있다 (러버덕 각도)
   world.time = world.tick * dt;
+  // 전면 장애를 이긴 판은 30:00 의 이 틱에 끝난다 (그 틱에는 아무도 다치지 않는다)
+  if (endWon(world)) return;
+  if (world.tick === 1) startGift(world, alive);
   world.healCd -= dt;
   if (world.gone.length > 0) world.gone = world.gone.filter((g) => world.tick - g.tick < 200);
   if (world.fallen.length > 0) world.fallen = world.fallen.filter((f) => world.tick - f.tick < 40);
@@ -1212,9 +1331,11 @@ function advance(world: World, dt: number): void {
   }
 
   spawnEnemies(world, alive, dt);
+  spawnThreats(world, alive, dt);
+  tickFinale(world, alive, dt);
 
-  // 적 이동 + 접촉. 접촉 피해는 한 대씩: 닿아 있는 적 가운데 가장 센 공격 하나를 맞고, 잠깐(0.24초) 무적이 된다 (뱀서)
-  const strongest = new Map<Player, number>();
+  // 적 이동 + 접촉. 접촉 피해는 한 대씩: 닿아 있는 적(과 위험 구역) 가운데 가장 센 공격 하나를 맞고, 잠깐(0.24초) 무적이 된다 (뱀서)
+  const strongest = new Map<Player, Blow>();
   for (const e of world.enemies) {
     const def = EN[e.type];
     e.hit = false;
@@ -1253,6 +1374,9 @@ function advance(world: World, dt: number): void {
       e.x += e.vx * dt;
       e.y += e.vy * dt;
       touching = segmentDist(target.x, target.y, x0, y0, e.x, e.y) < reach;
+    } else if (e.brain && think(world, e, target, dist)) {
+      // 공격을 준비하거나 돌진하는 중이다: 걷지도 닿지도 않는다 (자리는 think 가 옮겼다)
+      continue;
     } else {
       // 너무 멀어진 적은 화면 바로 밖으로 다시 데려온다 (맵이 무한이므로. 보스도 체력을 그대로 가지고 돌아온다).
       // 이벤트로 나온 적은 데려오지 않는다 (수명이 다하면 사라진다).
@@ -1279,20 +1403,25 @@ function advance(world: World, dt: number): void {
       e.y += ((target.y - e.y) / dist) * step;
       touching = Math.hypot(target.x - e.x, target.y - e.y) < reach;
     }
-    if (touching) strongest.set(target, Math.max(strongest.get(target) ?? 0, def.power));
+    if (touching) strike(strongest, target, def.power, e.type, 'touch');
   }
-  for (const [target, power] of strongest) {
+  tickAlerts(world, active, dt);
+  runHazards(world, active, strongest);
+  for (const [target, blow] of strongest) {
     // 되살아난 직후(shield)와 무적 시간(iframe) 동안에는 맞지 않는다
     if (target.shield > 0 || target.iframe > 0) continue;
-    target.iframe = INVULN_SECONDS;
+    target.iframe = hitInvuln(world);
     // 2단계 인증 방패가 있으면 피해 대신 하나를 쓰고 더 오래 무적이 된다. 이어서 도는 무기 차례에 둘레로 반격한다 (runWeapons)
     if (target.charges > 0) {
       target.charges--;
-      target.iframe = Math.max(INVULN_SECONDS, effectiveStats(target, shieldWeapon(target)).dur);
+      target.iframe = Math.max(target.iframe, effectiveStats(target, shieldWeapon(target)).dur);
       target.parry = true;
       continue;
     }
-    target.hp -= hitDamage(target, power);
+    const hurt = hitDamage(target, blow.power);
+    noteHurt(world, target, blow, Math.min(hurt, target.hp));
+    adrHurt(target);
+    target.hp -= hurt;
     if (target.hp <= 0) {
       if (target.revives > 0) {
         revive(world, target);
@@ -1335,6 +1464,7 @@ function advance(world: World, dt: number): void {
 
   // 무기 · 투사체 · 바닥 영역 (밀어낸 뒤의 자리로 격자를 만든다)
   const grid = new Grid(world.enemies);
+  tickAdr(world, grid, active, dt);
   for (const p of active) if (p.alive) runWeapons(world, grid, p, dt);
   updateShots(world, grid, dt);
   updateZones(world, grid, dt);
@@ -1376,6 +1506,7 @@ function advance(world: World, dt: number): void {
     const move = sp * dt;
     if (dist <= move + GEM_CONTACT) {
       gains.set(p, (gains.get(p) ?? 0) + g.v);
+      adrGem(p);
       return false;
     }
     g.x += (dx / dist) * move;
@@ -1395,11 +1526,11 @@ function advance(world: World, dt: number): void {
       let who: Player | null = null;
       let best = Infinity;
       for (const p of pullers) {
-        // 이번 틱에 쓰러졌거나, 방금 다른 아이템으로 레벨업 선택에 들어간 사람은 제외
-        if (!p.alive || p.offers !== null || !canTake(p, it.kind)) continue;
+        // 이번 틱에 쓰러졌거나, 방금 다른 아이템으로 레벨업 선택이나 상자 창에 들어간 사람은 제외 (창이 겹치지 않는다: 남은 것은 다음에 줍는다)
+        if (!p.alive || p.offers !== null || p.opening > 0 || !canTake(p, it.kind)) continue;
         const d2 = (it.x - p.x) ** 2 + (it.y - p.y) ** 2;
-        // 보물상자는 끌려오지 않는다: 직접 닿아야 연다 (뱀서)
-        const reach = it.kind === 'chest' ? CHEST_REACH : pickupOf(p);
+        // 보물상자는 끌려오지 않는다: 직접 닿아야 연다 (뱀서). 결전의 원인도 같다
+        const reach = it.kind === 'chest' ? CHEST_REACH : it.kind === 'cause' ? CAUSE_REACH : pickupOf(p);
         if (d2 <= reach ** 2 && d2 < best) {
           best = d2;
           who = p;
@@ -1425,6 +1556,10 @@ function advance(world: World, dt: number): void {
       });
     }
   }
+
+  tickTicket(world, active, dt);
+  tickRaise(world, players, dt);
+  askAdr(world, players);
 }
 
 const r1 = (n: number): number => Math.round(n * 10) / 10;
@@ -1457,8 +1592,10 @@ export const gemTier = (v: number): 0 | 1 | 2 => (v <= 2 ? 0 : v <= 9 ? 1 : 2);
  * 플레이어 한 명 시점의 스냅샷. 관심 영역(VIEW_RADIUS) 밖의 정보는 포함하지 않는다.
  * zonesAfter: 이 틱 뒤에 생긴 바닥 영역만 싣는다. 방은 연결마다 마지막으로 보낸 틱을 넘겨, 영역이 한 번씩만 가게 한다.
  * 주지 않으면 이번 틱에 새로 생긴 것만 (월드가 멈춰 틱이 그대로면 아무것도).
+ * hazardsSeen: 이미 보낸 위험 구역의 id. 영역과 달리 틱으로 거르지 않는다: 걸어 들어와 가까워진 사람도 그때 받아야 한다.
+ * 주지 않으면 가까운 것 모두. 여기에 더하는 것은 보낸 뒤에 방이 한다 (room.ts)
  */
-export function buildSnapshot(world: World, pid: number, zonesAfter?: number): Snapshot | null {
+export function buildSnapshot(world: World, pid: number, zonesAfter?: number, hazardsSeen?: ReadonlySet<number>): Snapshot | null {
   const me = world.players.get(pid);
   if (!me) return null;
   const v2 = VIEW_RADIUS * VIEW_RADIUS;
@@ -1489,12 +1626,14 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
       revives: me.revives,
       overtimePay: me.overtimePay,
       up: me.up,
+      adr: me.adr,
     },
     p: [],
     e: [],
     s: [],
     z: [],
     zr: [],
+    d: [],
     k: [],
     b: [],
     g: [],
@@ -1520,6 +1659,7 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
       auraRadius(p),
       p.alive ? p.charges : 0,
       p.alive && p.iframe > 0 ? 1 : 0,
+      raiseGauge(world, p),
     ]);
   }
   const ev2 = ENEMY_VIEW_RADIUS * ENEMY_VIEW_RADIUS;
@@ -1528,8 +1668,8 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
     const d2 = (e.x - cx) ** 2 + (e.y - cy) ** 2;
     if (d2 > (EN[e.type].boss ? v2 : ev2)) continue;
     snap.e.push([e.id, ENEMY_NO.get(e.type)!, e.x, e.y, e.hit ? 1 : 0, e.frozen > 0 ? 1 : 0, e.hit ? dmgShown(e.dmgTick) : 0, e.hit && e.critTick ? 1 : 0]);
-    // 보스 체력바: 남은 비율만 (올림: 조금이라도 남았으면 1 이상)
-    if (EN[e.type].boss && !EN[e.type].killRes) snap.b.push([e.id, Math.max(1, Math.min(100, Math.ceil((e.hp / (e.maxHp ?? e.hp)) * 100)))]);
+    // 보스 체력바: 남은 비율만 (올림: 조금이라도 남았으면 1 이상). 쓰러뜨릴 수 없는 월요일 아침은 뺀다 (전면 장애는 쓰러뜨릴 수 있다)
+    if (EN[e.type].boss && (!EN[e.type].killRes || e.type === 'outage')) snap.b.push([e.id, Math.max(1, Math.min(100, Math.ceil((e.hp / (e.maxHp ?? e.hp)) * 100)))]);
   }
   for (const s of world.shots) if (near(s.x, s.y)) snap.s.push([s.id, SHOT_NO.get(s.kind)!, s.x, s.y, evolutionOf(s.w) ? 1 : 0]);
   // 카나리아·부엉이·감시 새: 서버에서는 위치만 계산하는 것이라 목록에 없다. 보이는 사람에게 투사체처럼 보낸다
@@ -1559,6 +1699,14 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number): S
   }
   // 일찍 없어진 영역 (날아간 커밋): 영역처럼 한 번만 알린다
   for (const g of world.gone) if (g.tick > after) snap.zr.push(g.id);
+  // 적의 예고 공격: 아직 보내지 않은 것 가운데 조금이라도 보일 수 있는 것 (길이와 크기만큼 넓게 본다)
+  for (const h of world.hazards) {
+    if (hazardsSeen?.has(h.id)) continue;
+    const reach = VIEW_RADIUS + h.r + h.len;
+    if ((h.x - cx) ** 2 + (h.y - cy) ** 2 <= reach * reach) {
+      snap.d.push([h.id, HAZARD_KINDS.indexOf(h.kind), h.x, h.y, h.r, h.a, h.len, h.ex, h.warn, h.live, h.by, world.tick - h.born]);
+    }
+  }
   // 방금 쓰러진 적의 마지막 피해 (화면 바로 바깥까지, 한 번만)
   for (const f of world.fallen) if (f.tick > after && (f.x - cx) ** 2 + (f.y - cy) ** 2 <= ev2) snap.k.push([f.id, dmgShown(f.dmg), f.crit ? 1 : 0]);
   // 경험치는 색 단계 순서로 싣는다 (화면에서 값이 큰 것이 위에 그려진다).

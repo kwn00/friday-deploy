@@ -35,7 +35,10 @@ import { FLOOR_PROPS, FLOOR_TILE, TILE_VARIANTS, floorTilePixels } from './floor
 import { DEV_FRAMES } from './art';
 import { cameraPx, computeView, toScreen } from './view';
 import { evolvedLook } from './evolved-look';
-import { hiddenAt, pickEdgeTargets, placeEdge, type Box, type EdgeTarget } from './edge';
+import { EDGE_RANK, hiddenAt, pickEdgeTargets, placeEdge, type Box, type EdgeTarget } from './edge';
+import { HazardView } from './hazard-draw';
+import type { Mark, WorldLayer, WorldView } from './layers';
+import { DEFAULT_LOOK, type LookSettings } from './settings';
 
 interface Particle {
   x: number;
@@ -136,6 +139,7 @@ const ITEM_FX: Record<FieldItemKind, { glow: string; spark: [string, string] }> 
   revive: { glow: '137,220,235', spark: ['#89dceb', '#eff1f5'] },
   chest: { glow: '249,226,175', spark: ['#f9e2af', '#fab387'] },
   magnet: { glow: '230,69,83', spark: ['#e64553', '#bac2de'] },
+  cause: { glow: '245,194,231', spark: ['#f5c2e7', '#eff1f5'] },
 };
 
 /** 화면 가장자리 표시의 테두리·화살표 색 (미니맵의 표시와 같은 색) */
@@ -145,6 +149,7 @@ const EDGE_COLOR: Record<FieldItemKind, string> = {
   revive: '#89dceb',
   chest: '#fab387',
   magnet: '#e64553',
+  cause: '#f5c2e7',
 };
 /** 가장자리 표시: 상자 반쪽 크기, 화살표 길이, 화면 가운데(캐릭터)에서 떨어뜨릴 최소 거리 (논리 픽셀. 캐릭터와 닉네임을 덮지 않을 만큼) */
 const EDGE_HALF = 9;
@@ -154,7 +159,8 @@ const EDGE_MIN = 26;
 const EDGE_NEW_MS = 4000;
 
 interface EdgeItem extends EdgeTarget {
-  kind: FieldItemKind;
+  /** 필드 아이템의 종류, 또는 다른 층이 더한 표시 (layers.ts 의 Mark) */
+  what: FieldItemKind | Mark;
   fading: boolean;
 }
 
@@ -276,6 +282,12 @@ export class Renderer {
   /** 보이는 장면이 바뀔 때 생긴 소리 (맞음, 쓰러짐, 경험치 등). 화면의 반짝임과 같은 순간에 부른다 */
   onCue: ((cue: Cue) => void) | null = null;
   private cues = new SoundCues();
+  /** 적의 예고 공격. 언제나 첫 번째 층이다 */
+  private readonly hazards = new HazardView();
+  /** 월드 위에 덧그리는 층들 (layers.ts). 등록한 차례대로 그린다 */
+  private readonly layers: WorldLayer[] = [this.hazards];
+  /** 설정: 흔들림·번쩍임·피해 숫자 (settings.ts) */
+  private look: LookSettings = DEFAULT_LOOK;
 
   private ctx: CanvasRenderingContext2D;
   private base: SpriteSet;
@@ -394,6 +406,16 @@ export class Renderer {
     this.hudBoxes = boxes;
   }
 
+  /** 덧그릴 층을 더한다 (main.ts 가 처음에 한 번) */
+  addLayer(layer: WorldLayer): void {
+    this.layers.push(layer);
+  }
+
+  /** 설정을 바꾼다 (바로 다음 프레임부터) */
+  setLook(look: LookSettings): void {
+    this.look = look;
+  }
+
   /** 연결이 끊겼거나 화면을 떠난 사람(가만히 서 있다)은 이름 옆에 표시한다 */
   setRoster(players: RosterPlayer[]): void {
     this.names = new Map(players.map((p) => [p.id, p.away || p.idle ? `${p.name} 💤` : p.name]));
@@ -420,6 +442,7 @@ export class Renderer {
     this.pops = [];
     this.shakeAt = -Infinity;
     this.cues.reset();
+    for (const l of this.layers) l.reset?.();
   }
 
   push(snap: Snapshot): void {
@@ -428,6 +451,7 @@ export class Renderer {
     if (newest && snap.tick < newest.tick) this.zones.clear();
     this.timeline.push(snap, performance.now());
     this.rememberZones(snap);
+    for (const l of this.layers) l.push?.(snap);
   }
 
   /**
@@ -495,6 +519,7 @@ export class Renderer {
 
   /** 데미지 숫자를 띄운다. 같은 적에게 방금 띄운 것이 있으면 거기에 더한다 (여러 무기가 한꺼번에 맞혀도 숫자가 쌓이지 않게) */
   private addNum(id: number, x: number, y: number, val: number, crit: boolean, now: number): void {
+    if (this.look.numbers === 'off' || (this.look.numbers === 'crit' && !crit)) return;
     for (let i = this.nums.length - 1; i >= 0; i--) {
       const n = this.nums[i]!;
       if (now - n.at > NUM_MERGE_MS) break;
@@ -521,8 +546,9 @@ export class Renderer {
   }
 
   /** 화면을 흔든다 (이미 더 세게 흔들리는 중이면 그대로). 동작 줄이기 설정에서는 흔들지 않는다 */
-  private shake([mag, ms]: [number, number], now: number): void {
-    if (this.calm) return;
+  private shake([strength, ms]: [number, number], now: number): void {
+    const mag = strength * this.look.shake;
+    if (this.calm || mag === 0) return;
     const left = this.shakeMag * Math.max(0, 1 - (now - this.shakeAt) / this.shakeMs);
     if (left > mag) return;
     this.shakeAt = now;
@@ -652,8 +678,15 @@ export class Renderer {
     const viewW = pxW / S / 2;
     const viewH = pxH / S / 2;
     const zoneCtx: ZoneCtx = { t: sample.tick, now, S, sx, sy, cx, cy, viewW, viewH };
+    const spotOf = (pid: number): [number, number] | null => {
+      const p = this.indexOf(curr).p.get(pid);
+      return p ? spot(p, was.p.get(pid)) : null;
+    };
+    const view: WorldView = { ctx, now, dt, tick: sample.tick, curr, newest, S, sx, sy, cx, cy, viewW, viewH, calm: this.calm, spotOf };
+    for (const l of this.layers) l.floor?.(view);
     // 바닥에 고이는 것들(핫픽스 웅덩이, 커밋 발자국)은 경험치·적·캐릭터 아래에
     this.drawZones(zoneCtx, true);
+    for (const l of this.layers) l.ground?.(view);
 
     // 방화벽: 주인 둘레의 따뜻한 고리 (캐릭터 아래)
     for (const p of curr.p) {
@@ -716,7 +749,7 @@ export class Renderer {
         if (age >= HIT_MS) {
           this.hits.delete(e[0]);
         } else {
-          if (age < HIT_FLASH_MS) sprite = this.spr.enemyHit[id];
+          if (age < HIT_FLASH_MS && this.look.flash) sprite = this.spr.enemyHit[id];
           if (!this.calm) {
             // 가장 가까운 플레이어의 반대쪽으로 튕겼다가 돌아온다 (공격은 모두 플레이어에게서 나온다)
             let ax = cx;
@@ -912,6 +945,8 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
 
+    for (const l of this.layers) l.over?.(view);
+
     // 내 이름을 맨 위에 (동료와 겹칠 때 내 이름이 읽히도록 마지막에 그린다)
     for (const label of labels) if (label.id !== curr.me.id) this.drawName(label);
     for (const label of labels) if (label.id === curr.me.id) this.drawName(label);
@@ -927,9 +962,10 @@ export class Renderer {
     }
 
     this.drawNums(sx, sy, now);
+    for (const l of this.layers) l.top?.(view);
 
     this.drawWeather(cx, cy, dt);
-    this.drawEdgeItems(curr.i, sx, sy, now);
+    this.drawEdgeItems(curr, sx, sy, now);
     this.drawStick();
   }
 
@@ -1014,8 +1050,9 @@ export class Renderer {
    * 화면 가운데에서 아이템 쪽으로 가다가 화면 끝이나 HUD 에 닿기 직전에 놓는다 (edge.ts). 보물상자는 가까운 3개까지.
    * 새로 놓인 것은 4초 동안 테두리가 퍼지고, 곧 사라질 것은 깜빡인다 (동작 줄이기 설정에서는 고정된 테두리, 흐리게).
    * 서버가 이미 보내 준 것(필드 아이템은 거리와 상관없이, 보물상자는 미니맵 범위의 두 배 안)만 쓴다.
+   * 다른 층이 더한 표시(티켓, 쓰러진 동료: layers.ts 의 marks)도 같은 상자와 화살표로 그린다.
    */
-  private drawEdgeItems(items: Snapshot['i'], sx: (x: number) => number, sy: (y: number) => number, now: number): void {
+  private drawEdgeItems(curr: Snapshot, sx: (x: number) => number, sy: (y: number) => number, now: number): void {
     const { ctx, pxW, pxH } = this;
     const S = this.scale;
     // HUD 의 자리는 CSS 픽셀로 온다. 캔버스는 기기 픽셀 (조이스틱과 같은 비율)
@@ -1029,15 +1066,18 @@ export class Renderer {
 
     const present = new Set<number>();
     const hidden: EdgeItem[] = [];
-    for (const it of items) {
+    const add = (id: number, wx: number, wy: number, what: EdgeItem['what'], rank: number, fading: boolean): void => {
+      present.add(id);
+      if (!this.edgeSeen.has(id)) this.edgeSeen.set(id, now);
+      const x = sx(wx);
+      const y = sy(wy);
+      if (hiddenAt(x, y, pxW, pxH, hud)) hidden.push({ id, x, y, what, rank, fading });
+    };
+    for (const it of curr.i) {
       const kind = FIELD_ITEM_KINDS[it[1]];
-      if (!kind) continue;
-      present.add(it[0]);
-      if (!this.edgeSeen.has(it[0])) this.edgeSeen.set(it[0], now);
-      const x = sx(it[2]);
-      const y = sy(it[3]);
-      if (hiddenAt(x, y, pxW, pxH, hud)) hidden.push({ id: it[0], x, y, kind, fading: it[4] === 1 });
+      if (kind) add(it[0], it[2], it[3], kind, kind === 'chest' ? EDGE_RANK.chest : kind === 'cause' ? EDGE_RANK.cause : EDGE_RANK.item, it[4] === 1);
     }
+    for (const l of this.layers) for (const m of l.marks?.(curr) ?? []) add(m.id, m.x, m.y, m, m.rank, m.blink === true);
     for (const id of this.edgeSeen.keys()) if (!present.has(id)) this.edgeSeen.delete(id);
     if (hidden.length === 0) return;
 
@@ -1046,7 +1086,7 @@ export class Renderer {
     // 화면 끝·HUD 에서 띄울 거리: 화살표 끝(어두운 테두리 포함)과, 아이템 쪽으로 들썩이는 거리(2칸)까지 들어가게
     const r = half + arrow + 3 * S;
     const min = EDGE_MIN * S;
-    const targets = pickEdgeTargets(hidden, (t) => t.kind === 'chest', cx, cy);
+    const targets = pickEdgeTargets(hidden, (t) => t.what === 'chest', cx, cy);
     // 몰려 있으면 방향을 조금씩 돌려 겹치지 않게 놓는다 (상자 바깥 테두리끼리 한 칸 띄운다)
     const spots = placeEdge(targets, cx, cy, bounds, hud, r, min, half * 2 + 3 * S);
 
@@ -1063,7 +1103,8 @@ export class Renderer {
       const nudge = this.calm ? 0 : (0.5 + 0.5 * Math.sin(now / 180)) * 2 * S;
       const x = Math.round(ox + ux * nudge);
       const y = Math.round(oy + uy * nudge);
-      const color = EDGE_COLOR[t.kind];
+      const mark = typeof t.what === 'string' ? null : t.what;
+      const color = typeof t.what === 'string' ? EDGE_COLOR[t.what] : t.what.color;
       if (t.fading && this.calm) ctx.globalAlpha = 0.5;
 
       // 화살표: 상자 가장자리에서 아이템 쪽으로 (어두운 테두리를 먼저)
@@ -1089,8 +1130,14 @@ export class Renderer {
       ctx.fillRect(x - half, y - half, half * 2, half * 2);
       ctx.fillStyle = 'rgba(17,17,27,0.88)';
       ctx.fillRect(x - half + S, y - half + S, half * 2 - 2 * S, half * 2 - 2 * S);
-      const sp = this.spr.items[t.kind];
-      ctx.drawImage(sp, x - (sp.width >> 1), y - (sp.height >> 1));
+      if (typeof t.what === 'string') {
+        const sp = this.spr.items[t.what];
+        ctx.drawImage(sp, x - (sp.width >> 1), y - (sp.height >> 1));
+      } else t.what.icon(ctx, x, y, S);
+      if (mark?.label) {
+        const ns = this.nameSprite(mark.label, NAME_COLOR.mate);
+        ctx.drawImage(ns, x - (ns.width >> 1), y - half - 2 * S - ns.height);
+      }
 
       // 새로 놓인 것: 테두리가 퍼져 나간다
       const age = now - (this.edgeSeen.get(t.id) ?? now);

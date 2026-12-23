@@ -26,6 +26,7 @@
     <meta name="apple-mobile-web-app-title" content="금요일 배포" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/fx.css" />
   </head>
   <body>
     <canvas id="game" aria-label="게임 화면"></canvas>
@@ -43,12 +44,23 @@
         <button id="btn-pause" class="hud__btn" type="button" aria-label="일시정지 / 메뉴">Ⅱ</button>
       </div>
       <canvas id="minimap" class="hud__map" aria-hidden="true"></canvas>
-      <p id="spectate-text" class="hud__note hidden">관전 중 · 움직여서 둘러볼 수 있어요<br />이 판이 끝나면 다시 참가해요</p>
+      <p id="spectate-text" class="hud__note hidden">관전 중 · 움직여서 둘러볼 수 있어요<br />이 판이 끝나면 다시 참가해요<span id="spectate-raise" class="hud__raise"></span></p>
       <!-- 아이템 알림: 새 아이템이 놓였을 때, 백업을 주웠거나 썼을 때 잠깐 뜬다 -->
       <p id="toast-text" class="hud__note hud__note--toast hidden" role="status"></p>
       <!-- 첫 판 안내: 처음 하는 사람에게 움직이기·경험치·레벨업·자석을 한 줄씩 (guide.ts) -->
       <p id="guide-text" class="hud__guide hidden" role="status"></p>
       <div id="loadout" class="hud__loadout"></div>
+    </div>
+
+    <!-- 전투 화면 위의 것들 (1.2.0): 보스 이름표, 보스 체력 막대, 짧은 띠(해결됨 · 롤백 성공), 29:50 부터의 큰 숫자, 함께 하기의 상자 띠.
+         모두 누르기를 통과시키고, 쓰는 파일이 hidden 을 떼고 붙인다 (boss-card.ts, finale-scene.ts, chest-screen.ts).
+         HUD 의 격자 밖에 둔다: 화면 끝 화살표가 피해 갈 자리(main.ts 의 measureHud)에 세지 않는다 -->
+    <div id="stage-fx" class="fx hidden" aria-live="off">
+      <div id="boss-card" class="fx__card hidden"></div>
+      <div id="finale-count" class="fx__count hidden"></div>
+      <div id="hud-banner" class="fx__banner hidden" role="status"></div>
+      <div id="chest-strip" class="fx__strip hidden"></div>
+      <div id="boss-bar" class="fx__bar hidden"></div>
     </div>
 
     <section id="screen-title" class="screen">
@@ -163,13 +175,22 @@
     <section id="screen-levelup" class="screen hidden">
       <div class="panel panel--levelup">
         <button id="btn-levelup-menu" class="panel__corner" type="button" aria-label="일시정지 / 메뉴">Ⅱ</button>
-        <h2 class="panel__title">🎉 PR Merged!</h2>
-        <p class="panel__sub">리뷰어가 보상을 하나 승인해줬다 <span id="offer-timer"></span></p>
+        <!-- 제목과 부제는 main.ts 가 무엇을 고르는지에 맞춰 바꾼다: 레벨업 또는 결정(ADR, 1.2.0) -->
+        <h2 id="levelup-title" class="panel__title">🎉 PR Merged!</h2>
+        <p class="panel__sub"><span id="levelup-sub">리뷰어가 보상을 하나 승인해줬다</span> <span id="offer-timer"></span></p>
         <p id="offer-slots" class="slots"></p>
         <div id="offers" class="offers"></div>
         <div class="reroll">
           <button id="btn-reroll" class="btn reroll__btn" type="button">🔄 F5 <small id="reroll-left"></small></button>
         </div>
+      </div>
+    </section>
+
+    <!-- 보물상자 창 (1.2.0, 혼자 하는 판): 여는 동안 월드가 멈춘다. 내용은 chest-screen.ts 가 채운다 -->
+    <section id="screen-chest" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="chest-title">
+      <div class="panel panel--chest">
+        <h2 id="chest-title" class="panel__title"></h2>
+        <div id="chest-body"></div>
       </div>
     </section>
 
@@ -209,6 +230,8 @@
         <p id="result-hint" class="hint hint--result hidden"></p>
         <!-- 새 업적: 무엇이 열린 업적은 하나에 한 줄씩, 나머지는 한 줄에 모아서 -->
         <div id="result-achv" class="newachv hidden"></div>
+        <!-- 장애 회고 (1.2.0): 원인, 무기별 피해, 분마다 처치. 내용은 report-screen.ts 가 채운다 -->
+        <div id="result-report" class="report hidden"></div>
         <!-- 함께 하던 방이 서버와 함께 사라졌을 때 (배포·재시작): '한 판 더 (대기실로)' 대신 보인다 -->
         <p id="result-gone" class="hint hint--result hidden">서버가 다시 시작돼서 방이 사라졌어요. 한 사람이 새 방을 만들고 코드를 알려 주세요.</p>
         <div class="buttons">
@@ -220,6 +243,17 @@
         </div>
       </div>
     </section>
+
+    <!-- 설정 (1.2.0): 메뉴 위에 겹쳐 뜬다. 내용은 settings-screen.ts 가 채운다 -->
+    <section id="screen-settings" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="panel panel--menu">
+        <h2 id="settings-title" class="panel__title">⚙ 설정</h2>
+        <div id="settings-body"></div>
+      </div>
+    </section>
+
+    <!-- 판이 끝난 순간부터 결과 창이 뜨기까지의 장면 (1.2.0. end-scene.ts). 화면 전체를 덮고 누르기를 통과시킨다 -->
+    <div id="end-scene" class="scene hidden" aria-hidden="true"></div>
 
     <!-- 순위표: 타이틀/결과 화면 위에 겹쳐 뜨는 읽기 전용 오버레이 (플레이 중에는 열 수 없다) -->
     <section id="screen-board" class="screen screen--board hidden" role="dialog" aria-modal="true" aria-labelledby="board-title">

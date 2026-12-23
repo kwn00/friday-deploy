@@ -1,0 +1,52 @@
+/* 전투 화면 위의 것들의 모양 (1.2.0): 보스 이름표와 막대, 띠, 큰 숫자, 끝나는 장면, 살리기 안내.
+ * style.css 와 따로 둔다: 저쪽은 창과 버튼(5갈래), 이쪽은 전투 화면(4갈래)이 고친다. 색과 여백은 style.css 의 변수를 그대로 쓴다.
+ * 뼈대라 자리만 정했다. 누르기는 모두 통과시킨다 (화면 어디서든 드래그로 이동한다) */
+
+/* 쓰러져 관전하는 동안의 둘째 줄: 동료가 살리는 중인지 (raise-draw.ts). 비어 있으면 자리를 차지하지 않는다 */
+.hud__raise {
+  display: block;
+}
+/* 보스 체력 막대가 떠 있는 동안 알림을 그만큼 올린다 (boss-card.ts 가 문서 뿌리의 --toast-lift 를 정한다) */
+.hud__note--toast {
+  translate: 0 calc(var(--toast-lift, 0px) * -1);
+}
+
+.fx {
+  position: fixed;
+  inset: 0;
+  padding: calc(var(--safe-t) + 8px) calc(var(--safe-r) + 8px) calc(var(--safe-b) + 8px) calc(var(--safe-l) + 8px);
+  pointer-events: none;
+  text-align: center;
+}
+/* 가운데 맞춤은 알림(style.css 의 .hud__note--toast)과 같은 방법으로: 내용만큼의 폭을 양쪽 0 사이의 가운데에 */
+.fx > * {
+  position: absolute;
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin-inline: auto;
+}
+.fx__card {
+  top: 22%;
+}
+.fx__count {
+  top: 16%;
+  font-size: 36px;
+}
+.fx__banner {
+  top: 34%;
+}
+.fx__strip {
+  bottom: calc(var(--safe-b) + 96px);
+}
+.fx__bar {
+  bottom: calc(var(--safe-b) + 10px);
+  width: min(60vw, 420px);
+}
+/* 판이 끝나는 장면: 화면 전체 */
+.scene {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}

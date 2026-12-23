@@ -21,7 +21,15 @@ export interface EdgeTarget {
   /** 화면 좌표 (기기 픽셀). 화면 밖일 수 있다 */
   x: number;
   y: number;
+  /** 표시할 차례 (EDGE_RANK. 작을수록 먼저). 없으면 보통 필드 아이템으로 본다 */
+  rank?: number;
 }
+
+/**
+ * 표시의 차례 (1.2.0): 결전의 원인 > 티켓 > 쓰러진 동료 > 필드 아이템 > 보물상자.
+ * 뼈대: 아직 아무 데서도 보지 않는다. 3갈래가 pickEdgeTargets 에서 모두 5개까지로 자를 때 쓴다
+ */
+export const EDGE_RANK = { cause: 0, ticket: 1, mate: 2, item: 3, chest: 4 } as const;
 
 /** 가장자리에 놓을 보물상자 표시의 최대 수 (가까운 것부터. 필드 아이템은 동시에 3개뿐이라 모두 표시한다) */
 export const EDGE_MAX_CHESTS = 3;

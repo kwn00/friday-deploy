@@ -69,6 +69,7 @@ const ITEM_SOUND: Record<(typeof FIELD_ITEM_KINDS)[number], SfxId> = {
   revive: 'backup',
   chest: 'chest',
   magnet: 'magnet',
+  cause: 'cause',
 };
 
 export class SoundCues {

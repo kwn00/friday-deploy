@@ -5,7 +5,10 @@
  * 0.1 CPU 서버를 위해: 적은 틱마다 공간 격자에 넣고, 투사체·영역·오라는 주변 칸의 적만 본다.
  */
 import { DND_HEAL_PER_BURN, DND_HEAL_PER_SECOND, DT, ENEMY_VIEW_RADIUS, FREEZE_BEAM_WIDTH, GEM_PULL_SPEED, GRASS_CELL, GRASS_GROWTH, GRASS_STAGES, GRASS_STAGE_SECONDS, HACKATHON_BONUS_MAX, HACKATHON_BONUS_RATE, HACKATHON_WIDTH, HEAL_DROP_CHANCE, HEAL_DROP_COOLDOWN, MAX_CHESTS, MAX_FLASHES, MAX_GEMS, MAX_HEALS, MAX_SHOTS, MAX_ZONES, PLAYER_BASE_SPEED, SPRINT_BONUS_PER_LEVEL } from './constants';
-import { ENEMIES, ENEMY_IDS, UPGRADES, WEAPON_IDS, weaponStats, type ShotKind, type WeaponDef, type WeaponId, type WeaponStats, type ZoneKind } from './content';
+import { adrKill } from './adr';
+import { ENEMIES, ENEMY_IDS, UPGRADES, WEAPON_IDS, weaponStats, type ChestOdds, type ShotKind, type WeaponDef, type WeaponId, type WeaponStats, type ZoneKind } from './content';
+import { capOutage, outageFell } from './finale';
+import { noteDealt, noteKill, type DealtId } from './report';
 import type { Enemy, Gem, Player, Shot, World, Zone } from './sim';
 import { areaMultOf, cooldownMultOf, durationMultOf, effectiveStats, luckOf, lv, maxHpOf, moveSpeedOf, speedMultOf } from './stats';
 
@@ -15,14 +18,19 @@ const EN = ENEMIES;
 /* ───────────── 공간 격자 ───────────── */
 
 const CELL = 48;
-/** 가장 큰 적의 반경: 주변 칸을 볼 때 이만큼 넉넉히 본다 */
-const MAX_ENEMY_R = Math.max(...ENEMY_IDS.map((id) => EN[id].r));
+/**
+ * 가장 큰 적의 반경: 주변 칸을 볼 때 이만큼 넉넉히 본다. 전면 장애(1.2.0)는 뺀다: 28분에 한 마리만 오는 큰 보스 때문에
+ * 판 내내 칸을 더 넓게 볼 까닭이 없다. 격자에 전면 장애가 들어 있을 때만 그만큼 넓힌다 (Grid)
+ */
+const MAX_ENEMY_R = Math.max(...ENEMY_IDS.filter((id) => id !== 'outage').map((id) => EN[id].r));
 const cellKey = (cx: number, cy: number): number => (cx + 32768) * 65536 + (cy + 32768);
 
 export class Grid {
   private cells = new Map<number, Enemy[]>();
+  private maxR = MAX_ENEMY_R;
   constructor(enemies: Enemy[]) {
     for (const e of enemies) {
+      if (e.type === 'outage') this.maxR = EN.outage.r;
       const k = cellKey(Math.floor(e.x / CELL), Math.floor(e.y / CELL));
       const list = this.cells.get(k);
       if (list) list.push(e);
@@ -32,7 +40,7 @@ export class Grid {
   /** (x, y) 에서 r 안쪽에 몸이 걸치는 살아 있는 적마다 fn. fn 이 true 를 돌려주면 멈춘다 */
   near(x: number, y: number, r: number, fn: (e: Enemy) => boolean | void): void {
     // 적의 반경(가장 큰 것)까지 넉넉히 본다
-    const reach = r + MAX_ENEMY_R;
+    const reach = r + this.maxR;
     const x0 = Math.floor((x - reach) / CELL);
     const x1 = Math.floor((x + reach) / CELL);
     const y0 = Math.floor((y - reach) / CELL);
@@ -55,7 +63,7 @@ export class Grid {
    * 적끼리 밀어내기처럼 거리보다 싼 조건으로 먼저 거를 수 있을 때 쓴다
    */
   candidates(x: number, y: number, r: number, fn: (e: Enemy) => void): void {
-    const reach = r + MAX_ENEMY_R;
+    const reach = r + this.maxR;
     const x0 = Math.floor((x - reach) / CELL);
     const x1 = Math.floor((x + reach) / CELL);
     const y0 = Math.floor((y - reach) / CELL);
@@ -137,7 +145,7 @@ export function hit(world: World, e: Enemy, dmg: number, by: Player | undefined,
   const def = UPGRADES[w] as WeaponDef;
   const crit = def.crit !== undefined && by !== undefined && world.rng() < def.crit.chance * luckOf(by);
   if (crit) dmg *= def.crit!.mult;
-  damage(world, e, dmg, by, crit);
+  damage(world, e, dmg, by, crit, w);
   if (e.hp <= 0) return;
   const ed = EN[e.type];
   if ((w === 'firewall' || w === 'do_not_disturb') && !ed.debuffRes) {
@@ -154,8 +162,15 @@ export function hit(world: World, e: Enemy, dmg: number, by: Player | undefined,
   }
 }
 
-export function damage(world: World, e: Enemy, dmg: number, by: Player | undefined, crit = false): void {
+/** 피해를 준다. src: 무엇이 준 피해인지 (장애 회고가 무기마다 센다. 주인이 없거나 모르면 세지 않는다) */
+export function damage(world: World, e: Enemy, dmg: number, by: Player | undefined, crit = false, src?: DealtId): void {
   if (e.hp <= 0 || dmg <= 0) return;
+  // 전면 장애는 1초에 깎이는 양에 상한이 있고, 단계가 바뀌는 동안에는 다치지 않는다 (finale.ts)
+  if (e.type === 'outage') {
+    dmg = capOutage(world, e, dmg);
+    if (dmg <= 0) return;
+  }
+  if (by && src !== undefined) noteDealt(by, src, Math.min(dmg, e.hp));
   e.hp -= dmg;
   e.hit = true;
   // 화면의 피해 숫자: 이번 틱에 입은 피해를 모은다 (판정과는 상관없다)
@@ -163,11 +178,16 @@ export function damage(world: World, e: Enemy, dmg: number, by: Player | undefin
   if (crit) e.critTick = true;
   if (e.hp > 0) return;
   world.fallen.push({ id: e.id, x: e.x, y: e.y, dmg: e.dmgTick, crit: e.critTick === true, tick: world.tick });
-  if (by) by.kills++;
+  if (by) {
+    by.kills++;
+    noteKill(world, by);
+    adrKill(world, e, by);
+  }
   const def = EN[e.type];
   if (def.xp > 0) dropGem(world, e.x, e.y, def.xp);
   // 보스는 보물상자를 떨어뜨린다 (끌려오지 않는다. 직접 닿아야 연다)
   dropChest(world, e);
+  if (e.type === 'outage') outageFell(world, e);
   // 회복 아이템: 쿨다운이 끝났을 때 낮은 확률로
   // 드롭 여부는 비밀 난수로 정한다 (보이는 난수를 쓰면 시드를 아는 사람이 드롭을 미리 알고 처치 순서로 조종할 수 있다)
   if (!def.boss && world.healCd <= 0 && world.secret() < HEAL_DROP_CHANCE) {
@@ -238,18 +258,24 @@ function farthestGem(world: World): number {
 }
 
 /** 경험치 없이 지운다 (git clean). 처치 수는 센다. 보스의 보물상자는 그 자리에 떨어진다 */
-function erase(world: World, e: Enemy, by: Player): void {
+function erase(world: World, e: Enemy, by: Player, src: DealtId): void {
   if (e.hp <= 0) return;
+  noteDealt(by, src, e.hp);
   e.hp = 0;
   by.kills++;
+  noteKill(world, by);
   if (e.chest) dropChest(world, e);
 }
 
 function dropChest(world: World, e: Enemy): void {
-  if (!e.chest) return;
+  if (e.chest) putChest(world, e.x, e.y, e.chest);
+}
+
+/** 보물상자를 놓는다 (보스가 떨어뜨린 것, 티켓의 보상). 맵에 MAX_CHESTS 개까지: 넘으면 가장 오래된 것이 사라진다 */
+export function putChest(world: World, x: number, y: number, chest: ChestOdds, ticket = false): void {
   const chests = world.items.filter((it) => it.kind === 'chest');
   if (chests.length >= MAX_CHESTS) world.items.splice(world.items.indexOf(chests[0]!), 1);
-  world.items.push({ id: world.nextId++, kind: 'chest', x: e.x, y: e.y, ttl: Infinity, chest: e.chest });
+  world.items.push({ id: world.nextId++, kind: 'chest', x, y, ttl: Infinity, chest, ...(ticket ? { ticket: true } : {}) });
 }
 
 function addZone(world: World, z: Omit<Zone, 'id' | 'born' | 'w'> & { w?: WeaponId }): Zone | null {
@@ -982,7 +1008,7 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       // 뱀서 Pentagram: 화면 안의 적을 모두 지운다 (사신만 버틴다). 쓸 때마다 한 번 굴려서
       // - 대개는 경험치 없이 지우고, 화면의 경험치·회복 아이템·필드 아이템(피자·LGTM·백업·자석)도 함께 지운다
       // - '남길 확률'(단계와 운으로 오른다)에 걸리면 처치한 것처럼 경험치를 떨어뜨리고, 아이템은 그대로 둔다
-      // 보물상자는 어느 쪽이든 지우지 않는다 (git clean 은 저절로 터지므로, 보스를 잡고 상자로 가는 사이에 터져도 상자는 남는다.
+      // 보물상자와 결전의 원인은 어느 쪽이든 지우지 않는다 (git clean 은 저절로 터지므로, 보스를 잡고 상자로 가는 사이에 터져도 상자는 남는다.
       // 지워진 보스의 상자도 그 자리에 떨어진다)
       // rm -rf node_modules 는 언제나 남기고, 화면의 경험치를 모두 나에게 끌어당긴다 (굴리기는 똑같이 한 번 한다: 보이는 난수의 흐름을 같게)
       // 화면 안 = 화면의 가장 먼 모서리 바로 바깥까지 (일반 적을 보내는 범위와 같다)
@@ -992,13 +1018,13 @@ function useWeapon(world: World, grid: Grid, p: Player, w: WeaponId, st: WeaponS
       const keep = world.rng() < st.chance || w === 'rm_rf';
       for (const e of world.enemies) {
         if (e.hp <= 0 || EN[e.type].killRes || !inView(e.x, e.y)) continue;
-        if (keep) damage(world, e, e.hp, p);
-        else erase(world, e, p);
+        if (keep) damage(world, e, e.hp, p, false, w);
+        else erase(world, e, p, w);
       }
       if (!keep) {
         world.gems = world.gems.filter((g) => !inView(g.x, g.y));
         world.heals = world.heals.filter((h) => !inView(h.x, h.y));
-        world.items = world.items.filter((it) => it.kind === 'chest' || !inView(it.x, it.y));
+        world.items = world.items.filter((it) => it.kind === 'chest' || it.kind === 'cause' || !inView(it.x, it.y));
       }
       if (w === 'rm_rf') {
         // 방금 떨어진 것까지 화면의 경험치를 모두 나에게 (이미 다른 사람에게 끌려가는 것은 그대로).

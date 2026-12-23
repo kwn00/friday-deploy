@@ -168,6 +168,28 @@ const SFX_DEFS = {
     gap: 3000,
     voices: 1,
   },
+
+  /* 1.2.0 에 더한 소리. 이름과 부르는 때만 정했고 음은 임시다: 4갈래가 다시 적는다 (다른 갈래는 이름으로 부르기만 한다) */
+
+  /** 위험 구역이 내 가까이에 생김 (짧은 톡) */
+  hazardWarn: { tones: [{ wave: 'square', f: 740, dur: 0.03, vol: 0.08 }], gap: 120, voices: 2 },
+  /** 위험 구역이 내 가까이에서 터짐 (낮은 쿵) */
+  hazardHit: { tones: [{ wave: 'sine', f: 110, to: 45, dur: 0.18, vol: 0.3 }], gap: 120, voices: 2 },
+  /** 큰 보스가 오기 3초 전 */
+  bossWarn: { tones: seq('square', ['E4', 'E4'], 0.3, 0.14, 0.2), gap: 2000, voices: 1 },
+  /** 전면 장애의 단계가 바뀜 */
+  outagePhase: { tones: [{ wave: 'sawtooth', f: 90, to: 260, dur: 0.6, vol: 0.2 }], gap: 1000, voices: 1 },
+  /** 전면 장애의 원인을 주움 */
+  cause: { tones: seq('triangle', ['A4', 'E5', 'A5'], 0.06, 0.22, 0.2), gap: 300, voices: 1 },
+  /** 29:50 부터 1초마다 (째깍) */
+  countdown: { tones: [{ wave: 'square', f: 1560, dur: 0.03, vol: 0.12 }], gap: 500, voices: 1 },
+  /** 결정(ADR) 창이 뜸 / 결정에 도장을 찍음 */
+  adrOpen: { tones: seq('triangle', ['D5', 'A5'], 0.1, 0.2, 0.25), gap: 300, voices: 1 },
+  adrStamp: { tones: [{ wave: 'noise', f: 500, dur: 0.09, vol: 0.3 }], gap: 200, voices: 1 },
+  /** 티켓이 생김 (삐삐 두 번) / 닫음 / 시간이 다 됨 */
+  ticketNew: { tones: seq('square', ['A5', 'A5'], 0.16, 0.12, 0.08), gap: 500, voices: 1 },
+  ticketDone: { tones: seq('square', ['E5', 'G5', 'B5', 'E6'], 0.06, 0.15, 0.25), gap: 500, voices: 1 },
+  ticketFail: { tones: seq('triangle', ['E4', 'C4'], 0.12, 0.16, 0.2), gap: 500, voices: 1 },
 } as const satisfies Record<string, Sfx>;
 export type SfxId = keyof typeof SFX_DEFS;
 export const SFX: Record<SfxId, Sfx> = SFX_DEFS;

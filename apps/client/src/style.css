@@ -926,6 +926,16 @@ body {
   color: var(--muted);
   word-break: keep-all;
 }
+/* 결정(ADR, 1.2.0)의 카드: 강화 칸 안내는 뜻이 없어 숨긴다. 문서 모양은 5갈래가 다듬는다 */
+.levelup--adr .panel--levelup .slots {
+  display: none;
+}
+/* 대가 한 줄: 아이콘 칸이 아니라 글자 칸에 (.offer__evo 와 같다) */
+.offer__cost {
+  grid-column: -2 / -1;
+  color: var(--muted);
+}
+
 /* 새로고침을 보내고 새 카드를 기다리는 동안: 지금 카드는 누를 수 없다 (main.ts 의 rerollWait) */
 .offers--wait .offer {
   opacity: 0.5;

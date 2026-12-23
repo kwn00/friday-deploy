@@ -24,6 +24,9 @@ export interface ToastOptions {
   key?: string;
 }
 
+/** 알림을 띄우는 함수의 모양 (main.ts 의 toast). 새 화면 파일들이 넘겨받아 쓴다 */
+export type ToastFn = (text: string, kind?: ToastKind, opts?: ToastOptions) => void;
+
 /** 알림 하나를 보여 주는 시간 */
 export const TOAST_MS = 3200;
 /** 뒤에 기다리는 알림이 있을 때 (한 줄을 읽을 만큼) */

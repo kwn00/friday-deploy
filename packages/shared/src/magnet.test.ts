@@ -87,7 +87,7 @@ test('자석: 다른 필드 아이템과 따로, 가끔 화면 밖 적당한 거
   for (const [id, at] of gone) assert.ok(Math.abs(at - born.get(id)! - FIELD_ITEM_TTL) < 0.11, `수명 ${at - born.get(id)!}`);
   // 피자·LGTM·백업을 뽑는 굴림에는 나오지 않는다 (비중 0: 따로 센 시간이 놓는다)
   assert.equal(FIELD_ITEMS.magnet.weight, 0);
-  assert.equal(FIELD_ITEM_KINDS.indexOf('magnet'), FIELD_ITEM_KINDS.length - 1, '통신 번호: 뒤에 붙인다 (예전 번호가 바뀌지 않게)');
+  assert.deepEqual(FIELD_ITEM_KINDS.slice(0, 5), ['heal', 'levelup', 'revive', 'chest', 'magnet'], '통신 번호: 뒤에 붙인다 (예전 번호가 바뀌지 않게)');
 });
 
 test('자석: 언제 어디에 놓일지는 비밀 난수만으로 정해진다 (보이는 난수를 쓰지 않는다)', () => {

@@ -5,6 +5,7 @@
  * - 화면을 떠나면(다른 탭, 앱 전환) 멈추고, 돌아오면 이어서 낸다.
  * - 효과음과 음악은 따로 켜고 끈다. 같은 소리가 너무 자주·많이 겹치지 않게 Sfx 의 gap · voices 로 거른다.
  */
+import type { Mood } from './music-mood';
 import { MUSIC, SFX, noteHz, parsePattern, type Drum, type LeadVoice, type MusicId, type NoteEvent, type SfxId, type Tone, type Track } from './sounds';
 import type { Cue } from './sound-cues';
 import type { Theme } from './themes';
@@ -45,6 +46,9 @@ export class Sound implements ThemeTarget {
   private noise: AudioBuffer | null = null;
   private sfxOn = true;
   private musicOn = true;
+  /** 설정의 소리 크기 (0~1. setVolume) */
+  private sfxVol = 1;
+  private musicVol = 1;
   private ducked = false;
   /** 소리마다: 마지막으로 낸 시각(ms), 울리고 있는 것들이 끝나는 시각(초, ctx 기준) */
   private last = new Map<SfxId, number>();
@@ -112,7 +116,7 @@ export class Sound implements ThemeTarget {
     master.gain.value = MASTER;
     comp.connect(master).connect(ctx.destination);
     this.sfxBus = ctx.createGain();
-    this.sfxBus.gain.value = this.sfxOn ? SFX_BUS : 0;
+    this.sfxBus.gain.value = this.sfxGain();
     this.sfxBus.connect(comp);
     this.musicBus = ctx.createGain();
     this.musicBus.gain.value = this.musicGain();
@@ -136,13 +140,24 @@ export class Sound implements ThemeTarget {
 
   setSfx(on: boolean): void {
     this.sfxOn = on;
-    this.sfxBus?.gain.setTargetAtTime(on ? SFX_BUS : 0, this.ctx!.currentTime, 0.02);
+    this.applySfxGain();
   }
 
   setMusicOn(on: boolean): void {
     this.musicOn = on;
     this.applyMusicGain();
   }
+
+  /** 설정의 소리 크기 (저마다 0~1. 1 이 예전 크기다) */
+  setVolume(sfx: number, music: number): void {
+    this.sfxVol = Math.max(0, Math.min(1, sfx));
+    this.musicVol = Math.max(0, Math.min(1, music));
+    this.applySfxGain();
+    this.applyMusicGain();
+  }
+
+  /** 판의 분위기 (music-mood.ts). 스냅샷마다 부른다. 4갈래: 층·보스 악절·저역 필터를 여기서 바꾼다 (지금은 듣지 않는다) */
+  mood(_m: Mood): void {}
 
   /** 메뉴·선택창이 열려 있는 동안 음악을 줄인다 */
   duck(on: boolean): void {
@@ -156,8 +171,16 @@ export class Sound implements ThemeTarget {
     this.want = id;
   }
 
+  private sfxGain(): number {
+    return this.sfxOn ? SFX_BUS * this.sfxVol : 0;
+  }
+
+  private applySfxGain(): void {
+    if (this.ctx && this.sfxBus) this.sfxBus.gain.setTargetAtTime(this.sfxGain(), this.ctx.currentTime, 0.02);
+  }
+
   private musicGain(): number {
-    return this.musicOn ? MUSIC_BUS * (this.ducked ? DUCKED : 1) : 0;
+    return this.musicOn ? MUSIC_BUS * this.musicVol * (this.ducked ? DUCKED : 1) : 0;
   }
 
   private applyMusicGain(): void {

@@ -10,8 +10,8 @@ const BOSS = ENEMY_IDS.indexOf('boss_bug');
 function snap(tick: number, over: Partial<Snapshot> = {}, me: Partial<Snapshot['me']> = {}): Snapshot {
   return {
     t: 'snap', tick, time: tick / 20, paused: false, view: [0, 0], ack: 0, ackTicks: 0, ackPhase: 0,
-    me: { id: 1, hp: 100, maxHp: 100, xp: 0, xpNext: 6, level: 1, kills: 0, alive: true, revives: 0, overtimePay: 0, up: {}, ...me },
-    p: [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0]], e: [], s: [], z: [], zr: [], k: [], b: [], g: [], h: [], i: [],
+    me: { id: 1, hp: 100, maxHp: 100, xp: 0, xpNext: 6, level: 1, kills: 0, alive: true, revives: 0, overtimePay: 0, up: {}, adr: [], ...me },
+    p: [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0]], e: [], s: [], z: [], zr: [], d: [], k: [], b: [], g: [], h: [], i: [],
     ...over,
   };
 }
@@ -90,7 +90,7 @@ test('sound: 지우기 영역을 실은 스냅샷이 화면에 나오지 않고 
 
 test('sound: 쓰러져 있으면 근처의 경험치가 사라져도 내 소리를 내지 않는다', () => {
   const c = new SoundCues();
-  const dead: Snapshot['p'] = [[1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]];
+  const dead: Snapshot['p'] = [[1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]];
   assert.deepEqual(ids(c.diff(snap(1, { p: dead, g: [[1, 5, 0, 0]] }, { alive: false }), snap(2, { p: dead }, { alive: false }))), []);
 });
 
@@ -98,9 +98,9 @@ test('sound: 맞음, 쓰러짐, 되살아남, 동료가 쓰러짐', () => {
   const c = new SoundCues();
   assert.deepEqual(ids(c.diff(snap(1), snap(2, {}, { hp: 90 }))), ['hurt']);
   assert.deepEqual(ids(c.diff(snap(2, {}, { hp: 10 }), snap(3, {}, { hp: 0, alive: false }))), ['down']);
-  const revived: Snapshot['p'] = [[1, 0, 0, 1, 1, 50, 0, 1, 0, 0, 0, 0, 0]];
+  const revived: Snapshot['p'] = [[1, 0, 0, 1, 1, 50, 0, 1, 0, 0, 0, 0, 0, 0]];
   assert.deepEqual(ids(c.diff(snap(3), snap(4, { p: revived }))), ['revive']);
-  const mate = (alive: number): Snapshot['p'] => [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0], [2, 50, 0, 1, alive, 0, 0, 0, 0, 0, 0, 0, 0]];
+  const mate = (alive: number): Snapshot['p'] => [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0], [2, 50, 0, 1, alive, 0, 0, 0, 0, 0, 0, 0, 0, 0]];
   assert.deepEqual(ids(c.diff(snap(4, { p: mate(1) }), snap(5, { p: mate(0) }))), ['mateDown']);
 });
 

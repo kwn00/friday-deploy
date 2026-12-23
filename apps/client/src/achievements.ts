@@ -5,6 +5,7 @@ import {
   WEAPON_IDS,
   WEAPON_SLOTS,
   isCharacter,
+  type AdrId,
   type CharacterId,
   type EnemyId,
   type StageId,
@@ -43,6 +44,14 @@ export interface RunFacts {
   ended: boolean;
   /** 관전만 했다 (캐릭터가 없었다) */
   watched: boolean;
+  /**
+   * 1.2.0 (main.ts 가 채워 넘긴다. 2갈래: 새 업적 넷이 본다). 이번 판에 고른 결정, 전면 장애를 이기고 끝났는지(판 끝에만),
+   * 이번 판에 닫은 티켓 수, 이번 판에 내가 살린 동료의 수
+   */
+  adr?: readonly AdrId[];
+  won?: boolean;
+  tickets?: number;
+  raises?: number;
 }
 
 export interface Progress {
@@ -174,7 +183,7 @@ export function mergeProgress(into: Progress, from: Progress): boolean {
   return into.a.size + into.c.size + Number(into.b) !== before;
 }
 
-/** 레거시 지하실에만 나오는 버그 (첫 스테이지에는 없는 것) */
+/** 레거시 지하실에만 나오는 버그 (첫 스테이지에는 없는 것). 웨이브 표와 따로 오는 보스(extraBosses)도 센다: 빼면 사무실에서 만난 보스로 지하실이 열린다 */
 export const BASEMENT_ONLY: ReadonlySet<EnemyId> = (() => {
   const of = (stage: StageId): Set<EnemyId> => {
     const set = new Set<EnemyId>([STAGES[stage].swarm]);
@@ -182,6 +191,7 @@ export const BASEMENT_ONLY: ReadonlySet<EnemyId> = (() => {
       for (const t of w.types) set.add(t);
       if (w.boss) set.add(w.boss.type);
     }
+    for (const b of STAGES[stage].extraBosses) set.add(b.type);
     return set;
   };
   const office = of('office');

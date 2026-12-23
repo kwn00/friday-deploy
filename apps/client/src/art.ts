@@ -687,6 +687,10 @@ export const ENEMY_ART: Record<EnemyId, string[]> = {
   todo_swarm: TODO_SWARM,
   mainframe: mainframe(),
   y2k: y2k(),
+  // 1.2.0 의 셋: 크기가 맞는 있던 그림을 임시로 쓴다. 4갈래: 저마다의 그림 두 장씩으로 바꾼다 (두 번째 장면은 HAND_ALT)
+  stack_trace: OFF_BY_ONE,
+  oom: mergeHell(),
+  outage: mainframe(),
 };
 
 /**
@@ -880,5 +884,19 @@ export const ITEM_ART: Record<FieldItemKind, string[]> = {
     'kwlk...kwlk',
     'kllk...kllk',
     'kkkk...kkkk',
+  ],
+  /** 원인 (전면 장애와 싸우는 동안 놓이는 돋보기) */
+  cause: [
+    '..kkkkk....',
+    '.klllllk...',
+    'klbbbbblk..',
+    'klbwbbblk..',
+    'klbbbbblk..',
+    'klbbbbblk..',
+    'klbbbbblk..',
+    '.klllllk...',
+    '..kkkkkqk..',
+    '.......kqk.',
+    '........kk.',
   ],
 };
