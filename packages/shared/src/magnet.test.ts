@@ -43,6 +43,7 @@ function quietStep(w: World): void {
 /** 저절로 놓이는 것(필드 아이템, 자석)을 끈 판. 레벨업으로 멈추지 않게 경험치 문턱을 아주 높인다 */
 function quiet(seed: number, players = 1): { w: World; ps: Player[] } {
   const w = createWorld(seed);
+  w.tick = 1; // 첫 선물(1.2.0)은 첫 틱에만 놓인다: 땅에는 이 테스트가 놓은 경험치만 있게
   const ps = Array.from({ length: players }, (_, i) => addPlayer(w, `p${i}`));
   for (const p of ps) {
     p.xpNext = 1e9;

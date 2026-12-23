@@ -53,8 +53,10 @@ const enemy = (id: number, x: number, y: number, type: EnemyId = 'merge_conflict
 
 function quiet(seed: number): { w: World; p: Player } {
   const w = createWorld(seed);
+  w.tick = 1; // 첫 선물(1.2.0)은 첫 틱에만 놓인다
   const p = addPlayer(w, 'a');
   p.xpNext = 1e9;
+  p.joined = Infinity; // 결정(1.2.0)을 묻지 않는다: 창이 떠서 멈추지 않게
   p.cd.console_log = 1e9;
   w.itemCd = 1e9;
   w.magnetCd = 1e9;
@@ -455,6 +457,7 @@ test('보물상자는 기본 단계보다 적게 나오지 않는다: 굴리는 
   let calls = 0;
   const w = createWorld({ rng: sfc32(31), secret: () => (calls++, queue.length > 0 ? queue.shift()! : 0.5) });
   const p = addPlayer(w, 'a');
+  p.joined = Infinity; // 결정(1.2.0)을 묻지 않는다: 창이 떠서 멈추지 않게
   p.xpNext = 1e9;
   p.cd.console_log = 1e9;
   w.itemCd = 1e9;

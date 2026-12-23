@@ -5,7 +5,7 @@
  * 0.1 CPU 서버를 위해: 적은 틱마다 공간 격자에 넣고, 투사체·영역·오라는 주변 칸의 적만 본다.
  */
 import { DND_HEAL_PER_BURN, DND_HEAL_PER_SECOND, DT, ENEMY_VIEW_RADIUS, FREEZE_BEAM_WIDTH, GEM_PULL_SPEED, GRASS_CELL, GRASS_GROWTH, GRASS_STAGES, GRASS_STAGE_SECONDS, HACKATHON_BONUS_MAX, HACKATHON_BONUS_RATE, HACKATHON_WIDTH, HEAL_DROP_CHANCE, HEAL_DROP_COOLDOWN, MAX_CHESTS, MAX_FLASHES, MAX_GEMS, MAX_HEALS, MAX_SHOTS, MAX_ZONES, PLAYER_BASE_SPEED, SPRINT_BONUS_PER_LEVEL } from './constants';
-import { adrKill } from './adr';
+import { adrKill, adrMods } from './adr';
 import { ENEMIES, ENEMY_IDS, UPGRADES, WEAPON_IDS, weaponStats, type ChestOdds, type ShotKind, type WeaponDef, type WeaponId, type WeaponStats, type ZoneKind } from './content';
 import { capOutage, outageFell } from './finale';
 import { noteDealt, noteKill, type DealtId } from './report';
@@ -136,16 +136,28 @@ const ownKey = (p: Player, w: WeaponId): number => -(p.id * 64 + WEAPON_IDS.inde
 const KB_TIME = 0.12;
 /** 디버거의 중단점에 맞은 버그가 멈춰 있는 시간(초). 보스와 빙결 저항이 1 보다 큰 적은 멈추지 않는다 */
 export const BREAKPOINT_FREEZE = 0.3;
+/**
+ * 얼어 있는 버그가 다른 무기에 더 다치는 배율 (1.2.0): 때리는 사람이 코드 프리즈나 절대 영도를 가지고 있을 때. 디버거로 멈춘 버그도 언 것이다.
+ * 얼리는 무기만으로는 버그가 쓰러지지 않아서, 얼린 버그를 다른 무기로 깨뜨리는 재미를 준다.
+ * 얼리는 무기 셋이 때릴 때는 붙지 않는다: 스스로 얼리고 스스로 더 세게 때리면 늘 붙는 피해가 된다
+ */
+export const SHATTER = { code_freeze: 1.3, absolute_zero: 1.6 } as const;
+const shatterOf = (by: Player, w: WeaponId): number => {
+  if (w === 'absolute_zero' || w === 'code_freeze' || w === 'debugger') return 1;
+  return lv(by, 'absolute_zero') > 0 ? SHATTER.absolute_zero : lv(by, 'code_freeze') > 0 ? SHATTER.code_freeze : 1;
+};
 
 /**
  * 무기로 때린다: 치명타(운이 곱해진 확률), 피해, 넉백, 방화벽의 약화. 결과가 화면에 보이는 일이라 보이는 난수를 쓴다.
+ * src: 회고에 적을 이름 (가비지 컬렉션의 물결은 패킷 플러딩처럼 때리지만 따로 센다)
  */
-export function hit(world: World, e: Enemy, dmg: number, by: Player | undefined, w: WeaponId): void {
+export function hit(world: World, e: Enemy, dmg: number, by: Player | undefined, w: WeaponId, src: DealtId = w): void {
   if (e.hp <= 0) return;
   const def = UPGRADES[w] as WeaponDef;
   const crit = def.crit !== undefined && by !== undefined && world.rng() < def.crit.chance * luckOf(by);
   if (crit) dmg *= def.crit!.mult;
-  damage(world, e, dmg, by, crit, w);
+  if (e.frozen > 0 && by !== undefined && src === w) dmg *= shatterOf(by, w);
+  damage(world, e, dmg, by, crit, src);
   if (e.hp <= 0) return;
   const ed = EN[e.type];
   if ((w === 'firewall' || w === 'do_not_disturb') && !ed.debuffRes) {
@@ -278,7 +290,8 @@ export function putChest(world: World, x: number, y: number, chest: ChestOdds, t
   world.items.push({ id: world.nextId++, kind: 'chest', x, y, ttl: Infinity, chest, ...(ticket ? { ticket: true } : {}) });
 }
 
-function addZone(world: World, z: Omit<Zone, 'id' | 'born' | 'w'> & { w?: WeaponId }): Zone | null {
+/** 바닥 영역 하나를 놓는다. 가득 찼으면(MAX_ZONES, 보이기만 하는 것은 MAX_FLASHES) 놓지 않고 null */
+export function addZone(world: World, z: Omit<Zone, 'id' | 'born' | 'w'> & { w?: WeaponId }): Zone | null {
   // 피해를 주는 영역과 보이기만 하는 영역은 따로 센다 (보이기만 하는 것이 웅덩이·발자국의 자리를 빼앗지 않게)
   const hurts = z.dmg > 0;
   let n = 0;
@@ -291,7 +304,7 @@ function addZone(world: World, z: Omit<Zone, 'id' | 'born' | 'w'> & { w?: Weapon
 }
 
 /** 보이기만 하는 짧은 영역 (피해는 만들 때 한 번에 준다) */
-function flash(world: World, p: Player, w: WeaponId, kind: ZoneKind, x: number, y: number, r: number, aux: number, ttl: number): void {
+export function flash(world: World, p: Player, w: WeaponId, kind: ZoneKind, x: number, y: number, r: number, aux: number, ttl: number): void {
   addZone(world, { kind, w, owner: p.id, x, y, r, aux, ttl, dmg: 0, every: 0 });
 }
 
@@ -418,6 +431,7 @@ export function updateShots(world: World, grid: Grid, dt: number): void {
         s.hit.add(e.id);
       }
       hit(world, e, s.dmg, owner, s.w);
+      if (s.w === 'fork_bomb' && e.hp <= 0 && owner) fork(world, owner, s, e);
       if (s.pierce-- <= 0) {
         s.ttl = 0;
         return true;
@@ -425,6 +439,26 @@ export function updateShots(world: World, grid: Grid, dt: number): void {
     });
   }
   world.shots = world.shots.filter((s) => s.ttl > 0);
+}
+
+/** 포크 폭탄의 스레드가 갈라지는 각도(rad, 40도)와 세대 수 */
+const FORK_ANGLE = (40 * Math.PI) / 180;
+const FORK_GENERATIONS = 2;
+
+/**
+ * 포크 폭탄 (1.2.0): 스레드가 버그를 잡으면 그 자리에서 좌우 40도로 둘로 갈라진다. 두 세대까지, 스레드 하나가 한 번만
+ * (한 발이 많아야 1 + 2 + 4 발이 된다. 방의 투사체 상한 MAX_SHOTS 도 그대로 걸린다). 방금 잡은 자리에서 나가므로 그 버그의 옆을 노린다
+ */
+function fork(world: World, p: Player, s: Shot, e: Enemy): void {
+  const gen = (s.gen ?? 0) + 1;
+  if (s.split || gen > FORK_GENERATIONS) return;
+  s.split = true;
+  const ang = Math.atan2(s.vy, s.vx);
+  const { pierce } = effectiveStats(p, 'fork_bomb');
+  for (const side of [-FORK_ANGLE, FORK_ANGLE]) {
+    const child = fire(world, p, { kind: s.kind, w: s.w, x: e.x, y: e.y, ang: ang + side, speed: Math.hypot(s.vx, s.vy), ttl: s.life, dmg: s.dmg, pierce, r: s.r });
+    if (child) child.gen = gen;
+  }
 }
 
 /* ───────────── 바닥 영역 ───────────── */
@@ -488,7 +522,7 @@ function sweepWave(world: World, grid: Grid, z: Zone, owner: Player | undefined,
     const lo = inner - half - EN[e.type].r;
     if (lo > 0 && (e.x - z.x) ** 2 + (e.y - z.y) ** 2 < lo * lo) return;
     done.add(e.id);
-    hit(world, e, z.dmg, owner, z.w);
+    hit(world, e, z.dmg, owner, z.w, z.src);
   });
 }
 
@@ -502,8 +536,12 @@ export interface DuckState {
   speed: number;
 }
 
-/** 스냅샷에 실을 수 있는 오리 수 (3비트). 러버덕은 git fork 까지 모아도 6마리라, 7마리는 코드 리뷰뿐이다 (화면이 이것으로 구분한다: client 의 evolved-look.ts) */
+/**
+ * 스냅샷에 실을 수 있는 오리 수 (3비트). 7마리는 코드 리뷰뿐이다 (화면이 이것으로 구분한다: client 의 evolved-look.ts).
+ * 러버덕은 git fork 까지 모으면 6마리이고, 결정(마이크로서비스, 사내 동물 정책)이 더 늘려도 6마리에서 멈춘다
+ */
 const DUCKS_MAX = 7;
+export const RUBBER_DUCKS_MAX = 6;
 
 export function duckState(p: Player): DuckState {
   const w = lv(p, 'code_review') > 0 ? 'code_review' : 'rubber_duck';
@@ -511,7 +549,7 @@ export function duckState(p: Player): DuckState {
   const st = effectiveStats(p, w);
   return {
     // 코드 리뷰의 오리는 쉬지 않는다
-    n: w === 'code_review' || p.duckOn > 0 ? Math.min(DUCKS_MAX, st.amount) : 0,
+    n: w === 'code_review' ? Math.min(DUCKS_MAX, st.amount) : p.duckOn > 0 ? Math.min(RUBBER_DUCKS_MAX, st.amount) : 0,
     radius: Math.min(255, Math.round(st.area)),
     speed: Math.min(25.5, Math.round(st.speed * 10) / 10),
   };
@@ -610,7 +648,7 @@ const aimOf = (p: Player, base = AIM): number => Math.min(AIM_MAX, base * speedM
 const DUCK_HIT_R = 10;
 
 /** 이만큼 이상 기울여야 "달리는 중"으로 친다 (거의 0 인 입력으로 제자리에서 달리는 척하지 못하게) */
-const RUNNING = 0.3;
+export const RUNNING = 0.3;
 
 /** 커밋 히스토리가 움직이는 동안 커밋을 남기는 간격(초) (뱀서 Shadow Pinion 의 interval) */
 const TRAIL_INTERVAL = 0.3;
@@ -717,7 +755,7 @@ function runDucks(world: World, grid: Grid, p: Player, w: 'rubber_duck' | 'code_
     const prev = p.cd.rubber_duck ?? 0;
     const cd = prev - dt;
     if (cd <= EPS) {
-      p.cd.rubber_duck = (weaponStats('rubber_duck', lv(p, 'rubber_duck')).cd + levelDur) * cooldownMultOf(p) + spill(prev, dt);
+      p.cd.rubber_duck = (weaponStats('rubber_duck', lv(p, 'rubber_duck')).cd + levelDur) * cooldownMultOf(p) * adrMods(p, 'rubber_duck').cd + spill(prev, dt);
       p.duckOn = Math.max(p.duckOn, levelDur * durationMultOf(p));
     } else p.cd.rubber_duck = cd;
   }
@@ -824,7 +862,7 @@ function runTrail(world: World, grid: Grid, p: Player, w: 'commit_history' | 'gr
     return;
   }
   // 잔디는 쿨다운이 곧 심는 간격이다 (날리지 않으므로)
-  const every = w === 'grass' ? st.cd : TRAIL_INTERVAL * cooldownMultOf(p);
+  const every = w === 'grass' ? st.cd : TRAIL_INTERVAL * cooldownMultOf(p) * adrMods(p, w).cd;
   p.on[w] = every / (moveSpeedOf(p) / PLAYER_BASE_SPEED) + spill(before, dt);
   useWeapon(world, grid, p, w, st);
 }

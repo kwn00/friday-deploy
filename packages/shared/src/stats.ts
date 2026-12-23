@@ -13,11 +13,10 @@ export interface HasUpgrades {
   overtimePay?: number;
   /** 캐릭터 (0.9.0). 없으면 기본 캐릭터(신입 개발자: 배율 모두 1) */
   char?: CharacterId;
-  /** 고른 결정 (1.2.0. adr.ts). 아래 셋은 상태를 보는 결정이 쓴다: 없으면 0 으로 본다 (메뉴의 수치는 상태를 모른다) */
+  /** 고른 결정 (1.2.0. adr.ts). 아래 둘은 상태를 보는 결정이 쓴다: 없으면 붙지 않은 것으로 본다 (메뉴의 수치는 상태를 모른다) */
   adr?: readonly AdrId[];
   adrState?: Readonly<AdrState>;
-  /** 쉬지 않고 걸은 시간(초)과 지금 체력 */
-  moveTime?: number;
+  /** 지금 체력 */
   hp?: number;
 }
 

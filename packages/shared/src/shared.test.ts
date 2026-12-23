@@ -506,6 +506,7 @@ test('sim: 경험치는 획득 범위에 들어오면 그 자리에서 사라지
 
 test('sim: npm install 은 경험치를 끌어당기는 범위를 넓힌다', () => {
   const w = createWorld(22);
+  w.tick = 1; // 첫 선물(1.2.0)은 첫 틱에만 놓인다
   const p = addPlayer(w, 'a');
   p.xpNext = 1e9;
   const gem: Gem = { id: 9001, x: p.x + PLAYER_BASE_PICKUP * 1.2, y: p.y, v: 1 };
@@ -520,6 +521,7 @@ test('sim: npm install 은 경험치를 끌어당기는 범위를 넓힌다', ()
 
 test('sim: 한번 끌리기 시작한 경험치는 가장 빠른 플레이어가 달아나도 따라잡는다 (끌어놓고 버릴 수 없다)', () => {
   const w = createWorld(23);
+  w.tick = 1; // 첫 선물(1.2.0)은 첫 틱에만 놓인다
   const p = addPlayer(w, 'a');
   p.xpNext = 1e9;
   p.up.coffee = 5; // 최고 이동 속도
@@ -543,6 +545,7 @@ test('sim: 한번 끌리기 시작한 경험치는 가장 빠른 플레이어가
 
 test('sim: 경험치는 더 가까운 사람에게 가고, 레벨업 선택 중이거나 쓰러진 사람은 끌어당기지 못한다', () => {
   const w = createWorld(24);
+  w.tick = 1; // 첫 선물(1.2.0)은 첫 틱에만 놓인다
   const a = addPlayer(w, 'a');
   const b = addPlayer(w, 'b');
   a.xpNext = b.xpNext = 1e9;
@@ -604,6 +607,7 @@ function fell(p: ReturnType<typeof addPlayer>): void {
 
 test('관전: 쓰러진 사람은 입력으로 시점만 움직인다. 묘비는 제자리에 남고, 보이는 범위는 시점을 따라간다', () => {
   const w = createWorld(31);
+  w.tick = 1; // 첫 선물(1.2.0)은 첫 틱에만 놓인다
   const a = addPlayer(w, 'a');
   const b = addPlayer(w, 'b');
   a.xpNext = b.xpNext = 1e9;
@@ -731,6 +735,7 @@ test('관전: 동료와 멀리 떨어져 쓰러지면 시점이 한 번에 튀�
 
 test('관전으로 합류한 사람은 몸이 없다: 화면에 그려지지 않고, 적의 표적도 아니고, 아무것도 줍지 못한다', () => {
   const w = createWorld(34);
+  w.tick = 1; // 첫 선물(1.2.0)은 첫 틱에만 놓인다
   const a = addPlayer(w, 'a');
   a.xpNext = 1e9;
   a.x = a.y = 0;
@@ -1047,6 +1052,7 @@ test('듀얼 모니터: 공격 범위(크기)가 한 단계에 10% 씩 커진다
 
 test('입력 반영 틱 수: 같은 입력으로 움직인 틱을 세고, 입력이 오면 다시 센다. 움직이지 못하는 동안에는 세지 않는다', () => {
   const w = createWorld(21);
+  w.tick = 1; // 첫 선물(1.2.0)을 주워 레벨업으로 멈추지 않게
   const p = addPlayer(w, 'a');
   const tick = (): void => {
     p.hp = 1e9;
