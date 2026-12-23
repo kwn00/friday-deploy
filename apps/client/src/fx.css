@@ -335,6 +335,12 @@
   border-radius: 50%;
   background: radial-gradient(circle, #fff6df 0 34%, #f9e2af 34% 44%, rgb(250 179 135 / 0.75) 44% 54%, rgb(250 179 135 / 0.32) 54% 66%, transparent 70%);
 }
+/* 가로 화면은 가운데까지가 가깝다: 해의 주황 테가 제자리에서 뛰는 캐릭터를 덮지 않게 더 내린다 */
+@media (orientation: landscape) {
+  .win__sun {
+    bottom: -42vmin;
+  }
+}
 .win__box {
   position: absolute;
   left: 0;
@@ -442,7 +448,7 @@
   .hud__loadout {
     transition: opacity 0.12s;
   }
-  :root:has(#stage-fx > :is(.fx__card, .fx__banner, .fx__count):not(.hidden)) .hud__loadout {
+  :root:not(.in-scene--win):has(#stage-fx > :is(.fx__card, .fx__banner, .fx__count):not(.hidden)) .hud__loadout {
     opacity: 0.15;
   }
 }

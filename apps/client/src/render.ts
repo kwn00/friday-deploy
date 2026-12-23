@@ -422,7 +422,7 @@ export class Renderer {
   /** 내 무기 효과의 진하기 (1 이면 그대로) */
   private dim = 1;
   private pace = new FramePace();
-  /** 이긴 순간: 모두 뛰고 종이 가루가 내린다 (finale-scene.ts). over: 판이 끝난 장면이라 화면 끝 화살표도 없다 */
+  /** 이긴 순간: 모두 뛰고 종이 가루가 내린다 (finale-scene.ts). over: 판이 끝난 장면이라 멈춘 무기와 화면 끝 화살표도 없다 */
   private party = false;
   private over = false;
   /** 내가 방금 깎인 양과 그 시각 */
@@ -696,12 +696,14 @@ export class Renderer {
 
   /** 이긴 순간의 잔치를 켜고 끈다: 모두 제자리에서 뛰고, 새해 테마의 종이 가루가 내리고, 떠 있던 예고 공격은 걷힌다 (동작 줄이기에서는 걷히기만 한다). over: 판이 끝난 장면이다 */
   celebrate(on: boolean, over = false): void {
-    this.over = on && over;
+    // 결과 창 뒤에서도 끝난 판 그대로 둔다 (새 판에서 푼다: reset)
+    if (on && over) this.over = true;
     if (this.party === on) return;
     this.party = on;
     this.flakes = [];
-    // 이긴 판의 마지막 장면에는 떠 있던 예고가 그대로 남아 있다 (서버는 그 틱에 판을 끝냈다)
+    // 이긴 판의 마지막 장면에는 떠 있던 예고와 무기 영역이 그대로 남아 있다 (서버는 그 틱에 판을 끝냈다): 멈춘 폭발이 해를 가리지 않게 함께 걷는다
     if (on) this.hazards.reset();
+    if (this.over) this.zones.clear();
   }
 
   /**
@@ -903,7 +905,7 @@ export class Renderer {
 
     // 방화벽: 주인 둘레의 따뜻한 고리 (캐릭터 아래)
     for (const p of curr.p) {
-      if (!p[4] || !p[10]) continue;
+      if (!p[4] || !p[10] || this.over) continue;
       const [ax, ay] = spot(p, was.p.get(p[0]));
       if (evolvedLook(p, p[0] === curr.me.id ? curr.me.up : null).aura) this.drawQuiet(sx(ax), sy(ay), p[10] * S, now);
       else this.drawAura(sx(ax), sy(ay), p[10] * S, now);
@@ -1128,7 +1130,7 @@ export class Renderer {
       ctx.globalAlpha = 1;
       // 2단계 인증: 남은 방패 수만큼 색이 바뀌는 고리 (1 파랑, 2 초록, 3 노랑). 보안 키는 조각난 고리 (남은 방패만큼 켜진다)
       const look = evolvedLook(p, p[0] === curr.me.id ? curr.me.up : null);
-      if (p[11] > 0) {
+      if (p[11] > 0 && !this.over) {
         if (look.shield) this.drawKeyShield(px, py, S, p[11], now);
         else this.drawShield(px, py, S, p[11], now);
       }
@@ -1145,7 +1147,7 @@ export class Renderer {
       const alpha = self ? this.nameK : 1;
       if (alpha > 0) labels.push({ id: p[0], color: self ? NAME_COLOR.me : NAME_COLOR.mate, px, bottom: by, alpha });
       // 러버덕은 잠깐씩 돌고 쉰다 (쉬는 동안 p[6] = 0). 반경·각속도는 서버가 판정에 쓰는 값 그대로 온다
-      for (let i = 0; i < p[6]; i++) {
+      for (let i = 0; i < p[6] && !this.over; i++) {
         const [ox, oy] = duckOffset(duckTime, i, p[6], p[8], p[9] / 10);
         if (look.ducks) {
           // 코드 리뷰: 안경을 쓴 큰 오리가 빛을 두르고, 지나온 자리에 잔상을 남긴다 (진화한 투사체와 같은 표현)
@@ -1164,7 +1166,8 @@ export class Renderer {
       }
     }
 
-    for (const s of curr.s) {
+    // 끝난 판의 장면에는 날아가다 멈춘 것을 그리지 않는다 (celebrate)
+    for (const s of this.over ? [] : curr.s) {
       const kind = SHOT_KINDS[s[1]];
       if (!kind) continue;
       const p = was.s.get(s[0]);
