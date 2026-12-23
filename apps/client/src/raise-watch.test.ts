@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DT, STAGE_TIME, addPlayer, buildSnapshot, createWorld, raiseNeed, step, type Player, type Snapshot, type World } from '@friday-deploy/shared';
-import { RaiseWatch, downText, gaugePct, meUpText, spectateLine, upText } from './raise-watch';
+import { RaiseWatch, canRaise, downText, gaugePct, meUpText, spectateLine, upText } from './raise-watch';
 
 /** 서버의 월드에서 실제 스냅샷을 만들어 본다 (적·티켓·아이템은 끈다) */
 function world(n: number): { w: World; ps: Player[]; snap: (p: Player) => Snapshot } {
@@ -87,6 +87,19 @@ test('쓰러진 나의 안내: 살리는 사람과 찬 만큼. 다 차기 전에
   assert.equal(spectateLine(snap(watcher), names), '', '몸이 없는 관전자');
   assert.equal(spectateLine(snap(a), names), '', '살아 있다');
   assert.deepEqual([0, 1, 4, 7].map(gaugePct), [0, 10, 50, 90]);
+});
+
+test('살릴 수 있는 때: 서 있는 사람이 있고 30분 전일 때만 (혼자 쓰러진 화면에 살리기 표시가 남지 않는다)', () => {
+  const { w, ps, snap } = world(2);
+  const [a, b] = ps as [Player, Player];
+  fell(b);
+  assert.equal(canRaise(snap(b)), true);
+  fell(a);
+  assert.equal(canRaise(snap(b)), false);
+  assert.equal(spectateLine(snap(b), names), '');
+  a.alive = true;
+  w.time = STAGE_TIME;
+  assert.equal(canRaise(snap(b)), false);
 });
 
 test('살리기 문구: 이름을 모르면 동료라고 하고, 살릴 수 없을 때는 살리라고 하지 않는다', () => {

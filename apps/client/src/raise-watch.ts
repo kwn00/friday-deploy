@@ -25,8 +25,8 @@ export function helpersOf(s: Snapshot, grave: Row): number[] {
     .map((p) => p[0]);
 }
 
-/** 지금 살릴 수 있는 때인지 (30분 뒤에는 꺼진다) */
-export const canRaise = (s: Snapshot): boolean => s.time < STAGE_TIME;
+/** 지금 누군가를 살릴 수 있는지: 30분 뒤에는 꺼지고, 서 있는 사람이 하나도 없으면(혼자 하는 판에서 내가 쓰러졌을 때도) 살릴 사람이 없다 */
+export const canRaise = (s: Snapshot): boolean => s.time < STAGE_TIME && s.p.some((p) => p[4] === 1);
 
 /** 게이지(0~7)를 화면에 적을 비율로. 서버는 한 칸을 올림해서 보내므로 칸의 가운데 값을 10% 단위로 적는다 (다 차기 전에 100% 라고 하지 않게) */
 export const gaugePct = (gauge: number): number => (gauge <= 0 ? 0 : Math.round(((gauge - 0.5) / RAISE_STEPS) * 10) * 10);
