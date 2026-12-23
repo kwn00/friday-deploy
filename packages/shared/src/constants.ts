@@ -17,6 +17,11 @@ export const PROTOCOL_VERSION = 21;
 
 export const TICK_RATE = 20; // 서버 시뮬레이션 Hz
 export const DT = 1 / TICK_RATE;
+/**
+ * 화면에 보내는 판의 시간(0.1초 단위). 반올림하지 않고 내린다: 29:59.95 를 30:00 이라고 하면, 화면이 버그가 치워지기 한 장면 전에
+ * 30:00 의 일(배포 성공, 알림)을 하고, 이긴 판의 마지막 장면에도 못 이긴 판의 알림이 뜬다. 스냅샷을 푸는 쪽(codec.ts)도 같은 것을 쓴다
+ */
+export const shownTime = (time: number): number => Math.floor(time * 10 + 1e-6) / 10;
 
 export const MAX_PLAYERS_PER_ROOM = 4;
 export const NAME_MAX_LEN = 12;

@@ -28,6 +28,7 @@ import {
   pickOffer,
   removePlayer,
   setInput,
+  shownTime,
   sfc32,
   step,
   type FieldItemKind,
@@ -270,7 +271,7 @@ test('codec: 판의 규칙과 상관없이 아무렇게나 만든 장을 이어 
       if (ch(0.05) && me.adr.length < 7) me.adr = [...me.adr, ADR_IDS[int(0, ADR_IDS.length - 1)]!];
       const some = (chance: number, most: number): undefined[] => Array.from({ length: !still && ch(chance) ? int(1, most) : 0 }, () => undefined);
       const snap: Snapshot = structuredClone({
-        t: 'snap', tick, time: Math.round(tick * DT * 10) / 10, paused: still, view: [tenth(x), tenth(y)], ack: f, ackTicks: int(0, 255), ackPhase: int(0, 255),
+        t: 'snap', tick, time: shownTime(tick * DT), paused: still, view: [tenth(x), tenth(y)], ack: f, ackTicks: int(0, 255), ackPhase: int(0, 255),
         me: { ...me, alive, hp: int(0, 400), kills: f }, p, e, s, g, h: [], i: [[7, int(0, FIELD_ITEM_KINDS.length - 1), tenth(about(x, 9000)), 5, int(0, 1)]],
         z: some(0.2, 6).map(() => [next++, 1, tenth(about(x, 700)), tenth(about(y, 700)), int(0, 900), int(0, 255), int(0, 255), 0]),
         zr: some(0.1, 9).map(() => int(1, next)),
@@ -435,7 +436,7 @@ test('codec: 다른 것은 그대로이고 값 하나만 바뀌어도 그대로 
   const dec = new SnapshotDecoder();
   assertSame(s, dec.decode(enc.encode(s)), '처음');
   const change = (what: string, next: Partial<Snapshot>): void => {
-    s = { ...s, tick: s.tick + 1, time: Math.round((s.tick + 1) * DT * 10) / 10, ...next };
+    s = { ...s, tick: s.tick + 1, time: shownTime((s.tick + 1) * DT), ...next };
     assertSame(s, dec.decode(enc.encode(s)), what);
   };
   for (const key of ['hp', 'maxHp', 'xp', 'xpNext', 'level', 'kills', 'revives', 'overtimePay'] as const) change(key, { me: { ...s.me, [key]: s.me[key] + 1 } });

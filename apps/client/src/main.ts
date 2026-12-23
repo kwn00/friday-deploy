@@ -721,10 +721,9 @@ function noticeItems(s: Snapshot): void {
   }
   // 30분: 화면의 버그가 모두 사라지고 1분마다 월요일 아침(닿으면 바로 쓰러진다)이 온다. 그 순간 한 번 알린다
   // (다른 알림보다 먼저: 같은 순간에 이룬 30분 업적은 그 뒤에 이어서 뜬다)
-  // 넘었는지(>)로 본다: 시간은 0.1초로 반올림되어 와서, 이긴 판의 마지막 장면(29:59.95)도 30:00 으로 보인다. 이긴 판은 거기서 끝난다
-  if (s.time > STAGE_TIME && !overtimeNoticed && phase === 'playing') {
+  if (s.time >= STAGE_TIME && !overtimeNoticed && phase === 'playing') {
     overtimeNoticed = true;
-    // 이 알림이 뜨고 MONDAY_GRACE 초 뒤에 온다
+    // 이 알림이 뜨고 MONDAY_GRACE 초 뒤에 온다 (전면 장애를 이긴 판은 이 장면이 오기 전에 끝난다)
     if (me.alive) toast(`⏰ ${MONDAY_GRACE}초 뒤에 월요일 아침이 와요! 닿으면 끝이니 도망쳐요`, 'item', { urgent: true });
   }
 }

@@ -12,6 +12,8 @@ import {
   STAGES,
   STAGE_IDS,
   STAGE_TIME,
+  SnapshotDecoder,
+  SnapshotEncoder,
   addHazard,
   addPlayer,
   buildSnapshot,
@@ -260,6 +262,31 @@ test('이긴 판은 정확히 1800초에 이긴 채로 끝난다: 그 틱에는 
   assert.ok(!w.enemies.some((e) => e.type === 'monday'));
   step(w, DT);
   assert.deepEqual([w.time, w.events.length], [STAGE_TIME, 1], '한 번만 끝난다');
+});
+
+test('화면이 보는 30:00: 적이 치워진 장면부터 30:00 이다. 이긴 판은 29:59 가 마지막 장면이다 (반올림해 먼저 넘어가지 않는다)', () => {
+  for (const win of [false, true]) {
+    const { w, p, boss } = begin(11);
+    if (win) {
+      boss.phase = 2;
+      boss.hp = 1;
+      damage(w, boss, 1, p);
+    }
+    w.tick = Math.round(STAGE_TIME / DT) - 6;
+    w.wave = 29;
+    w.spawnCd = 1e9;
+    let late = 0;
+    for (let i = 0; i < 10; i++) {
+      step(w, DT);
+      if (w.over) break;
+      const seen = new SnapshotDecoder().decode(new SnapshotEncoder().encode(buildSnapshot(w, p.id)!))!;
+      assert.equal(seen.time, Math.floor(w.tick / 2) / 10);
+      if (seen.time < STAGE_TIME) continue;
+      late++;
+      assert.deepEqual([seen.e.length, seen.b.length], [0, 0]);
+    }
+    assert.equal(late, win ? 0 : 5);
+  }
 });
 
 test('전면 장애는 밀리지도 얼지도 않고, 지우는 무기(git clean, rm -rf)에 지워지지 않는다', () => {

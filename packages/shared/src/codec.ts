@@ -27,7 +27,7 @@
  * 서버 → 클라이언트 전용이다. 클라이언트가 보내는 메시지는 여전히 엄격히 검증하는 JSON 텍스트뿐이다.
  */
 import { ADR_IDS, type AdrId } from './adr';
-import { DT } from './constants';
+import { DT, shownTime } from './constants';
 import { ENEMY_IDS, FIELD_ITEM_KINDS, UPGRADE_IDS, ZONE_KINDS, weaponStats, type UpgradeId } from './content';
 import { HAZARD_KINDS } from './hazards';
 import type { Snapshot } from './protocol';
@@ -708,7 +708,7 @@ export class SnapshotDecoder {
     const me: Snapshot['me'] = { id, hp, maxHp, xp, xpNext, level, kills, alive, revives, overtimePay, up: b.up, adr: b.adrIds };
 
     const view: [number, number] = [vx / GRID10, vy / GRID10];
-    const snap: Snapshot = { t: 'snap', tick, time: Math.round(tick * DT * 10) / 10, paused, view, ack: b.ack, ackTicks: b.ackTicks, ackPhase: b.ackPhase, me, p: [], e: [], s: [], z: [], zr: [], d: [], k: [], b: [], g: [], h: [], i: [] };
+    const snap: Snapshot = { t: 'snap', tick, time: shownTime(tick * DT), paused, view, ack: b.ack, ackTicks: b.ackTicks, ackPhase: b.ackPhase, me, p: [], e: [], s: [], z: [], zr: [], d: [], k: [], b: [], g: [], h: [], i: [] };
 
     if (r.flag()) {
       b.peers = [];

@@ -41,6 +41,7 @@ import {
   TICK_RATE,
   VIEW_RADIUS,
   ENEMY_VIEW_RADIUS,
+  shownTime,
 } from './constants';
 import {
   ENEMIES,
@@ -1686,7 +1687,7 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number, ha
   const snap: Snapshot = {
     t: 'snap',
     tick: world.tick,
-    time: r1(world.time),
+    time: shownTime(world.time),
     paused: world.paused,
     view: [r1(cx), r1(cy)],
     // 입력 번호와 도착한 때는 연결이 아는 값이라 방(room.ts)이 채운다
