@@ -18,6 +18,7 @@ const BUZZ: Partial<Record<SfxId, Pattern>> = {
   evolve: [20, 40, 20, 40, 90],
   adrStamp: [35],
   outagePhase: [60, 40, 60],
+  deploy: [40, 50, 40, 50, 140],
 };
 /** 맞을 때마다 떨리면 떼 한가운데서는 내내 울린다: 같은 진동은 이만큼 쉰다 (ms) */
 const REST_MS = 280;

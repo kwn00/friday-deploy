@@ -1,4 +1,4 @@
-/** 1.2.0 의 새 목록과 갈래들이 함께 쓰는 작은 약속: 통신 번호의 차례, 예고 공격의 모양, 가장 센 한 대, 살리기 게이지, 새 메시지 */
+/** 1.2.0 의 새 목록과 여러 파일이 함께 쓰는 작은 약속: 통신 번호의 차례, 예고 공격의 모양, 가장 센 한 대, 살리기 게이지, 새 메시지 */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Grid } from './combat';

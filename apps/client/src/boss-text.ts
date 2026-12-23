@@ -2,8 +2,7 @@
  * 보스의 이름표 문구, 언제 오는지, 체력 막대의 셈 (1.2.0). 그리는 것은 boss-card.ts.
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다: 보스마다 문구가 있는지)
  */
-import { ENEMIES, ENEMY_IDS, STAGES, type EnemyId, type Snapshot, type StageId } from '@friday-deploy/shared';
-import { OUTAGE_TIME } from './scene-time';
+import { ENEMIES, ENEMY_IDS, FINALE_TIME, STAGES, type EnemyId, type Snapshot, type StageId } from '@friday-deploy/shared';
 
 /** 이름 아래 한 줄: 장애 등급과 그 보스의 사정 */
 export const BOSS_TAG: Partial<Record<EnemyId, string>> = {
@@ -27,7 +26,7 @@ export const isBigBoss = (id: EnemyId): boolean => isBoss(id) && id !== 'boss_bu
 
 /** 그 분(0~29)이 시작될 때 오는 큰 보스들. 28분과 29분에는 웨이브의 보스 대신 전면 장애 하나다 */
 export function bigBossesAt(stage: StageId, minute: number): EnemyId[] {
-  if (minute >= OUTAGE_TIME / 60) return minute === OUTAGE_TIME / 60 ? ['outage'] : [];
+  if (minute >= FINALE_TIME / 60) return minute === FINALE_TIME / 60 ? ['outage'] : [];
   const def = STAGES[stage];
   const wave = def.waves[minute]?.boss?.type;
   return [...(wave ? [wave] : []), ...def.extraBosses.filter((b) => b.minute === minute).map((b) => b.type)].filter(isBigBoss);

@@ -55,6 +55,7 @@ import { sceneKey } from './move-keys';
 import { moodOf } from './music-mood';
 import { randomName } from './names';
 import { RaiseView } from './raise-draw';
+import type { SfxId } from './sounds';
 import { parseReport } from './report';
 import { ReportScreen } from './report-screen';
 import { SettingsScreen } from './settings-screen';
@@ -217,19 +218,21 @@ const achvScreen = new AchievementsScreen([el.title, el.over, el.lobby]);
  * 저마다 다른 파일에 있고, 여기서는 만들고 부르기만 한다. 넘기는 것(host)의 뜻은 그 파일에 적혀 있다.
  * 월드 위에 그리는 것은 렌더러의 층으로 등록한다 (layers.ts. 그리는 차례 = 등록한 차례) */
 const say: ToastFn = (text, kind, opts) => toast(text, kind, opts);
-const finaleView = new FinaleView({ count: $('finale-count'), banner: $('hud-banner'), toast: say, play: (id) => sound.play(id), renderer });
-const tickets = new TicketView({ toast: say, play: (id) => sound.play(id) });
+/** 창과 보스 화면의 소리는 진동과 함께 (어떤 소리에 울리는지는 haptics.ts) */
+const ring = (id: SfxId, pitch?: number): void => {
+  sound.play(id, pitch);
+  haptics.play(id);
+};
+const finaleView = new FinaleView({ count: $('finale-count'), banner: $('hud-banner'), toast: say, play: ring, renderer });
+const tickets = new TicketView({ toast: say, play: ring });
 const raises = new RaiseView({ toast: say, nameOf: (pid) => roster.find((p) => p.id === pid)?.name });
 const evolves = new EvolveView();
 for (const layer of [finaleView, tickets, raises, evolves]) renderer.addLayer(layer);
-const bossCard = new BossCard({ edge: $('boss-edge'), card: $('boss-card'), bar: $('boss-bar'), banner: $('hud-banner'), toast: say, play: (id) => sound.play(id) });
+const bossCard = new BossCard({ edge: $('boss-edge'), card: $('boss-card'), bar: $('boss-bar'), banner: $('hud-banner'), toast: say, play: ring });
 const chest = new ChestScreen({
   root: el.chestScreen,
   strip: $('chest-strip'),
-  play: (id, pitch) => {
-    sound.play(id, pitch);
-    haptics.play(id);
-  },
+  play: ring,
   tick: () => haptics.tick(),
   owned: () => myUp,
   // 도감에 이미 있으면 본 것이다. 상자 소식은 그 틱의 스냅샷보다 먼저 와서, 이번에 처음 이룬 것은 아직 없다
@@ -718,9 +721,10 @@ function noticeItems(s: Snapshot): void {
   }
   // 30분: 화면의 버그가 모두 사라지고 1분마다 월요일 아침(닿으면 바로 쓰러진다)이 온다. 그 순간 한 번 알린다
   // (다른 알림보다 먼저: 같은 순간에 이룬 30분 업적은 그 뒤에 이어서 뜬다)
-  if (s.time >= STAGE_TIME && !overtimeNoticed && phase === 'playing') {
+  // 넘었는지(>)로 본다: 시간은 0.1초로 반올림되어 와서, 이긴 판의 마지막 장면(29:59.95)도 30:00 으로 보인다. 이긴 판은 거기서 끝난다
+  if (s.time > STAGE_TIME && !overtimeNoticed && phase === 'playing') {
     overtimeNoticed = true;
-    // 이 알림이 뜨고 MONDAY_GRACE 초 뒤에 온다 (전면 장애를 이긴 판은 이때 끝나서 여기까지 오지 않는다)
+    // 이 알림이 뜨고 MONDAY_GRACE 초 뒤에 온다
     if (me.alive) toast(`⏰ ${MONDAY_GRACE}초 뒤에 월요일 아침이 와요! 닿으면 끝이니 도망쳐요`, 'item', { urgent: true });
   }
 }
@@ -804,8 +808,7 @@ function showSlots(weapons: number, passives: number): void {
 function pickCard(i: number, adr: boolean): void {
   const btn = offerBtns[i];
   if (!btn || rerollWait || stampTimer || performance.now() < offersReadyAt) return;
-  sound.play(adr ? 'adrStamp' : 'pick');
-  if (adr) haptics.play('adrStamp');
+  ring(adr ? 'adrStamp' : 'pick');
   net.sendPick(i);
   const done = (): void => {
     hideLevelup();
@@ -1413,9 +1416,10 @@ async function invite(): Promise<void> {
 
 /**
  * 결과 창을 띄운다. over 의 restart: 쓰러진 것이 아니라 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판.
- * cleared: 30분을 버틴 판 (내가 도중에 들어왔어도). won: 전면 장애까지 이겼다. report: 장애 회고 (모양은 report.ts 가 확인한다)
+ * cleared: 30분을 버틴 판 (내가 도중에 들어왔어도). won: 전면 장애까지 이겼다. report: 장애 회고 (모양은 report.ts 가 확인한다).
+ * played: 끝나는 장면을 보고 왔다
  */
-function showResult(over: Extract<ServerMsg, { t: 'over' }>): void {
+function showResult(over: Extract<ServerMsg, { t: 'over' }>, played = false): void {
   const { result: r, place, unranked } = over;
   const restart = over.restart === true;
   const runCleared = over.cleared === true;
@@ -1437,7 +1441,8 @@ function showResult(over: Extract<ServerMsg, { t: 'over' }>): void {
   el.overTitle.classList.toggle('panel__title--danger', !head.cleared && !head.restarted);
   el.overTitle.classList.toggle('panel__title--warn', head.restarted);
   el.overSub.textContent = head.sub;
-  sound.play(head.cleared ? 'clear' : 'over');
+  // 이긴 장면은 배포 성공의 팡파르로 시작한다: 몇 초 만에 한 번 더 내지 않는다
+  if (!(won && played)) sound.play(head.cleared ? 'clear' : 'over');
   el.retry.replaceChildren(...(mode === 'coop' ? ['↻ 한 판 더 ', node('small', '', '(대기실로)')] : ['↻ ', node('span', 'btn__cmd', 'git revert && retry '), node('small', '', '다시 하기')]));
   // showPlace 는 위에서 불렀다 (제목이 '기록했는지'를 먼저 알아야 한다)
   showShare(r, won, place, unranked);
@@ -1491,6 +1496,7 @@ let ending: { scene: EndScene; show: () => void; later: (() => void)[] } | null 
 function endRun(facts: EndFacts | null, show: () => void): void {
   const scene = facts && endSceneFor(facts, { canvas: el.canvas, overlay: $('end-scene'), renderer, sound, calm: calmNow() });
   if (!scene) return show();
+  if (facts.won) haptics.play('deploy');
   hideLevelup();
   hideMenu();
   chest.reset();
@@ -1751,7 +1757,7 @@ function onMessage(msg: ServerMsg): void {
         const evolved = msg.items.some((id) => evolutionOf(id));
         toast(chestText(msg.items, msg.heal), 'item', { pinned: evolved });
         // 진화했으면 한 번 더 축하한다 (상자 여는 소리는 화면의 상자가 사라질 때 이미 났다)
-        if (evolved) sound.play('evolve');
+        if (evolved) ring('evolve');
       }
       break;
     case 'evolved':
@@ -1841,7 +1847,7 @@ function onMessage(msg: ServerMsg): void {
           seat.seenRun = run;
           saveSeat();
         }
-        showResult(msg);
+        showResult(msg, facts !== null);
       });
       break;
     }

@@ -6,7 +6,7 @@ import { ADR_TIMES } from './adr';
 import { putChest } from './combat';
 import { MAX_CHESTS } from './constants';
 import { STAGES } from './content';
-import { inFinale } from './finale';
+import { FINALE_TIME, inFinale } from './finale';
 import type { TicketMsg } from './protocol';
 import type { Player, World } from './sim';
 
@@ -41,9 +41,7 @@ export const TICKETS: Record<TicketKind, TicketDef> = {
 export const TICKET_FIRST = 150;
 export const TICKET_EVERY = 150;
 export const TICKET_LAST = 27.5 * 60;
-/** 결전이 시작되는 때. 그 뒤로 넘어가는 티켓은 처음부터 그때까지만 준다 (남은 시간이 거짓말이 되지 않게) */
-const TICKET_END = 28 * 60;
-/** 남은 시간이 이보다 짧을 것이면 만들지 않는다: 가 보지도 못할 티켓이다 */
+/** 결전이 시작되는 때(FINALE_TIME)를 넘기는 티켓은 처음부터 그때까지만 준다 (남은 시간이 거짓말이 되지 않게). 남은 시간이 이보다 짧을 것이면 만들지 않는다: 가 보지도 못할 티켓이다 */
 const TICKET_WORTH = 20;
 /** 제한 시간(초) */
 export const TICKET_LIMIT = 45;
@@ -108,7 +106,7 @@ function notNow(world: World, alive: readonly Player[]): boolean {
 /** 때가 됐으면 티켓을 하나 만든다. 종류와 자리는 비밀 난수로: 보이는 스폰을 보고 미리 알 수 없다 */
 function open(world: World): void {
   const clock = world.tickets;
-  if (world.time < clock.next || clock.next > TICKET_LAST || world.time > TICKET_END - TICKET_WORTH || world.overtime || inFinale(world)) return;
+  if (world.time < clock.next || clock.next > TICKET_LAST || world.time > FINALE_TIME - TICKET_WORTH || world.overtime || inFinale(world)) return;
   const alive = [...world.players.values()].filter((p) => p.alive);
   if (alive.length === 0 || notNow(world, alive)) return;
   // 미룬 만큼 다음 것이 밀리지는 않는다 (늘 150초의 배수에서 센다)
@@ -123,7 +121,7 @@ function open(world: World): void {
     const a = first + (i * Math.PI * 2) / 3;
     return [Math.round(anchor.x + Math.cos(a) * dist), Math.round(anchor.y + Math.sin(a) * dist)];
   });
-  world.ticket = { kind, points, got: 0, until: Math.min(world.time + TICKET_LIMIT, TICKET_END) };
+  world.ticket = { kind, points, got: 0, until: Math.min(world.time + TICKET_LIMIT, FINALE_TIME) };
   say(world, world.ticket, 'new');
 }
 

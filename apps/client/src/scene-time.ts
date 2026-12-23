@@ -3,7 +3,7 @@
  * 그리는 것은 finale-scene.ts 와 death-scene.ts. 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다).
  * 시간은 모두 장면이 시작된 뒤의 ms 이고, 판의 시간만 초다
  */
-import { ENEMIES, ENEMY_IDS, HAZARD_KINDS, STAGE_TIME, type HazardKind } from '@friday-deploy/shared';
+import { ENEMIES, ENEMY_IDS, FINALE_TIME, HAZARD_KINDS, STAGE_TIME, type HazardKind } from '@friday-deploy/shared';
 
 const clamp = (v: number): number => Math.max(0, Math.min(1, v));
 /** from 부터 ms 동안 0 → 1 */
@@ -12,9 +12,8 @@ const easeOut = (k: number): number => 1 - (1 - k) ** 3;
 
 /* ───────────── 30분으로 가는 길 ───────────── */
 
-/** 전면 장애가 나타나는 시각과, 그 10초 전의 알림 (초) */
-export const OUTAGE_TIME = 28 * 60;
-export const OUTAGE_NOTICE = OUTAGE_TIME - 10;
+/** 전면 장애가 나타나기 10초 전의 알림 (초) */
+export const OUTAGE_NOTICE = FINALE_TIME - 10;
 const DAWN_FROM = 25 * 60;
 const DAWN_STEP = 0.03;
 /** 한 단계 밝아지는 데 걸리는 시간 (초): 뚝 바뀌면 화면이 고장 난 것처럼 보인다 */
