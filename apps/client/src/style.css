@@ -281,6 +281,13 @@ body {
   box-shadow: var(--bevel), var(--drop);
 }
 
+/* 낮은 세로 화면(320×568): 26% 는 미니맵의 아래쪽에 걸린다 */
+@media (orientation: portrait) and (max-height: 620px) {
+  .hud__guide {
+    top: 28%;
+  }
+}
+
 /* 아이템 알림: 같은 자리에 잠깐 떴다 사라진다. 긴 문구는 줄을 바꾼다 */
 .hud__note--toast {
   /* 가운데 맞춤을 left: 50% + translate 로 하면 줄바꿈 폭이 화면의 절반에 묶여 긴 알림이 좁은 화면에서 4줄이 된다.
