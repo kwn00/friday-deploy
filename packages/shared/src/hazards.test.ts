@@ -306,6 +306,21 @@ test('돌진: 몸이 띠와 똑같이 간다. 준비하는 동안 떠밀려도 �
     const go = v * Math.max(0, k + 1);
     assert.ok(Math.hypot(e.x - (h.x + Math.cos(hazardAngle(h.a)) * go), e.y - (h.y + Math.sin(hazardAngle(h.a)) * go)) < 1e-6, `${k}틱`);
   }
+  // 서서 하는 공격(광선)도 떠밀리지 않는다. 다만 되살아난 사람이 크게 밀쳐 내면 그 자리에서 이어 간다
+  const { w: w2, p: p2 } = quiet(6, 6);
+  const y2k = foe(w2, p2, 'y2k', 60, 0);
+  tick(w2, [y2k]);
+  const at = { ...w2.hazards[0]! };
+  for (let i = 0; i < 40; i++) {
+    y2k.x += 5;
+    tick(w2, [y2k]);
+  }
+  assert.deepEqual([y2k.x, y2k.y], [at.x, at.y], '광선의 축에 서 있다');
+  y2k.x += 90;
+  tick(w2, [y2k]);
+  tick(w2, [y2k]);
+  assert.equal(y2k.x, at.x + 90);
+
   const still = quiet(6, 1);
   still.p.hp = 100;
   const near = foe(still.w, still.p, 'boss_bug', 4, 0);
