@@ -11,6 +11,7 @@
  *    멀리 옮겨진 적이나 밀려난 적은 차이가 클 뿐 같은 방법으로 정확히 간다 (따로 다시 보내는 길이 없다).
  *  - 경험치: 땅에 놓여 있는 동안에는 아무것도 보내지 않는다. 새로 보이는 것, 끌려오느라 움직인 것, 없어진 것만 보낸다.
  *  - 내 체력·강화 단계, 회복·필드 아이템, 보스 체력 등: 바뀐 때에만 보낸다 (바뀌지 않았으면 1비트).
+ *  - 바닥 영역과 적의 예고 공격: 한 사람에게 한 번만 온다 (방이 고른다). 장부에 담지 않는다: 화면이 받아서 기억한다.
  *
  * 양쪽이 어긋나지 않게 하는 규칙:
  *  - 장부의 값은 모두 정수다 (자리는 고정된 격자의 칸 수). 양쪽이 같은 함수(Track.moveTo)로 고치므로 반올림 오차가 쌓이지 않는다.
@@ -25,8 +26,10 @@
  *
  * 서버 → 클라이언트 전용이다. 클라이언트가 보내는 메시지는 여전히 엄격히 검증하는 JSON 텍스트뿐이다.
  */
-import { DT } from './constants';
+import { ADR_IDS, type AdrId } from './adr';
+import { DT, shownTime } from './constants';
 import { ENEMY_IDS, FIELD_ITEM_KINDS, UPGRADE_IDS, ZONE_KINDS, weaponStats, type UpgradeId } from './content';
+import { HAZARD_KINDS } from './hazards';
 import type { Snapshot } from './protocol';
 
 /**
@@ -35,15 +38,25 @@ import type { Snapshot } from './protocol';
  * 11 (0.6.0): 진화한 무기 일곱을 무기 뒤에 붙여 패시브의 번호가 밀렸다 (UPGRADE_IDS = 무기 + 패시브)
  * 12 (0.7.0): 맞은 적 뒤에 피해·치명타, 투사체·영역 종류 바이트의 맨 위 비트(0x80)에 진화 표시, 끝에 쓰러진 적 목록(k)
  * 13 (1.1.0): 앞 장과 달라진 것만 비트로 이어 보낸다 (위의 설명). 진화한 무기 다섯이 무기 뒤에 붙어 패시브의 번호가 또 밀렸다
+ * 14 (1.2.0): zr 다음에 적의 예고 공격(d), 내 강화 단계 다음에 고른 결정(me.adr), 플레이어 줄의 맨 뒤에 살리기 게이지
  */
-const VERSION = 13;
+const VERSION = 14;
 /** 적·투사체·경험치 자리의 격자: 1/4 픽셀 */
 const GRID = 4;
 /** 시점과 플레이어 자리의 격자: 1/10 픽셀 (buildSnapshot 이 반올림하는 단위라 값이 그대로 간다) */
 const GRID10 = 10;
 /** 바닥 영역의 상대 좌표: 1/16 픽셀, 16비트 (±2047 픽셀. 영역은 한 번만 보내므로 넉넉하게) */
 const ZONE_GRID = 16;
-/** 새로 보이는 것의 자리: 시점에서의 거리를 12비트씩 (±512 픽셀). 관심 영역(420)보다 넓다 */
+/** 예고 공격의 상대 좌표: 1/8 픽셀, 14비트 (±1024 픽셀. 가장 긴 것의 끝이 닿을 만큼 멀리 있는 것까지) */
+const HAZARD_GRID = 8;
+const HAZARD_BITS = 14;
+/** 예고 공격의 종류와 결정의 번호는 4비트씩, 고른 결정의 수는 3비트 */
+const KIND_BITS = 4;
+const ADR_COUNT_BITS = 3;
+/**
+ * 새로 보이는 것의 자리: 시점에서의 거리를 12비트씩 (±512 픽셀). 관심 영역(420)보다 넓다.
+ * 그보다 멀리서 처음 실리는 것(늘 보내는 전면 장애)은 끝 값으로 잘라 싣고, 새로 실린 것이 아니라 움직인 것으로 보아 같은 장에서 바로 제자리까지 옮긴다
+ */
 const NEAR_BITS = 12;
 /**
  * 한 장 사이에 이보다 멀리(적·투사체는 120 픽셀, 시점은 48 픽셀) 옮겨 간 것은 이어지는 움직임이 아니다 (멀어진 적을 다시 데려오기 등).
@@ -231,8 +244,11 @@ class Book {
   rare: number[] = [];
   /** 내 강화 단계 (UPGRADE_IDS 순서) */
   levels = new Uint8Array(UPGRADE_IDS.length);
-  /** 받는 쪽: 풀어 둔 강화 단계 (바뀌지 않은 동안 같은 것을 돌려준다) */
+  /** 고른 결정의 번호 (ADR_IDS 의 순서) */
+  adr: number[] = [];
+  /** 받는 쪽: 풀어 둔 강화 단계와 결정 (바뀌지 않은 동안 같은 것을 돌려준다) */
   up: Partial<Record<UpgradeId, number>> = {};
+  adrIds: AdrId[] = [];
   /** 플레이어의 자리를 뺀 나머지 (자리 칸은 0) 와 자리 */
   peers: number[][] = [];
   spots: Track[] = [];
@@ -253,7 +269,12 @@ const grid = (v: number): number => Math.round(v * GRID);
 /** 시점(1/10 픽셀)을 적·경험치의 격자로 */
 const viewGrid = (v: number): number => Math.round((v * GRID) / GRID10);
 const clampByte = (v: number): number => Math.max(0, Math.min(255, Math.round(v) || 0));
+/** 부호 있는 n 비트 정수에 들어가게 자른다 / n 비트로 읽은 것의 부호를 되살린다 */
+const clampBits = (v: number, n: number): number => Math.max(-(2 ** (n - 1)), Math.min(2 ** (n - 1) - 1, Math.round(v)));
+const signBits = (v: number, n: number): number => (v << (32 - n)) >> (32 - n);
 const near = (v: number, o: number): number => o + Math.max(-2048, Math.min(2047, v - o));
+/** 새로 실린 자리가 잘린 것일 수 있는지 (12비트의 끝 값) */
+const cut = (d: number): boolean => d === -2048 || d === 2047;
 const oftenOf = (m: Snapshot['me']): number[] => [m.hp, m.xp, m.kills];
 const rareOf = (m: Snapshot['me']): number[] => [m.id, m.maxHp, m.xpNext, m.level, clampByte(m.revives), clampByte(m.overtimePay)];
 
@@ -386,6 +407,25 @@ export class SnapshotEncoder {
       w.int(id - b.zoneId);
       b.zoneId = id;
     }
+    // 적의 예고 공격도 한 번만 온다. 1/8 픽셀, 시점에서의 거리로 (하나에 13바이트쯤)
+    w.uint(s.d.length);
+    for (const d of s.d) {
+      w.int(d[0] - b.zoneId);
+      b.zoneId = d[0];
+      w.bits(d[1], KIND_BITS);
+      w.bits(clampBits((d[2] - vx / GRID10) * HAZARD_GRID, HAZARD_BITS), HAZARD_BITS);
+      w.bits(clampBits((d[3] - vy / GRID10) * HAZARD_GRID, HAZARD_BITS), HAZARD_BITS);
+      w.uint(Math.round(d[4]));
+      w.bits(d[5], 8);
+      w.uint(Math.round(d[6]));
+      w.int(d[7]);
+      w.uint(d[8]);
+      w.uint(d[9]);
+      // 시전한 적은 구역보다 먼저 생겼다: 번호의 차이로 (없으면 1비트)
+      w.flag(d[10] >= 0);
+      if (d[10] >= 0) w.int(d[0] - d[10]);
+      w.uint(d[11]);
+    }
 
     // 경험치: 움직인 것만 (몇 칸 뒤인지, 0 은 끝)
     this.edit(b.g, s.g, GEM, cx, cy);
@@ -502,6 +542,7 @@ export class SnapshotEncoder {
         const x = near(grid(r[kind.at]!), cx);
         const y = near(grid(r[kind.at + 1]!), cy);
         const n = new Track(r[0]!, tagOf(r, kind), x, y);
+        if (cut(x - cx) || cut(y - cy)) n.added = false;
         w.uint(keep + 1);
         keep = 0;
         w.flag(1);
@@ -531,6 +572,11 @@ export class SnapshotEncoder {
       b.levels[i] = lv;
       up = true;
     }
+    const adr = m.adr.slice(0, (1 << ADR_COUNT_BITS) - 1).map((id) => ADR_IDS.indexOf(id));
+    if (!same(b.adr, adr)) {
+      b.adr = adr;
+      up = true;
+    }
     w.flag(up);
     if (!up) return;
     b.rare = rare;
@@ -544,6 +590,8 @@ export class SnapshotEncoder {
       w.bits(i, 8);
       w.bits(b.levels[i]!, 8);
     }
+    w.bits(adr.length, ADR_COUNT_BITS);
+    for (const id of adr) w.bits(id, KIND_BITS);
   }
 
   private players(s: Snapshot, steps: number): void {
@@ -567,6 +615,7 @@ export class SnapshotEncoder {
         w.bits(clampByte(p[10]), 8);
         w.bits(clampByte(p[11]), 8);
         w.flag(p[12]);
+        w.bits(Math.max(0, Math.min(7, p[13])), 3);
       }
       b.peers = peers;
       b.spots = s.p.map((p) => b.spots.find((t) => t.id === p[0]) ?? new Track(p[0], 0, b.view.x, b.view.y));
@@ -646,19 +695,25 @@ export class SnapshotDecoder {
         if (id === undefined || lv === 0) throw new RangeError('bad upgrade in snapshot');
         b.up[id] = lv;
       }
+      b.adrIds = [];
+      for (let k = r.bits(ADR_COUNT_BITS); k > 0; k--) {
+        const id = ADR_IDS[r.bits(KIND_BITS)];
+        if (id === undefined) throw new RangeError('bad decision in snapshot');
+        b.adrIds.push(id);
+      }
     }
     if (b.often.length === 0 || b.rare.length === 0) throw new RangeError('snapshot without me');
     const [hp, xp, kills] = b.often as [number, number, number];
     const [id, maxHp, xpNext, level, revives, overtimePay] = b.rare as [number, number, number, number, number, number];
-    const me: Snapshot['me'] = { id, hp, maxHp, xp, xpNext, level, kills, alive, revives, overtimePay, up: b.up };
+    const me: Snapshot['me'] = { id, hp, maxHp, xp, xpNext, level, kills, alive, revives, overtimePay, up: b.up, adr: b.adrIds };
 
     const view: [number, number] = [vx / GRID10, vy / GRID10];
-    const snap: Snapshot = { t: 'snap', tick, time: Math.round(tick * DT * 10) / 10, paused, view, ack: b.ack, ackTicks: b.ackTicks, ackPhase: b.ackPhase, me, p: [], e: [], s: [], z: [], zr: [], k: [], b: [], g: [], h: [], i: [] };
+    const snap: Snapshot = { t: 'snap', tick, time: shownTime(tick * DT), paused, view, ack: b.ack, ackTicks: b.ackTicks, ackPhase: b.ackPhase, me, p: [], e: [], s: [], z: [], zr: [], d: [], k: [], b: [], g: [], h: [], i: [] };
 
     if (r.flag()) {
       b.peers = [];
       for (let n = r.bits(8); n > 0; n--) {
-        const row = [r.uint(), 0, 0, r.flag() ? -1 : 1, r.bits(1), r.bits(7), r.bits(3), r.bits(1), r.bits(8), r.bits(8), r.bits(8), Math.min(MAX_SHIELDS, r.bits(8)), r.bits(1)];
+        const row = [r.uint(), 0, 0, r.flag() ? -1 : 1, r.bits(1), r.bits(7), r.bits(3), r.bits(1), r.bits(8), r.bits(8), r.bits(8), Math.min(MAX_SHIELDS, r.bits(8)), r.bits(1), r.bits(3)];
         b.peers.push(row);
       }
       b.spots = b.peers.map((p) => b.spots.find((t) => t.id === p[0]) ?? new Track(p[0]!, 0, vx, vy));
@@ -682,10 +737,9 @@ export class SnapshotDecoder {
     const cy = viewGrid(vy);
     b.e = edit(r, b, b.e, ENEMY, cx, cy);
     for (const t of b.e) {
-      if (t.added) {
-        t.added = false;
-        if (t.tag >= ENEMY_IDS.length) throw new RangeError('unknown enemy type');
-      } else move(r, b, t, steps);
+      if (t.tag >= ENEMY_IDS.length) throw new RangeError('unknown enemy type');
+      if (t.added) t.added = false;
+      else move(r, b, t, steps);
       snap.e.push([t.id, t.tag, t.x / GRID, t.y / GRID, 0, t.frozen ? 1 : 0, 0, 0]);
     }
     for (let i = -1, n = r.uint(); n > 0; n = r.uint()) {
@@ -730,6 +784,14 @@ export class SnapshotDecoder {
     for (let n = count(); n > 0; n--) {
       b.zoneId += r.int();
       snap.zr.push(b.zoneId);
+    }
+    for (let n = count(); n > 0; n--) {
+      b.zoneId += r.int();
+      const kind = r.bits(KIND_BITS);
+      if (kind >= HAZARD_KINDS.length) throw new RangeError('unknown hazard kind');
+      const x = view[0] + signBits(r.bits(HAZARD_BITS), HAZARD_BITS) / HAZARD_GRID;
+      const y = view[1] + signBits(r.bits(HAZARD_BITS), HAZARD_BITS) / HAZARD_GRID;
+      snap.d.push([b.zoneId, kind, x, y, r.uint(), r.bits(8), r.uint(), r.int(), r.uint(), r.uint(), r.flag() ? b.zoneId - r.int() : -1, r.uint()]);
     }
 
     b.g = edit(r, b, b.g, GEM, cx, cy);
@@ -802,10 +864,14 @@ function edit(r: Reader, b: Book, list: Track[], kind: ListKind, cx: number, cy:
     }
     const id = (out[out.length - 1]?.id ?? 0) + r.int();
     const tag = r.bits(kind.tagBits);
-    const x = cx + ((r.bits(NEAR_BITS) << (32 - NEAR_BITS)) >> (32 - NEAR_BITS));
-    const y = cy + ((r.bits(NEAR_BITS) << (32 - NEAR_BITS)) >> (32 - NEAR_BITS));
+    const dx = signBits(r.bits(NEAR_BITS), NEAR_BITS);
+    const dy = signBits(r.bits(NEAR_BITS), NEAR_BITS);
+    const x = cx + dx;
+    const y = cy + dy;
     b.sum = (b.sum + x + y * 3) | 0;
-    out.push(new Track(id, tag, x, y));
+    const t = new Track(id, tag, x, y);
+    if (cut(dx) || cut(dy)) t.added = false;
+    out.push(t);
     if (out.length > MAX_LIST) throw new RangeError('snapshot list too long');
   }
   keep(list.length - i);

@@ -1,6 +1,6 @@
 /** 게임 이름은 여기 한 곳에서만 관리한다. */
 export const GAME_TITLE = 'FRIDAY DEPLOY';
-export const GAME_TAGLINE = '금요일 저녁 배포에서 살아남기';
+export const GAME_TAGLINE = '금요일 저녁 배포';
 
 /**
  * 14 (0.4.0 에서 한 번): 새 영역·투사체 종류(물결 wave, 감시 새 watch), 시작 무기(hello.starter, 대기실의 starter 메시지, roster 의 start)
@@ -10,11 +10,18 @@ export const GAME_TAGLINE = '금요일 저녁 배포에서 살아남기';
  * 18 (0.8.0): 스테이지 (hello.stage, 대기실의 stage 메시지, roster 의 stage), 스테이지별 순위표, 새 적 아홉 (적 번호를 뒤에 붙였다)
  * 19 (0.9.0): 캐릭터 (hello.char, 대기실의 char 메시지, roster 의 char)
  * 20 (1.1.0): 스냅샷은 앞 장과 달라진 것만 보낸다 (스냅샷 형식 13), 진화한 무기 다섯을 무기 뒤에 붙여 패시브의 통신 번호가 밀렸다
+ * 21 (1.2.0): 적의 예고 공격(스냅샷의 d), 고른 결정(me.adr), 쓰러진 동료 살리기의 게이지(p 줄의 맨 뒤) (스냅샷 형식 14).
+ *   새 메시지 adr·ticket(서버)과 opened(화면. chest 가 실어 준 상자 번호를 돌려보낸다), 판 끝(over)의 won·report. 적 셋과 필드 아이템 '원인'을 목록 뒤에 붙였다
  */
-export const PROTOCOL_VERSION = 20;
+export const PROTOCOL_VERSION = 21;
 
 export const TICK_RATE = 20; // 서버 시뮬레이션 Hz
 export const DT = 1 / TICK_RATE;
+/**
+ * 화면에 보내는 판의 시간(0.1초 단위). 반올림하지 않고 내린다: 29:59.95 를 30:00 이라고 하면, 화면이 버그가 치워지기 한 장면 전에
+ * 30:00 의 일(배포 성공, 알림)을 하고, 이긴 판의 마지막 장면에도 못 이긴 판의 알림이 뜬다. 스냅샷을 푸는 쪽(codec.ts)도 같은 것을 쓴다
+ */
+export const shownTime = (time: number): number => Math.floor(time * 10 + 1e-6) / 10;
 
 export const MAX_PLAYERS_PER_ROOM = 4;
 export const NAME_MAX_LEN = 12;
@@ -156,6 +163,21 @@ export const MAX_GEMS = 400;
 export const MAX_CHESTS = 20;
 /** 한 대 맞은 뒤, 레벨업을 고른 뒤, 상자를 연 뒤 무적인 시간(초) (뱀서 Invulnerability Time 240ms) */
 export const INVULN_SECONDS = 0.24;
+/**
+ * 처음 EARLY_TIME 초 동안은 맞은 뒤의 무적이 EARLY_INVULN 초로 길다 (1.2.0. hazards.ts 의 hitInvuln).
+ * 처음 온 사람은 버그 떼에 닿은 채로 0.24초마다 맞다가 까닭을 모르고 쓰러졌다
+ */
+export const EARLY_TIME = 180;
+export const EARLY_INVULN = 0.5;
+/** 레벨업·결정을 고른 뒤 무적인 시간(초) (1.2.0. hazards.ts 의 pickInvuln). 창을 닫자마자 예고해 둔 공격이 터지지 않게 */
+export const PICK_INVULN_SECONDS = 0.6;
+/** 못 이긴 판: 30:00 에 적이 모두 사라진 뒤 월요일 아침이 오기까지의 시간(초) (1.2.0. sim.ts 의 spawnEnemies) */
+export const MONDAY_GRACE = 6;
+/**
+ * 혼자 하는 판에서 보물상자를 열면 이만큼(초) 월드가 멈춰 상자 창을 보여 준다 (1.2.0. sim.ts 의 openChest, Player.opening).
+ * 화면이 다 봤다고 알리면(opened) 바로, 알리지 않아도 이 시간이 지나면 저절로 이어진다
+ */
+export const CHEST_OPENING_SECONDS = 6;
 /** 투사체·소환물(고양이) 수의 상한. 넘으면 새로 쏘지 않는다 (서버 CPU 와 전송량을 묶어 둔다) */
 export const MAX_SHOTS = 320;
 /** 피해를 주는 바닥 영역(웅덩이, 발자국) 수의 상한 */

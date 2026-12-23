@@ -14,6 +14,8 @@ export interface ShareFacts {
   level: number;
   /** 순위표에 올랐을 때만 */
   place?: { kind: BoardKind; rank: number } | null;
+  /** 전면 장애를 쓰러뜨리고 이긴 채로 끝났다 (1.2.0) */
+  won?: boolean;
 }
 
 /** "FRIDAY DEPLOY · 금요일 사무실 18:32 · 시니어 개발자 · 버그 2,310마리 · Lv.41 · 혼자 3위" */
@@ -26,6 +28,7 @@ export function shareText(f: ShareFacts): string {
   return [
     GAME_TITLE,
     run,
+    ...(f.won ? ['🚨 무중단 배포'] : []),
     CHARACTERS[f.char].name,
     `버그 ${n(f.kills).toLocaleString('ko-KR')}마리`,
     `Lv.${n(f.level)}`,

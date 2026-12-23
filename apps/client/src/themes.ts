@@ -12,7 +12,7 @@
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 화면에 입히는 것은 apply-theme.ts 가 한다.
  */
 import type { FloorTexture, PropSet } from './floor';
-import { GAME_TAGLINE, THEME_IDS, type StageId, type ThemeId } from '@friday-deploy/shared';
+import { GAME_TAGLINE, STAGE_TIME, THEME_IDS, type StageId, type ThemeId } from '@friday-deploy/shared';
 import { CHARACTER_ART } from './art';
 import type { CharacterId } from '@friday-deploy/shared';
 import { CHRISTMAS_MUSIC, NEWYEAR_MUSIC, type MusicId, type Track } from './sounds';
@@ -82,7 +82,7 @@ export interface Theme {
   id: ThemeId;
   /** 사람이 읽는 이름 (나중에 관리자 화면에서 보여줄 것) */
   label: string;
-  /** 타이틀 화면 제목 아래 문구 */
+  /** 타이틀 화면 제목 아래 문구: 언제의 배포인지와 이 게임의 목표 (GOAL). 처음 온 사람이 무엇을 하는 게임인지 아는 한 줄이다 */
   tagline: string;
   ui: UiColors;
   /** 게임 바닥 (캔버스). 스테이지에 따로 정한 바닥(STAGE_FLOORS)이 있으면 그것을 쓴다 */
@@ -97,10 +97,13 @@ export interface Theme {
   music: Partial<Record<MusicId, Track>>;
 }
 
+/** 문구의 뒤쪽: 어느 테마든 목표는 같다 */
+const GOAL = `${STAGE_TIME / 60}분 버티면 퇴근`;
+
 const DEFAULT: Theme = {
   id: 'default',
   label: '기본',
-  tagline: GAME_TAGLINE,
+  tagline: `${GAME_TAGLINE}, ${GOAL}`,
   ui: {
     bg: '#1e1e2e',
     'bg-2': '#181825',
@@ -179,7 +182,7 @@ const CHRISTMAS: Theme = {
   ...DEFAULT,
   id: 'christmas',
   label: '크리스마스',
-  tagline: '크리스마스 이브 배포에서 살아남기',
+  tagline: `크리스마스 이브 배포, ${GOAL}`,
   ui: {
     ...DEFAULT.ui,
     bg: '#14232a',
@@ -243,7 +246,7 @@ const NEWYEAR: Theme = {
   ...DEFAULT,
   id: 'newyear',
   label: '신년',
-  tagline: '새해 첫 배포에서 살아남기',
+  tagline: `새해 첫 배포, ${GOAL}`,
   ui: {
     bg: '#141a3c',
     'bg-2': '#0d1230',
@@ -273,8 +276,8 @@ const NEWYEAR: Theme = {
     glyphColors: ['#5a4a5c', '#3a4176'],
     glyphs: ['1/1', '++', '+1', 'new', '365', 'init', '</>', '[]', '=>', '#!', '::', '()'],
   },
-  // 색종이: 금색이 대부분이고 빨강은 여섯 조각에 하나. 적(분홍 빨강)·빨간 경험치와 헷갈리지 않게 주황에 가까운 붉은색이고,
-  // 게임 속 물건과 달리 외곽선이 없고 작다. 눈보다 크게 보이니 수는 조금 적게
+  // 색종이: 금색이 대부분이고 빨강은 여섯 조각에 하나. 적(분홍 빨강)과 헷갈리지 않게 주황에 가까운 붉은색이고,
+  // 게임 속 물건(금빛 경험치 등)과 달리 외곽선이 없고 작다. 눈보다 크게 보이니 수는 조금 적게
   weather: {
     density: 2,
     colors: ['#ffd25e', '#f0b23c', '#ffe9b0', '#ffd25e', '#f0b23c', '#d2532f'],

@@ -10,8 +10,8 @@ const BOSS = ENEMY_IDS.indexOf('boss_bug');
 function snap(tick: number, over: Partial<Snapshot> = {}, me: Partial<Snapshot['me']> = {}): Snapshot {
   return {
     t: 'snap', tick, time: tick / 20, paused: false, view: [0, 0], ack: 0, ackTicks: 0, ackPhase: 0,
-    me: { id: 1, hp: 100, maxHp: 100, xp: 0, xpNext: 6, level: 1, kills: 0, alive: true, revives: 0, overtimePay: 0, up: {}, ...me },
-    p: [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0]], e: [], s: [], z: [], zr: [], k: [], b: [], g: [], h: [], i: [],
+    me: { id: 1, hp: 100, maxHp: 100, xp: 0, xpNext: 6, level: 1, kills: 0, alive: true, revives: 0, overtimePay: 0, up: {}, adr: [], ...me },
+    p: [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0]], e: [], s: [], z: [], zr: [], d: [], k: [], b: [], g: [], h: [], i: [],
     ...over,
   };
 }
@@ -90,7 +90,7 @@ test('sound: 지우기 영역을 실은 스냅샷이 화면에 나오지 않고 
 
 test('sound: 쓰러져 있으면 근처의 경험치가 사라져도 내 소리를 내지 않는다', () => {
   const c = new SoundCues();
-  const dead: Snapshot['p'] = [[1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]];
+  const dead: Snapshot['p'] = [[1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]];
   assert.deepEqual(ids(c.diff(snap(1, { p: dead, g: [[1, 5, 0, 0]] }, { alive: false }), snap(2, { p: dead }, { alive: false }))), []);
 });
 
@@ -98,14 +98,30 @@ test('sound: 맞음, 쓰러짐, 되살아남, 동료가 쓰러짐', () => {
   const c = new SoundCues();
   assert.deepEqual(ids(c.diff(snap(1), snap(2, {}, { hp: 90 }))), ['hurt']);
   assert.deepEqual(ids(c.diff(snap(2, {}, { hp: 10 }), snap(3, {}, { hp: 0, alive: false }))), ['down']);
-  const revived: Snapshot['p'] = [[1, 0, 0, 1, 1, 50, 0, 1, 0, 0, 0, 0, 0]];
+  const revived: Snapshot['p'] = [[1, 0, 0, 1, 1, 50, 0, 1, 0, 0, 0, 0, 0, 0]];
   assert.deepEqual(ids(c.diff(snap(3), snap(4, { p: revived }))), ['revive']);
-  const mate = (alive: number): Snapshot['p'] => [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0], [2, 50, 0, 1, alive, 0, 0, 0, 0, 0, 0, 0, 0]];
+  const mate = (alive: number): Snapshot['p'] => [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0], [2, 50, 0, 1, alive, 0, 0, 0, 0, 0, 0, 0, 0, 0]];
   assert.deepEqual(ids(c.diff(snap(4, { p: mate(1) }), snap(5, { p: mate(0) }))), ['mateDown']);
+  assert.deepEqual(ids(c.diff(snap(5, { p: mate(0) }), snap(6, { p: mate(1) }))), ['revive'], '동료를 살렸다');
 });
 
-test('sound: 30분이 되는 순간 한 번', () => {
+test('sound: 30:00 에 한꺼번에 치워진 적은 쓰러진 소리를 내지 않는다 (배포 성공의 소리가 따로 난다)', () => {
   const c = new SoundCues();
-  assert.deepEqual(ids(c.diff(snap(1, { time: STAGE_TIME - 0.1 }), snap(2, { time: STAGE_TIME }))), ['monday']);
-  assert.deepEqual(ids(c.diff(snap(2, { time: STAGE_TIME }), snap(3, { time: STAGE_TIME + 0.1 }))), []);
+  const e: Snapshot['e'] = [[10, BUG, 20, 0, 0, 0, 0, 0], [20, BOSS, 40, 0, 0, 0, 0, 0]];
+  assert.deepEqual(ids(c.diff(snap(1, { time: STAGE_TIME - 0.1, e }), snap(2, { time: STAGE_TIME }))), []);
+  assert.deepEqual(ids(c.diff(snap(3, { time: 100, e }), snap(4, { time: 100.1 }))), ['kill', 'bossKill'], '다른 때에는 쓰러진 것이다');
+});
+
+test('sound: 월요일 아침은 나타난 순간 한 번 (보스 경보 대신)', () => {
+  const c = new SoundCues();
+  const monday = ENEMY_IDS.indexOf('monday');
+  const one: Snapshot['e'] = [[30, monday, 200, 0, 0, 0, 0, 0]];
+  assert.deepEqual(ids(c.diff(snap(1, { time: STAGE_TIME + 5.9 }), snap(2, { time: STAGE_TIME + 6, e: one }))), ['monday']);
+  assert.deepEqual(ids(c.diff(snap(2, { time: STAGE_TIME + 6, e: one }), snap(3, { time: STAGE_TIME + 7, e: [...one, [31, monday, 100, 0, 0, 0, 0, 0]] }))), []);
+});
+
+test('sound: 전면 장애는 멀리서 쓰러져도 쓰러진 소리를 낸다 (늘 오는 적이라 사라진 것이 곧 쓰러진 것이다)', () => {
+  const c = new SoundCues();
+  const e: Snapshot['e'] = [[40, ENEMY_IDS.indexOf('outage'), 900, 0, 0, 0, 0, 0]];
+  assert.deepEqual(ids(c.diff(snap(1, { e }), snap(2))), ['bossKill']);
 });

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  ADR_TIMES,
   DT,
+  EARLY_TIME,
   ownedUpgrades,
   upgradesOf,
   ENEMY_IDS,
@@ -379,6 +381,8 @@ test('패시브: 테스트 커버리지는 받는 피해를 줄이고, 워라밸
     const { w, p } = quietWorld(85);
     p.up = { test_coverage: armor };
     p.cd.console_log = 1e9;
+    w.tick = EARLY_TIME / DT; // 처음 3분은 맞은 뒤의 무적이 길다
+    p.adrNo = ADR_TIMES.length;
     const e = enemy(9500, p.x + 3, p.y, 'bug');
     for (let i = 0; i < 20; i++) {
       e.x = p.x + 3;

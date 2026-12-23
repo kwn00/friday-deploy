@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { STAGE_TIME } from '@friday-deploy/shared';
-import { keptOnRestart, resultHead } from './result';
+import { keptOnRestart, resultHead, resultRows } from './result';
 
 test('결과 화면: 30분을 버티면 성공, 그 전에 쓰러지면 실패로 보인다', () => {
   assert.equal(resultHead(STAGE_TIME - 1, false, false).cleared, false);
@@ -65,4 +65,27 @@ test('결과 화면: 서버가 다시 시작돼서 끝난 판은 실패가 아�
   for (const why of ['pending', 'notBest']) assert.equal(keptOnRestart(false, why), true, why);
   // 순위표 밖은 저장되지 않았을 수도 있고, 이유가 없으면 모르는 것이다
   for (const why of ['short', 'watched', 'late', 'outside', undefined, null, 1, 'toString']) assert.equal(keptOnRestart(false, why), false, String(why));
+});
+
+test('결과 화면: 전면 장애를 이기고 끝난 판은 무중단 배포다 (1.2.0)', () => {
+  const won = resultHead(STAGE_TIME, false, true, undefined, true);
+  assert.deepEqual([won.cleared, won.restarted, won.title, won.sub], [true, false, 'Zero downtime', '무중단 배포! 월요일엔 커피부터 마셔요']);
+  assert.match(resultHead(700, false, true, undefined, true).sub, /함께 무중단 배포.*들어온\s뒤부터/);
+  assert.match(resultHead(700, true, true, undefined, true).sub, /^동료가/);
+  assert.equal(resultHead(STAGE_TIME, false, true).title, 'Deploy succeeded', '못 이기고 버틴 판은 그대로');
+});
+
+test('결과 화면: 막 떴을 때의 누르기와 누르고 있던 Enter 로 다음 판이 시작되지 않는다 (main.ts 에 이어 붙인 자리. 1.2.0)', () => {
+  const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
+  const guard = main.slice(main.indexOf('function guardResult('), main.indexOf('함께 하던 방이 서버와 함께 사라졌으면 돌아갈 대기실이 없다'));
+  assert.match(guard, /guardedAt = performance\.now\(\);\s+offersReadyAt = guardedAt \+ OFFER_GUARD_MS/);
+  assert.match(guard, /performance\.now\(\) >= offersReadyAt\) return;\s+e\.preventDefault\(\);/);
+  assert.match(guard, /e\.repeat && \(e\.key === 'Enter' \|\| e\.key === ' '\)\) e\.preventDefault\(\)/);
+  assert.match(main, /if \(next === 'over'\) guardResult\(\);/);
+});
+
+test('결과의 세 숫자: 쉬운 이름과 쉼표로 적는다. 관전만 한 사람에게 버틴 시간이라고 하지 않는다', () => {
+  assert.deepEqual(resultRows({ time: 1800.9, kills: 19107, level: 75 }, false), [['버틴 시간', '30:00'], ['잡은 버그', '19,107'], ['레벨', '75']]);
+  assert.deepEqual(resultRows({ time: 61, kills: 0, level: 1 }, true)[0], ['지켜본 시간', '01:01']);
+  assert.deepEqual(resultRows({ time: Number.NaN, kills: undefined as unknown as number, level: -1 }, false).map((r) => r[1]), ['00:00', '0', '0']);
 });

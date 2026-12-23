@@ -1,6 +1,8 @@
 import { NAME_MAX_LEN, ROOM_CODE_ALPHABET, ROOM_CODE_LEN } from './constants';
+import type { AdrId } from './adr';
 import { CHARACTER_IDS, type CharacterId } from './characters';
 import { DEFAULT_STAGE, STAGE_IDS, STARTER_WEAPONS, isStageId, type OwnedUpgrade, type StageId, type UpgradeId, type WeaponId } from './content';
+import type { TicketKind } from './ticket';
 
 /* ───────────── Client → Server ─────────────
  * 클라이언트는 "의도(intent)"만 보낸다. 좌표·체력·경험치·점수 같은 상태는 절대 받지 않는다. */
@@ -23,13 +25,20 @@ export type ClientMsg =
    */
   | { t: 'resume'; v: number; token: string; key: string }
   | { t: 'input'; seq: number; dx: number; dy: number }
+  /** 지금 떠 있는 창(레벨업이나 결정)의 카드 하나를 고른다 (0 부터) */
   | { t: 'pick'; choice: number }
   /**
-   * 지금 떠 있는 레벨업 선택지를 새로 뽑아 달라는 요청. 남은 횟수와 새 선택지는 서버가 정한다.
-   * level: 새로고침하려는 선택지의 레벨 (서버가 levelup 에 실어 준 값 그대로). 시간이 다 되어 서버가 대신 고르고 다음 레벨업으로
+   * 지금 떠 있는 선택지를 새로 뽑아 달라는 요청. 남은 횟수와 새 선택지는 서버가 정한다.
+   * level: 새로고침하려는 창의 열쇠 (서버가 levelup 의 level, adr 의 key 에 실어 준 값 그대로). 시간이 다 되어 서버가 대신 고르고 다음 레벨업으로
    * 넘어간 뒤에 늦게 도착한 새로고침이, 아직 보지도 못한 다음 선택지에 쓰이지 않게 한다 (서버는 자기 값과 같을 때만 받는다)
    */
   | { t: 'reroll'; level: number }
+  /**
+   * 보물상자 창을 다 봤다 (1.2.0, 혼자 하는 판): 멈춰 둔 월드를 바로 이어 달라는 뜻이다.
+   * no: 그 상자의 번호 (서버가 chest 의 no 에 실어 준 값 그대로). 늦게 도착한 것이 그사이 열린 다음 상자의 창을 닫지 않게 한다 (서버는 자기 값과 같을 때만 받는다).
+   * 보내지 않아도 CHEST_OPENING_SECONDS 뒤에 저절로 이어진다. 열린 상자가 없을 때 온 것은 서버가 조용히 무시한다 (늦게 왔거나 두 번 누른 것)
+   */
+  | { t: 'opened'; no: number }
   /** 페어 방의 호스트가 대기실에서 게임을 시작한다. */
   | { t: 'start' }
   /**
@@ -122,6 +131,10 @@ export interface LeaderboardEntry {
   at: number;
   /** 기록을 세운 게임 버전 (x.y.z). 이 값을 남기기 전의 기록에는 없다 */
   version?: string;
+  /** names 와 같은 순서의 개인별 결정(ADR). 이 값을 남기기 전(1.2.0 전)의 기록에는 없다 */
+  adrsBy?: AdrId[][];
+  /** 전면 장애를 쓰러뜨리고 30분을 채운 판. 아니거나 1.2.0 전의 기록이면 없다 */
+  sev1?: true;
 }
 
 /** GET /api/leaderboard?board=<BoardId>&season=N 의 응답 (season 을 빼면 지금 시즌) */
@@ -250,16 +263,18 @@ export interface Snapshot {
     /** 야근 수당을 받은 횟수 (강화를 모두 마친 뒤의 레벨업. 모든 무기의 피해량이 오른다) */
     overtimePay: number;
     up: Partial<Record<UpgradeId, number>>;
+    /** 이번 판에 고른 결정 (고른 순서. 1.2.0) */
+    adr: readonly AdrId[];
   };
   /**
    * 같은 방의 플레이어. 거리와 상관없이 전부 포함 (아군 위치는 비밀이 아니다).
    * [id, x, y, face, alive(0|1), hp 비율(0..100), 돌고 있는 러버덕 수, 되살아난 직후 무적(0|1),
    *  러버덕(코드 리뷰) 반경(px), 각속도(×10 rad/s), 방화벽(방해 금지 모드) 반경(px, 없으면 0), 2단계 인증 방패 수(0~3, 보안 키는 0~5),
-   *  맞은 직후 무적(0|1: 깜빡여 그린다)].
+   *  맞은 직후 무적(0|1: 깜빡여 그린다), 쓰러진 동료를 살리는 게이지(0~7. raise.ts)].
    * alive 가 0 이면 그 자리에 묘비가 있다. 관전으로 합류해 몸이 없는 사람은 들어 있지 않다 (나 자신이라도).
    * 러버덕은 서버가 위치를 보내지 않는다: 클라이언트가 같은 반경·각속도·시간으로 같은 자리를 계산해 매끄럽게 그린다.
    */
-  p: [number, number, number, number, number, number, number, number, number, number, number, number, number][];
+  p: [number, number, number, number, number, number, number, number, number, number, number, number, number, number][];
   /**
    * [id, enemyTypeIndex, x, y, 이번 틱에 맞았는지(0|1), 얼어 있는지(0|1), 이번 틱에 입은 피해(정수, 맞지 않았으면 0), 치명타가 있었는지(0|1)].
    * 피해는 화면의 피해 숫자에만 쓴다 (체력은 보내지 않는다)
@@ -279,7 +294,14 @@ export interface Snapshot {
   z: [number, number, number, number, number, number, number, number][];
   /** 수명보다 일찍 없어진 영역의 id (멈췄을 때 날아간 커밋 히스토리). 클라이언트는 그리던 것을 지운다 */
   zr: number[];
-  /** 경험치 [id, x, y, 색 단계(0 파랑: 2 이하, 1 초록: 9 이하, 2 빨강)] */
+  /**
+   * 적의 예고 공격 [id, 종류 번호(HAZARD_KINDS 의 순서), x, y, r, 방향 a(0~255), 길이 len, 추가 값 ex(-128~127), 예고 틱 수, 때리는 틱 수,
+   * 시전한 적의 id (없으면 -1), 나이(틱: 이 스냅샷의 틱 - 생긴 틱)] (1.2.0). 뜻은 hazards.ts 의 HazardShape, 푸는 것은 hazardOf.
+   * 구역은 생긴 뒤 바뀌지 않으므로 한 사람에게 한 번만 보낸다: 새로 생겼거나, 걸어 들어와 가까워졌거나, 다시 붙은 연결이면.
+   * 일찍 없어지면(시전자가 쓰러졌다) zr 에 id 가 온다
+   */
+  d: [number, number, number, number, number, number, number, number, number, number, number, number][];
+  /** 경험치 [id, x, y, 색 단계(0 파랑: 2 이하, 1 초록: 9 이하, 2 금빛)] */
   g: [number, number, number, number][];
   /** 회복 아이템 [id, x, y] */
   h: [number, number, number][];
@@ -303,6 +325,62 @@ export interface RosterPlayer {
   char?: CharacterId;
 }
 
+/** 결정(ADR) 창 (1.2.0). 새로고침한 뒤에도 같은 메시지로 새 카드를 보낸다 */
+export interface AdrMsg {
+  t: 'adr';
+  /** 이번 판의 몇 번째 결정인지 (1~4) */
+  n: number;
+  choices: AdrId[];
+  /** 남은 선택 시간(초). 지나면 서버가 첫 장을 고른다 */
+  timeout: number;
+  /** 이 창의 열쇠: 새로고침할 때 그대로 돌려보낸다 (ADR_KEY + n) */
+  key: number;
+  /** 이번 판에 남은 새로고침 수 (레벨업과 같이 쓴다)와, 지금 새로고침할 수 있는지 */
+  rerolls: number;
+  rerollable: boolean;
+}
+
+/**
+ * 장애 티켓 (1.2.0). 방의 모두에게 간다. 화면을 위한 것이다: 판정은 서버가 사람의 자리로 한다.
+ * state: new 새로 생겼다 / step 조금 찼다 (모르던 티켓이면 이어서 그린다: 이어받기, 도중 합류) / done 해냈다 / fail 시간이 다 됐다 /
+ * off 결전이 시작돼서 치웠다 (못 한 것이 아니다: 화면은 알리지 않고 지우기만 한다)
+ */
+export interface TicketMsg {
+  t: 'ticket';
+  state: 'new' | 'step' | 'done' | 'fail' | 'off';
+  kind: TicketKind;
+  /** 가야 할 자리들 [x, y] (정수)과 자리 하나의 반경(px) */
+  points: [number, number][];
+  r: number;
+  /** 남은 시간(초) */
+  left: number;
+  /** 진행 (0~16). guard 는 찬 칸 수(TICKET_STEPS 가 가득), deliver 는 들른 수, collect 는 들른 자리의 비트 (어느 것이 남았는지 그리려고) */
+  got: number;
+}
+
+/**
+ * 장애 회고 (1.2.0): 결과 화면에 보여 줄 것. 세는 것은 report.ts. 순위·서명·DB 에는 쓰지 않는다. 모두 0 이상의 정수다.
+ * 화면은 번호의 범위와 길이를 확인하고, 어긋난 칸만 빼고 쓴다
+ */
+export interface Postmortem {
+  /** 준 피해 [번호(DEALT_IDS 의 순서), 피해], 많은 것부터 */
+  dealt: [number, number][];
+  /** 나를 쓰러뜨린 것 [적 번호(ENEMY_IDS 의 순서. 주인이 없는 장애 알림이면 -1), 공격(0 닿음, 그 밖에는 HAZARD_KINDS 의 번호 + 1)]. 쓰러지지 않았으면 없다 */
+  killer?: [number, number];
+  /** 받은 피해의 합과 그 가운데 마지막 10초의 몫 */
+  taken: number;
+  lastTen: number;
+  /** 분마다 처치 수 (최대 30칸: 30분 뒤의 것은 마지막 칸에 더한다) */
+  pace: number[];
+  /** 진화 [무기 번호(WEAPON_IDS 의 순서), 초]와 결정 [번호(ADR_IDS 의 순서), 초], 일어난 순서 */
+  evo: [number, number][];
+  adr: [number, number][];
+  /** 전면 장애 [나타난 초, 쓰러뜨린 초(못 쓰러뜨렸으면 0)]. 만나지 않았으면 없다 */
+  outage?: [number, number];
+  /** 이번 판에 닫은 티켓 수 */
+  tickets: number;
+}
+
 export type ServerMsg =
   /**
    * code: 페어 방 코드 (솔로는 빈 문자열).
@@ -324,18 +402,26 @@ export type ServerMsg =
    * (false 면 올릴 수 있는 것이 이미 다 나와 있다: 새로고침해도 횟수만 줄어서 서버가 받지 않는다)
    */
   | { t: 'levelup'; offers: Offer[]; timeout: number; level: number; rerolls: number; rerollable: boolean }
-  /** 보물상자를 열었다: 한 단계씩 오른 것들 (같은 것이 여러 번 있을 수 있다)과, 올릴 것이 없어 대신 찬 체력 (가득 채운 양) */
-  | { t: 'chest'; items: UpgradeId[]; heal: number }
+  | AdrMsg
+  | TicketMsg
+  /**
+   * 보물상자를 열었다 (강화가 하나라도 든 것. 빈 상자는 refill 로 알린다). no: 이번 판에 연 몇 번째 상자인지 (다 봤다고 알릴 때 돌려보낸다). 한 단계씩 오른 것들 (같은 것이 여러 번 있을 수 있다)과 저마다 오른 뒤의 단계 (items 와 같은 차례. 진화는 1),
+   * 올릴 것이 모자라 빈 칸 대신 받은 야근 수당의 횟수(pay)와 그때 찬 체력 (가득 채운 양)
+   */
+  | { t: 'chest'; no: number; items: UpgradeId[]; levels: number[]; pay: number; heal: number }
+  /** 동료가 보물상자에서 무기를 진화시켰다 (1.2.0, 함께 하기. 화면의 축하용): 누가(플레이어 id), 무엇으로. 나 자신의 것은 chest 로만 온다 */
+  | { t: 'evolved'; by: number; id: WeaponId }
   /**
    * 누군가 자석을 주웠다 (방의 모두에게 간다). by: 주운 사람의 플레이어 id, gems: 그때 끌어당기기 시작한 경험치의 수.
    * 화면의 알림용이다: 끌어당기는 것은 서버가 한다
    */
   | { t: 'magnet'; by: number; gems: number }
   /**
-   * 강화를 모두 마친 뒤 레벨업했다: 체력을 가득 채운 양(hp)과, 이번에 야근 수당을 받았으면 지금까지 받은 횟수(overtimePay).
+   * 강화를 모두 마친 뒤 레벨업했거나 보물상자를 열었다: 체력을 가득 채운 양(hp)과, 이번에 야근 수당을 받았으면 지금까지 받은 횟수(overtimePay).
+   * chest: 보물상자면 이번에 받은 수당의 횟수 (수당을 다 받은 뒤면 0). 레벨업이면 없다 (한 번에 하나다).
    * 화면의 알림용이다 (체력과 수당 횟수는 스냅샷이 보낸다)
    */
-  | { t: 'refill'; hp: number; overtimePay?: number }
+  | { t: 'refill'; hp: number; overtimePay?: number; chest?: number }
   /**
    * stage: 이 판의 스테이지. 자리를 비운 사이 끝난 판의 결과는 사람 목록(roster)보다 먼저 가고, 그 목록에는 이미 다음 판의 스테이지가 있을 수 있다.
    * place: 이번 판이 순위표에 올랐을 때의 순위 (오르지 못했으면 없음).
@@ -344,8 +430,10 @@ export type ServerMsg =
    * 관전만 했다는 것(unranked: 'watched')은 언제나 알려 준다.
    * cleared: 이 판이 30분(STAGE_TIME)을 버텼다. 도중에 들어온 사람의 result.time 은 본인이 함께 한 시간이라 그것만으로는 알 수 없다.
    * 결과 화면의 제목에만 쓴다 (순위와 공유하는 글은 result 로 정한다). 모르는 화면은 무시하면 되므로 통신 버전을 올리지 않았다
+   * won: 전면 장애를 쓰러뜨리고 30:00 을 맞아 이긴 채로 끝났다 (1.2.0. 그때 살아 있던 판의 모두에게).
+   * report: 받는 사람의 장애 회고 (1.2.0. 관전만 한 사람에게는 없다)
    */
-  | { t: 'over'; result: RunResult; sig: string; stage: StageId; place?: { board: BoardId; rank: number }; unranked?: UnrankedReason; restart?: true; cleared?: true }
+  | { t: 'over'; result: RunResult; sig: string; stage: StageId; place?: { board: BoardId; rank: number }; unranked?: UnrankedReason; restart?: true; cleared?: true; won?: true; report?: Postmortem }
   | { t: 'pong'; ts: number }
   | { t: 'error'; code: string };
 
@@ -478,6 +566,9 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       if (!isInt(o.level, 0, 1_000_000)) return null;
       return { t: 'reroll', level: o.level };
     }
+    case 'opened':
+      if (!isInt(o.no, 0, 1_000_000)) return null;
+      return { t: 'opened', no: o.no };
     case 'start':
       return { t: 'start' };
     case 'starter': {

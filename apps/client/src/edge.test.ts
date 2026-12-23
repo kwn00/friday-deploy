@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EDGE_MAX_CHESTS, edgeSpot, hiddenAt, pickEdgeTargets, placeEdge, type Box } from './edge';
+import { FIELD_ITEM_KINDS } from '@friday-deploy/shared';
+import { EDGE_MAX, EDGE_MAX_CHESTS, EDGE_RANK, edgeSpot, edgeWanted, hiddenAt, pickEdgeTargets, placeEdge, tagAbove, type Box } from './edge';
 
 /** 400×800 화면 (세로 휴대폰), 가운데 (200, 400) */
 const W = 400;
@@ -66,7 +67,7 @@ test('edge: 노치·여백을 뺀 영역 안에, 캐릭터에서 너무 가깝�
   assert.deepEqual(p, [200, 340]);
 });
 
-test('edge: 필드 아이템은 모두, 보물상자는 가까운 것만. 먼 것부터 그린다', () => {
+test('edge: 필드 아이템 다음에 보물상자는 가까운 셋만. 먼 것부터 그린다', () => {
   const item = (id: number, x: number, chest = false): { id: number; x: number; y: number; chest: boolean } => ({ id, x, y: 0, chest });
   const items = [item(1, 900), item(2, -700), ...[100, 300, 500, 700, 1100].map((x, i) => item(10 + i, x, true))];
   const picked = pickEdgeTargets(items, (it) => it.chest, 0, 0);
@@ -76,6 +77,18 @@ test('edge: 필드 아이템은 모두, 보물상자는 가까운 것만. 먼 �
     [1, 2, 12, 11, 10],
   );
   assert.equal(picked.filter((it) => it.chest).length, EDGE_MAX_CHESTS);
+});
+
+test('edge: 다섯 개까지만. 원인 > 티켓 > 쓰러진 동료 > 필드 아이템 > 상자의 차례로 남기고, 같은 차례면 가까운 것부터', () => {
+  const at = (id: number, x: number, rank: number): { id: number; x: number; y: number; rank: number } => ({ id, x, y: 0, rank });
+  const { cause, ticket, mate, item, chest } = EDGE_RANK;
+  const pick = (items: ReturnType<typeof at>[]): number[] => pickEdgeTargets(items, (t) => t.rank === chest, 0, 0).map((t) => t.id);
+  // 가까운 상자와 아이템보다 먼 티켓이 먼저다
+  assert.deepEqual(pick([at(1, 10, chest), at(2, 20, chest), at(3, 30, item), at(4, 40, item), at(5, 50, mate), at(6, 900, ticket), at(7, 990, cause)]), [7, 6, 5, 4, 3]);
+  // 상자는 자리가 남아도 셋까지, 자리가 모자라면 먼 것부터 빠진다
+  assert.deepEqual(pick([at(1, 10, chest), at(2, 20, chest), at(3, 30, chest), at(4, 40, chest)]), [3, 2, 1]);
+  assert.deepEqual(pick([at(1, 10, chest), at(2, 20, chest), at(3, 100, ticket), at(4, 200, mate), at(5, 300, mate), at(6, 400, mate)]), [6, 5, 4, 3, 1]);
+  assert.equal(pick(Array.from({ length: 9 }, (_, i) => at(i, i + 1, item))).length, EDGE_MAX);
 });
 
 test('edge: 한곳에 몰린 표시는 방향을 돌려 겹치지 않게 놓는다 (가까운 것이 제자리, 화면 끝과 HUD 는 그대로 피한다)', () => {
@@ -108,4 +121,47 @@ test('edge: 한곳에 몰린 표시는 방향을 돌려 겹치지 않게 놓는�
     { id: 6, x: 200, y: 1200 },
   ];
   check(placeEdge(down, C[0], C[1], SCREEN, toast, r, 40, gap), toast, '아래');
+});
+
+test('edge: 이름이 붙은 표시는 위아래로 이름의 높이만큼 더 띄운다 (아래 사람의 이름이 위 상자에 적히지 않게)', () => {
+  const gap = 50;
+  const tag = 20;
+  const at = (named: boolean): [number, number][] =>
+    placeEdge(
+      [
+        { id: 1, x: -3000, y: 420, tag: named ? tag : 0 },
+        { id: 2, x: -1000, y: 400, tag: named ? tag : 0 },
+      ],
+      C[0],
+      C[1],
+      SCREEN,
+      [],
+      30,
+      0,
+      gap,
+    );
+  const dy = (s: [number, number][]): number => Math.abs(s[0]![1] - s[1]![1]);
+  assert.ok(dy(at(true)) >= gap + tag, `이름이 있으면 ${dy(at(true))}`);
+  assert.ok(dy(at(false)) >= gap && dy(at(false)) < gap + tag, `없으면 예전 그대로 ${dy(at(false))}`);
+  // 옆으로 놓인 것은 더 벌리지 않는다
+  const side = placeEdge([{ id: 1, x: 240, y: 3000, tag }, { id: 2, x: 200, y: 2000, tag }], C[0], C[1], SCREEN, [], 30, 0, gap);
+  const dx = Math.abs(side[0]![0] - side[1]![0]);
+  assert.ok(dx >= gap && dx < gap + tag, `가로 ${dx}`);
+  // 큰 상자(원인)는 그만큼 더 떨어진다
+  const big = placeEdge([{ id: 1, x: 3000, y: 410 }, { id: 2, x: 1000, y: 400, extra: 8 }], C[0], C[1], SCREEN, [], 30, 0, gap);
+  assert.equal(big[1]![0], W - 38, '화면 끝에서도 큰 만큼 안쪽');
+  assert.ok(Math.max(Math.abs(big[0]![0] - big[1]![0]), dy(big)) >= gap + 8);
+});
+
+test('edge: 이름은 상자 위에. 화살표가 위로 나가거나 화면 위쪽이 모자라면 아래에', () => {
+  assert.equal(tagAbove([30, 400], { id: 1, x: -900, y: 380, tag: 20 }, 50), true);
+  assert.equal(tagAbove([200, 100], { id: 1, x: 210, y: -900, tag: 20 }, 50), false, '위를 가리키는 화살표를 덮지 않는다');
+  assert.equal(tagAbove([30, 40], { id: 1, x: -900, y: 40, tag: 20 }, 50), false, '화면 위로 잘린다');
+});
+
+test('edge: 결전의 원인이 놓여 있는 동안에는 원인만, 체력이 절반 아래면 회복도', () => {
+  const shown = (causeOut: boolean, hp: number): string[] => FIELD_ITEM_KINDS.filter(edgeWanted(causeOut, hp));
+  assert.deepEqual(shown(false, 1), [...FIELD_ITEM_KINDS]);
+  assert.deepEqual(shown(true, 0.9), ['cause']);
+  assert.deepEqual(shown(true, 0.4).sort(), ['cause', 'heal']);
 });

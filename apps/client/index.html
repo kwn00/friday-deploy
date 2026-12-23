@@ -26,6 +26,8 @@
     <meta name="apple-mobile-web-app-title" content="금요일 배포" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/windows.css" />
+    <link rel="stylesheet" href="/src/fx.css" />
   </head>
   <body>
     <canvas id="game" aria-label="게임 화면"></canvas>
@@ -43,12 +45,24 @@
         <button id="btn-pause" class="hud__btn" type="button" aria-label="일시정지 / 메뉴">Ⅱ</button>
       </div>
       <canvas id="minimap" class="hud__map" aria-hidden="true"></canvas>
-      <p id="spectate-text" class="hud__note hidden">관전 중 · 움직여서 둘러볼 수 있어요<br />이 판이 끝나면 다시 참가해요</p>
+      <p id="spectate-text" class="hud__note hidden">관전 중 · 움직여서 둘러볼 수 있어요<br /><span id="spectate-raise">이 판이 끝나면 다시 참가해요</span></p>
       <!-- 아이템 알림: 새 아이템이 놓였을 때, 백업을 주웠거나 썼을 때 잠깐 뜬다 -->
       <p id="toast-text" class="hud__note hud__note--toast hidden" role="status"></p>
-      <!-- 첫 판 안내: 처음 하는 사람에게 움직이기·경험치·레벨업·자석을 한 줄씩 (guide.ts) -->
+      <!-- 첫 판 안내: 처음 하는 사람에게 움직이기·목표·경험치·레벨업·체력을 한 줄씩 (guide.ts) -->
       <p id="guide-text" class="hud__guide hidden" role="status"></p>
       <div id="loadout" class="hud__loadout"></div>
+    </div>
+
+    <!-- 전투 화면 위의 것들 (1.2.0): 보스가 오기 전의 붉은 가장자리, 보스 이름표, 보스 체력 막대, 짧은 띠(해결됨 · 롤백 성공), 29:50 부터의 큰 숫자, 함께 하기의 상자 띠.
+         모두 누르기를 통과시키고, 쓰는 파일이 hidden 을 떼고 붙인다 (boss-card.ts, finale-scene.ts, chest-screen.ts).
+         HUD 의 격자 밖에 둔다: 잠깐 뜨는 것들이라 화면 끝 화살표가 피해 갈 자리(main.ts 의 measureHud)에 세지 않는다. 오래 떠 있는 막대만 잰다 -->
+    <div id="stage-fx" class="fx hidden" aria-live="off">
+      <div id="boss-edge" class="fx__edge hidden"></div>
+      <div id="boss-card" class="fx__card hidden"></div>
+      <div id="finale-count" class="fx__count hidden"></div>
+      <div id="hud-banner" class="fx__banner hidden" role="status"></div>
+      <div id="chest-strip" class="fx__strip hidden"></div>
+      <div id="boss-bar" class="fx__bar hidden"></div>
     </div>
 
     <section id="screen-title" class="screen">
@@ -92,7 +106,7 @@
         <!-- 세로가 모자란 화면의 설명 줄: 가장 최근에 고르거나 누른 것 하나만 (위의 세 설명 줄 대신) -->
         <p id="pick-desc" class="picks__desc" aria-live="polite"></p>
         <div class="buttons">
-          <button id="btn-solo" class="btn btn--primary" type="button">▶ npm run solo</button>
+          <button id="btn-solo" class="btn btn--primary" type="button">▶ npm run solo <small>혼자 시작</small></button>
           <button id="btn-create" class="btn" type="button">👥 pair programming <small>방 만들기</small></button>
           <!-- 리더보드와 도감, 업적은 한 줄에 (타이틀 패널이 더 길어지지 않게) -->
           <div class="buttons__pair">
@@ -108,11 +122,14 @@
         <div class="title__foot">
           <!-- 소리 켜고 끄기: 버전 표기의 반대쪽 구석 (효과음과 음악을 한꺼번에. 따로는 게임 중 메뉴에서) -->
           <button id="btn-sound" class="version version--left" type="button"></button>
+          <!-- 설정: 소리 버튼 옆 (게임 중에는 메뉴에서 연다). 세로가 모자란 화면에서 상태 문구가 뜨면 자리를 비켜 준다 -->
+          <button id="btn-title-settings" class="version version--left version--gear" type="button" aria-label="설정" aria-haspopup="dialog">⚙️</button>
           <div>
             <!-- 앱으로 설치할 수 있을 때만 조작 안내의 자리에 보인다 (app.ts) -->
             <button id="btn-install" class="install hidden" type="button">📲 앱으로 설치</button>
-            <p class="hint hint--touch">화면을 드래그해서 이동 · 공격은 자동</p>
-            <p class="hint hint--keys">WASD / 방향키로 이동 · 공격은 자동</p>
+            <!-- 짧은 세로 화면은 제목 아래의 문구를 접는다: 이 게임의 목표를 여기에 대신 적는다 (windows.css) -->
+            <p class="hint hint--touch"><span class="hint__goal">30분 버티면 퇴근!</span><span class="hint__drag">화면을 </span>끌어서 이동 · 공격은 자동</p>
+            <p class="hint hint--keys"><span class="hint__goal">30분 버티면 퇴근!</span>WASD / 방향키로 이동 · 공격은 자동</p>
             <p id="status-text" class="status" role="status"></p>
           </div>
           <!-- 버전 표기: 화면 오른쪽 아래 구석 (세로가 모자란 화면에서는 소리 버튼과 함께 패널의 맨 아래 줄). 누르면 새 소식이 열린다 -->
@@ -122,7 +139,7 @@
     </section>
 
     <section id="screen-lobby" class="screen hidden">
-      <div class="panel panel--lobby">
+      <div id="lobby-panel" class="panel panel--lobby" tabindex="-1">
         <h2 class="panel__title">👥 pair programming</h2>
         <p class="panel__sub">같이 할 사람에게 이 코드를 알려주세요 (최대 4명)</p>
         <p id="lobby-code" class="code" aria-label="방 코드"></p>
@@ -160,11 +177,13 @@
       </div>
     </section>
 
-    <section id="screen-levelup" class="screen hidden">
-      <div class="panel panel--levelup">
+    <!-- 고르는 창: 열리면 초점은 카드가 아니라 창에 둔다 (누르고 있던 Enter 가 첫 카드를 골라 버리지 않게). 키보드는 focus-nav.ts -->
+    <section id="screen-levelup" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="levelup-title" aria-describedby="levelup-sub">
+      <div id="levelup-panel" class="panel panel--levelup" tabindex="-1">
         <button id="btn-levelup-menu" class="panel__corner" type="button" aria-label="일시정지 / 메뉴">Ⅱ</button>
-        <h2 class="panel__title">🎉 PR Merged!</h2>
-        <p class="panel__sub">리뷰어가 보상을 하나 승인해줬다 <span id="offer-timer"></span></p>
+        <!-- 제목과 부제는 main.ts 가 무엇을 고르는지에 맞춰 바꾼다: 레벨업 또는 결정(ADR, 1.2.0) -->
+        <h2 class="panel__title"><span id="levelup-title">🎉 PR Merged!</span><span id="levelup-badge" class="adr__status hidden"></span></h2>
+        <p class="panel__sub"><span id="levelup-sub">리뷰어가 보상을 하나 승인해줬다</span> <span id="offer-timer"></span></p>
         <p id="offer-slots" class="slots"></p>
         <div id="offers" class="offers"></div>
         <div class="reroll">
@@ -173,8 +192,11 @@
       </div>
     </section>
 
+    <!-- 보물상자 창 (1.2.0, 혼자 하는 판): 여는 동안 월드가 멈춘다. 내용은 chest-screen.ts 가 채운다 -->
+    <section id="screen-chest" class="screen screen--chest hidden" role="dialog" aria-modal="true" aria-labelledby="chest-title"></section>
+
     <!-- 메뉴: 계속하기는 언제나 스크롤 없이 보이고, 가진 아이템 목록만 패널 안에서 따로 스크롤된다 (style.css 의 "일시정지 메뉴") -->
-    <section id="screen-pause" class="screen screen--pause hidden">
+    <section id="screen-pause" class="screen screen--pause hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-describedby="pause-sub">
       <div class="panel panel--menu panel--pause">
         <div class="pause__head">
           <h2 id="pause-title" class="panel__title"></h2>
@@ -190,29 +212,37 @@
           </div>
           <div class="pause__tools">
             <button id="btn-minimap" class="btn" type="button"></button>
-            <button id="btn-sfx" class="btn" type="button"></button>
-            <button id="btn-music" class="btn" type="button"></button>
+            <button id="btn-settings" class="btn" type="button" aria-haspopup="dialog">⚙️ 설정</button>
             <button id="btn-quit" class="btn pause__quit" type="button">✕ 그만두기</button>
           </div>
-          <p class="hint hint--keys pause__hint">Esc / P 메뉴 · M 미니맵</p>
+          <p class="hint hint--keys pause__hint">Esc / P 메뉴 · M 미니맵<br />카드는 1~4 · 새로고침은 R</p>
         </div>
       </div>
     </section>
 
-    <section id="screen-over" class="screen hidden">
+    <!-- 결과: 위쪽만 스크롤되고 버튼은 늘 아래에 보인다. 넓고 낮은 화면은 두 열 (왼쪽 결과와 원인, 오른쪽 무기별 피해) -->
+    <section id="screen-over" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="over-title" aria-describedby="over-sub">
       <div class="panel panel--over">
+        <div id="over-body" class="over__body" tabindex="0" role="region" aria-label="이번 판의 결과">
+        <div class="over__main">
         <!-- 제목은 main.ts 가 결과에 맞춰 바꾼다: 30분을 버텼으면 성공으로 (result.ts) -->
         <h2 id="over-title" class="panel__title panel__title--danger">Segmentation fault</h2>
         <p id="over-sub" class="panel__sub">(core dumped) — 장애 회고는 월요일에</p>
         <dl id="result" class="result"></dl>
         <p id="result-place" class="place hidden"></p>
         <p id="result-hint" class="hint hint--result hidden"></p>
+        <!-- 다음 목표와 쓰러진 까닭 (report-screen.ts) -->
+        <div id="result-why" class="why hidden"></div>
         <!-- 새 업적: 무엇이 열린 업적은 하나에 한 줄씩, 나머지는 한 줄에 모아서 -->
         <div id="result-achv" class="newachv hidden"></div>
         <!-- 함께 하던 방이 서버와 함께 사라졌을 때 (배포·재시작): '한 판 더 (대기실로)' 대신 보인다 -->
         <p id="result-gone" class="hint hint--result hidden">서버가 다시 시작돼서 방이 사라졌어요. 한 사람이 새 방을 만들고 코드를 알려 주세요.</p>
+        </div>
+        <!-- 장애 회고 (1.2.0): 무기별 피해, 분마다 처치, 총평, 고른 결정. 내용은 report-screen.ts 가 채운다 -->
+        <div id="result-report" class="report hidden"></div>
+        </div>
         <div class="buttons">
-          <button id="btn-retry" class="btn btn--primary" type="button">↻ git revert &amp;&amp; retry</button>
+          <button id="btn-retry" class="btn btn--primary" type="button"></button>
           <button id="btn-result-board" class="btn hidden" type="button">🏆 순위표 보기</button>
           <!-- 글자가 '복사했어요' 로 잠깐 바뀐다: 화면 낭독기에도 전해지게 aria-live -->
           <button id="btn-share" class="btn" type="button">📤 <span id="share-label" aria-live="polite">결과 공유</span></button>
@@ -220,6 +250,18 @@
         </div>
       </div>
     </section>
+
+    <!-- 설정 (1.2.0): 메뉴나 첫 화면 위에 겹쳐 뜬다. 줄은 settings-screen.ts 가 채운다 -->
+    <section id="screen-settings" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="panel panel--menu panel--settings">
+        <h2 id="settings-title" class="panel__title">⚙️ 설정</h2>
+        <div id="settings-body" class="sets"></div>
+        <button id="btn-settings-ok" class="btn btn--primary" type="button">확인</button>
+      </div>
+    </section>
+
+    <!-- 판이 끝난 순간부터 결과 창이 뜨기까지의 장면 (1.2.0. end-scene.ts). 화면 전체를 덮고 누르기를 통과시킨다 -->
+    <div id="end-scene" class="scene hidden" aria-hidden="true"></div>
 
     <!-- 순위표: 타이틀/결과 화면 위에 겹쳐 뜨는 읽기 전용 오버레이 (플레이 중에는 열 수 없다) -->
     <section id="screen-board" class="screen screen--board hidden" role="dialog" aria-modal="true" aria-labelledby="board-title">

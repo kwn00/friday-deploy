@@ -21,7 +21,7 @@ function publicUrl(): Plugin {
 
 /**
  * 화면 파일을 미리 압축해 둔다 (.br, .gz). 서버는 받는 쪽이 풀 수 있는 것을 골라 그대로 보낸다 (apps/server/src/static.ts):
- * 요청마다 압축하면 0.1 CPU 서버가 게임을 돌릴 시간을 뺏는다. PNG 는 이미 압축된 형식이라 뺀다.
+ * 요청마다 압축하면 0.1 CPU 서버가 게임을 돌릴 시간을 뺏는다. PNG 와 글꼴(woff2)은 이미 압축된 형식이라 뺀다.
  */
 function precompress(): Plugin {
   let dir = '';

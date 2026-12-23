@@ -14,6 +14,7 @@ function setup(seed: number, up: Partial<Record<UpgradeId, number>>): { w: World
   const p = addPlayer(w, 'a');
   p.xpNext = 1e12;
   p.shield = 1e9;
+  p.joined = Infinity; // 결정(1.2.0)을 묻지 않는다: 창이 떠서 멈추지 않게
   w.itemCd = 1e9;
   w.magnetCd = 1e9;
   p.up = { ...up };

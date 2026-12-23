@@ -1,6 +1,6 @@
 /** 픽셀아트 스프라이트: 외부 이미지 없이 문자 그리드(art.ts) → 오프스크린 캔버스로 구워서 사용 */
 import { CHARACTER_IDS, ENEMY_IDS, FIELD_ITEM_KINDS, SHOT_KINDS, type CharacterId, type EnemyId, type FieldItemKind, type ShotKind } from '@friday-deploy/shared';
-import { CHARACTER_ART, ENEMY_ALT, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
+import { CHARACTER_ART, ENEMY_ALT, ENEMY_ART, ENEMY_CAST, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
 import { rowsToPixels, shadePixels, shadowPixels, type Pixels } from './shade';
 
 export type Sprite = HTMLCanvasElement;
@@ -106,6 +106,8 @@ export function digitRows(d: number, ch: string): string[] {
   }
   return rows;
 }
+/** 빼기 표시 (숫자와 같은 5×7 칸) */
+const MINUS = ['.....', '.....', 'kkkkk', 'krrrk', 'kkkkk', '.....', '.....'];
 /** 숫자 사이 간격 (논리 픽셀) */
 export const DIGIT_ADVANCE = 4;
 
@@ -152,6 +154,9 @@ function mapSprites<K extends string, V = Sprite>(keys: readonly K[], fn: (k: K)
   return out;
 }
 
+/** 시전하는 장면이 있는 적 */
+const CASTERS = ENEMY_IDS.filter((id) => ENEMY_CAST[id] !== undefined);
+
 /** 걷는 그림 4장 (art.ts 의 DEV_FRAMES), 오른쪽과 왼쪽 */
 export interface DevSprites {
   r: Sprite[];
@@ -164,6 +169,8 @@ export interface SpriteSet {
   enemy: Record<EnemyId, Sprite>;
   /** 걷는 두 번째 장면 (1.0.0). 크기는 enemy 와 같다 */
   enemyAlt: Record<EnemyId, Sprite>;
+  /** 공격을 준비하는 장면 (1.2.0). 예고하고 때리는 적만 있다 */
+  enemyCast: Partial<Record<EnemyId, Sprite>>;
   /** 피격 순간의 흰색 실루엣 */
   enemyHit: Record<EnemyId, Sprite>;
   /** 얼어 있는 적 (얼음빛을 덧입힌 것) */
@@ -174,7 +181,7 @@ export interface SpriteSet {
   reviewerGlow: Sprite;
   /** 방해 금지 모드의 초승달 */
   moon: Sprite;
-  /** 경험치: 색 단계(0 파랑, 1 초록, 2 빨강)별 */
+  /** 경험치: 색 단계(0 파랑, 1 초록, 2 금빛)별 */
   gems: [Sprite, Sprite, Sprite];
   /** 투사체·소환물 (SHOT_KINDS 의 종류별) */
   shots: Record<ShotKind, Sprite>;
@@ -193,6 +200,10 @@ export interface SpriteSet {
   /** 피해 숫자 0~9: 보통(흰색)과 치명타(노랑, 조금 크게 키운다) */
   digits: Sprite[];
   critDigits: Sprite[];
+  /** 내가 깎인 양 (분홍. 치명타처럼 크게): 숫자 0~9 다음에 빼기 표시 */
+  hurtDigits: Sprite[];
+  /** 결전의 원인: 다른 아이템보다 크게 */
+  causeBig: Sprite;
   /** 맞힌 자리의 작은 별 (두 장면) */
   spark: [Sprite, Sprite];
 }
@@ -211,10 +222,13 @@ export const EVO_GLOW: Record<ShotKind, string> = {
   owl: '#b4befe',
   cat: '#f5c2e7',
   drill: '#a6e3a1',
-  breakpoint: '#e64553',
+  breakpoint: '#89b4fa',
   socket: '#94e2d5',
   watch: '#94e2d5',
 };
+
+/** 몸이 큰 졸개: 떼로 맞으면 화면이 하얀 덩어리가 되므로 얼굴이 남을 만큼만 희게 번쩍인다 */
+const BIG_MINIONS: ReadonlySet<EnemyId> = new Set<EnemyId>(['tech_debt', 'cobol']);
 
 /** @param dev 캐릭터별 걷는 그림 (테마의 모자를 얹은 것. themes.ts 의 devFrames. 없으면 기본 그림) */
 export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[])[] = (c) => CHARACTER_ART[c]): SpriteSet {
@@ -229,7 +243,8 @@ export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[]
     dev: mapSprites(CHARACTER_IDS, devFor),
     enemy,
     enemyAlt: mapSprites(ENEMY_IDS, (id) => bake(ENEMY_ALT[id])),
-    enemyHit: mapSprites(ENEMY_IDS, (id) => whiten(enemy[id])),
+    enemyCast: mapSprites(CASTERS, (id) => bake(ENEMY_CAST[id]!)),
+    enemyHit: mapSprites(ENEMY_IDS, (id) => (BIG_MINIONS.has(id) ? tint(enemy[id], '#ffffff', 0.55) : whiten(enemy[id]))),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => freeze(enemy[id])),
     duck: bake(MISC_ART.duck),
     reviewer,
@@ -247,6 +262,8 @@ export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[]
     shotGlow: mapSprites(SHOT_KINDS, (k) => glow(shots[k], EVO_GLOW[k])),
     digits: DIGIT_FONT.map((_, d) => bake(digitRows(d, 'w'), false)),
     critDigits: DIGIT_FONT.map((_, d) => bake(digitRows(d, 'y'), false)),
+    hurtDigits: [...DIGIT_FONT.map((_, d) => bake(digitRows(d, 'r'), false)), bake(MINUS, false)],
+    causeBig: bake(ITEM_ART.cause),
     spark: [bake(SPARK[0]!, false), bake(SPARK[1]!, false)],
   };
 }
@@ -272,6 +289,7 @@ export function scaleSprites(set: SpriteSet, k: number): SpriteSet {
     }),
     enemy: mapSprites(ENEMY_IDS, (id) => up(set.enemy[id])),
     enemyAlt: mapSprites(ENEMY_IDS, (id) => up(set.enemyAlt[id])),
+    enemyCast: mapSprites(CASTERS, (id) => up(set.enemyCast[id]!)),
     enemyHit: mapSprites(ENEMY_IDS, (id) => up(set.enemyHit[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => up(set.enemyFrozen[id])),
     duck: up(set.duck),
@@ -291,27 +309,33 @@ export function scaleSprites(set: SpriteSet, k: number): SpriteSet {
     digits: set.digits.map(up),
     // 치명타 숫자는 한 단계 크게 (보통 숫자의 1.5배쯤. 픽셀이 또렷하게 정수 배율로)
     critDigits: set.critDigits.map((s) => upscale(s, k + Math.max(1, k >> 1))),
+    hurtDigits: set.hurtDigits.map((s) => upscale(s, k + Math.max(1, k >> 1))),
+    causeBig: upscale(set.causeBig, k + Math.max(1, k >> 1)),
     spark: [up(set.spark[0]), up(set.spark[1])],
   };
 }
 
-/** 화면(HUD, 메뉴)과 같은 글꼴 순서 (style.css 의 --font) */
-const UI_FONT = "'Galmuri11', 'DungGeunMo', 'NeoDunggeunmo', ui-monospace, 'SF Mono', Menlo, Consolas, 'D2Coding', monospace";
-/** 닉네임 글자 크기 (논리 픽셀) */
+/** 화면(HUD, 메뉴)과 같은 글꼴 순서 (style.css 의 --font. 같은지는 font.test.ts 가 본다) */
+const UI_FONT = "'Friday Pixel', 'Galmuri11', 'DungGeunMo', 'NeoDunggeunmo', ui-monospace, 'SF Mono', Menlo, Consolas, 'D2Coding', monospace";
+/** 닉네임 글자 크기 (논리 픽셀). 실제로는 이것에 가장 가까운 12 의 배수로 그린다 */
 const LABEL_SIZE = 7;
+/** 픽셀 글꼴의 격자: 글자 크기가 이것의 배수(기기 픽셀)일 때만 또렷하다 */
+const FONT_GRID = 12;
 
 /**
  * 머리 위 닉네임용 글자 스프라이트.
- * 다른 스프라이트처럼 저해상도로 그려서 키우지 않고, 화면 해상도로 바로 그린다 (HUD 글자와 같은 방식).
- * 한글처럼 획이 많은 글자는 8~10픽셀 격자에서 뭉개져 읽기 어렵고, 기기마다 글꼴이 달라 결과도 들쭉날쭉하기 때문이다.
- * 어두운 테두리를 둘러 적이나 배경 글자 위에서도 읽힌다.
+ * 다른 스프라이트처럼 저해상도로 그려서 키우지 않고, 화면 해상도로 바로 그린다 (HUD 글자와 같은 방식):
+ * 한글은 12픽셀 격자가 있어야 읽히는데, 논리 픽셀로 12 면 캐릭터보다 커진다.
+ * 굵은 글자로 쓰지 않는다: 굵은 글꼴에는 게임 문구의 글자만 있어서 이름 한가운데의 글자가 다른 글꼴로 나온다.
+ * 어두운 테두리를 둘러 적이나 배경 글자 위에서도 읽힌다. 테두리도 글꼴의 픽셀에 맞게 여덟 쪽으로 밀어 찍는다.
  * 닉네임은 서버가 정리한 문자열이고 캔버스에 그리기만 하므로 마크업으로 해석될 일이 없다.
  * @param scale 논리 픽셀 하나가 차지하는 기기 픽셀 수 (돌려주는 스프라이트는 이미 그 크기다. 더 키우지 않는다)
  */
 export function labelSprite(text: string, color: string, scale: number): Sprite {
-  const size = LABEL_SIZE * scale;
-  const edge = Math.max(2, Math.round(scale * 0.75));
-  const font = `bold ${size}px ${UI_FONT}`;
+  const dot = Math.max(1, Math.ceil((LABEL_SIZE * scale) / FONT_GRID - 0.5));
+  const size = FONT_GRID * dot;
+  const edge = Math.max(2, dot);
+  const font = `${size}px ${UI_FONT}`;
   const c = document.createElement('canvas');
   const probe = c.getContext('2d')!;
   probe.font = font;
@@ -320,10 +344,8 @@ export function labelSprite(text: string, color: string, scale: number): Sprite 
   const ctx = c.getContext('2d')!;
   ctx.font = font;
   ctx.textBaseline = 'alphabetic';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = edge * 2;
-  ctx.strokeStyle = '#11111b';
-  ctx.strokeText(text, edge, edge + size);
+  ctx.fillStyle = '#11111b';
+  for (let dx = 0; dx <= edge * 2; dx += dot) for (let dy = 0; dy <= edge * 2; dy += dot) ctx.fillText(text, dx, size + dy);
   ctx.fillStyle = color;
   ctx.fillText(text, edge, edge + size);
   return c;

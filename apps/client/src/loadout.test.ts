@@ -39,11 +39,12 @@ import {
   step,
   upgradeText,
   weaponStats,
+  type AdrId,
   type CharacterId,
   type UpgradeId,
   type WeaponDef,
 } from '@friday-deploy/shared';
-import { duckCycleOf, effectText, loadoutOf, type LoadoutItem } from './loadout';
+import { duckCycleOf, effectText, loadoutOf, num, type LoadoutItem } from './loadout';
 
 type Levels = Partial<Record<UpgradeId, number>>;
 
@@ -190,8 +191,10 @@ test('가진 아이템: 무기의 지금 수치는 패시브까지 적용한 eff
   assert.equal(value({ git_reset: 1, deploy_prayer: 1 }, 'git_reset', '치명타'), '29% ×2');
   assert.equal(value({ git_reset: 1, deploy_prayer: 5 }, 'git_reset', '치명타'), '44% ×2');
   assert.equal(value({ git_reset: 1 }, 'git_reset', '관통'), '무한');
-  assert.equal(value({ agi: 1 }, 'agi', '관통'), '4');
-  assert.equal(value({ grep_r: 1 }, 'grep_r', '관통'), '3');
+  assert.equal(value({ agi: 1 }, 'agi', '관통'), '6');
+  assert.equal(value({ grep_r: 1 }, 'grep_r', '관통'), '5');
+  // 언 버그가 다른 무기에 더 다치는 배율 (combat.ts 의 SHATTER)
+  assert.deepEqual((['code_freeze', 'absolute_zero', 'hotfix'] as const).map((id) => value({ [id]: 1 }, id, '언 버그에게 다른 무기 피해')), ['×1.3', '×1.6', undefined]);
 
   // 스프린트: 걸으면 더해지는 피해의 상한 (단계 × 5). 지속은 베는 모습에만 쓰여 줄이 없다
   assert.equal(value({ sprint: 1 }, 'sprint', '걸으면 피해'), `최대 +${SPRINT_BONUS_PER_LEVEL}`);
@@ -539,4 +542,28 @@ test('가진 아이템: 모든 아이템 × 모든 단계에서 문구에 NaN·u
       }
     }
   }
+});
+
+test('가진 아이템: 무기의 수치와 칸 수에 고른 결정이 들어간다. 걷거나 멈춰야 붙는 결정은 넣지 않는다', () => {
+  const up = { console_log: 3, hotfix: 2, rubber_duck: 8, git_fork: 2, coffee: 1 } as const;
+  const now = (id: UpgradeId, label: string, adr: AdrId[]): string | undefined =>
+    loadoutOf(up, 0, 0, undefined, adr).groups.flatMap((g) => g.items).find((x) => x.id === id)!.now.find((e) => e.label === label)?.value;
+  const adr: AdrId[] = ['micro', 'monorepo', 'retry'];
+  const s = effectiveStats({ up, adr }, 'console_log');
+  assert.deepEqual([now('console_log', '피해', adr), now('console_log', '개수', adr), now('console_log', '관통', adr)], [num(s.dmg, 1), num(s.amount), num(s.pierce)]);
+  assert.notEqual(now('console_log', '피해', adr), now('console_log', '피해', []));
+  assert.equal(now('hotfix', '관통', adr), undefined, '날아가지 않는 무기에는 관통이 없다');
+  // 오리는 6마리에서 멈춘다 (서버와 같게)
+  assert.deepEqual([now('rubber_duck', '개수', []), now('rubber_duck', '개수', ['micro', 'pets'])], ['6', '6']);
+  for (const id of ['serverless', 'crunch', 'agile', 'tdd', 'gc', 'event_queue', 'yolo'] as const) {
+    assert.deepEqual(loadoutOf(up, 0, 0, undefined, [id]).groups, loadoutOf(up, 0).groups, id);
+  }
+  assert.deepEqual([[], ['monorepo']].map((a) => loadoutOf(up, 0, 0, undefined, a as AdrId[]).groups[0].title), ['무기 3/6', '무기 3/3']);
+});
+
+test('가진 아이템: 고른 결정은 고른 순서대로, 좋은 점과 대가와 함께', () => {
+  assert.deepEqual(loadoutOf({ console_log: 1 }, 0).adr, []);
+  const { adr } = loadoutOf({ console_log: 1 }, 0, 0, undefined, ['yolo', 'micro']);
+  assert.deepEqual(adr.map((a) => a.id), ['yolo', 'micro']);
+  assert.ok(adr.every((a) => a.name && a.icon && a.good && a.cost));
 });

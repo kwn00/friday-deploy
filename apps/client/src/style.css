@@ -11,6 +11,21 @@
  * 데스크톱은 미니맵을 익숙한 오른쪽 아래에, 가진 무기·패시브를 왼쪽 아래에 둔다.
  * ───────────────────────────────────────────── */
 
+/* 픽셀 글꼴: 갈무리11 에서 게임 글자만 자른 것 (tools/subset-font.py, 라이선스는 /fonts/OFL.txt).
+   swap: 글꼴을 기다리지 않고 기기의 글꼴로 먼저 그린다. 글꼴에 없는 글자(드문 닉네임, 이모지)도 기기의 글꼴로 넘어간다 */
+@font-face {
+  font-family: 'Friday Pixel';
+  src: url('./fonts/friday-pixel.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Friday Pixel';
+  src: url('./fonts/friday-pixel-bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
 :root {
   /* 팔레트 (에디터 다크 테마 느낌). 테마가 있으면 apply-theme.ts 가 이 값들을 덮어쓴다 (themes.ts).
      여기 값은 기본 테마와 같아야 한다 (스크립트가 뜨기 전 첫 화면. themes.test.ts 가 확인한다) */
@@ -40,13 +55,22 @@
   --bevel:
     inset var(--px) var(--px) 0 rgba(255, 255, 255, 0.12), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 rgba(0, 0, 0, 0.35);
   --drop: 0 var(--px) 0 rgba(0, 0, 0, 0.45);
-  --font: 'Galmuri11', 'DungGeunMo', 'NeoDunggeunmo', ui-monospace, 'SF Mono', Menlo, Consolas, 'D2Coding', monospace;
-  --fs: 13px;
+  /* 픽셀 글꼴은 12픽셀 격자에 그린 것이라 글자 크기는 12·24·36·48px 만 쓴다: 그 사이는 뭉개진다 (이모지는 상관없다).
+     줄 높이는 짝수 px 로 (12px 글자에 14·16·18·20px): 홀수면 글자가 반 픽셀에 걸린다. 크기를 못 바꾸는 자리의 강조는 굵은체로 한다.
+     굵은체에는 게임 문구의 글자만 있으므로 닉네임처럼 사람이 적은 글에는 쓰지 않는다 */
+  --font-device: 'Galmuri11', 'DungGeunMo', 'NeoDunggeunmo', ui-monospace, 'SF Mono', Menlo, Consolas, 'D2Coding', monospace;
+  --font: var(--font-device);
+  --fs: 12px;
   --gap: 10px;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
+}
+
+/* 픽셀 글꼴은 게임 코드(JS)를 다 받은 뒤에 받기 시작한다 (main.ts): 함께 받으면 느린 망에서 시작 버튼이 늦게 살아난다 */
+:root.pixel {
+  --font: 'Friday Pixel', var(--font-device);
 }
 
 * {
@@ -126,7 +150,7 @@ body {
   height: 44px; /* 터치 타깃 */
   padding: 0;
   font: inherit;
-  font-size: 16px;
+  font-size: 24px;
   line-height: 1;
   color: var(--text);
   background: rgba(var(--glass-rgb), 0.8);
@@ -183,7 +207,8 @@ body {
   position: relative;
   display: block;
   padding: 0 6px;
-  font-size: 10px;
+  font-size: 12px;
+  font-weight: 700;
   line-height: 12px;
   color: #fff;
   text-shadow: 1px 1px 0 var(--line);
@@ -201,7 +226,7 @@ body {
   display: grid;
   justify-items: end;
   gap: 2px;
-  font-size: 14px;
+  font-size: 12px;
   text-shadow: 2px 2px 0 var(--line);
   /* 버그가 몰려 와도 시간·처치 수가 묻히지 않게 반투명 바탕을 깐다 (0.5.0. 전에는 글자만 있어서 뒤로 지나가는 적과 섞여 보였다).
      화면 가장자리 아이템 표시는 이 상자(HUD)를 피해 놓인다 (edge.ts) */
@@ -213,7 +238,8 @@ body {
 }
 .hud__stats span:first-child {
   color: var(--yellow);
-  font-size: 18px;
+  font-size: 24px;
+  font-weight: 700;
 }
 
 /* 쓰러졌거나 도중에 들어와 관전 중일 때의 안내 */
@@ -245,7 +271,7 @@ body {
   max-width: min(calc(100% - 24px), 420px);
   margin: 0 auto;
   padding: 6px 12px;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.5;
   text-align: center;
   word-break: keep-all;
@@ -253,6 +279,13 @@ body {
   background: rgba(var(--shade-rgb), 0.85);
   border: var(--px) solid var(--yellow);
   box-shadow: var(--bevel), var(--drop);
+}
+
+/* 낮은 세로 화면(320×568): 26% 는 미니맵의 아래쪽에 걸린다 */
+@media (orientation: portrait) and (max-height: 620px) {
+  .hud__guide {
+    top: 28%;
+  }
 }
 
 /* 아이템 알림: 같은 자리에 잠깐 떴다 사라진다. 긴 문구는 줄을 바꾼다 */
@@ -290,8 +323,8 @@ body {
   align-items: baseline;
   gap: 1px;
   padding: 1px 3px;
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
   white-space: nowrap;
   background: rgba(var(--glass-rgb), 0.8);
   border: var(--px) solid var(--line);
@@ -313,6 +346,12 @@ body {
 /* 좁은 세로 화면: 단계 숫자를 아이콘 오른쪽 아래 모서리에 겹쳐 칩을 좁힌다.
  * 무기 6개가 한 줄, 패시브 6개와 백업이 한 줄에 들어간다 (320px 에서 두 줄) */
 @media (max-width: 479px) {
+  /* 위쪽의 시간 칸보다 미니맵이 좁다: 미니맵 옆까지 넓게 쓴다 */
+  .hud__loadout {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: start;
+    margin-right: calc(var(--map) + 10px);
+  }
   .chip {
     position: relative;
     padding: 1px 2px;
@@ -321,8 +360,8 @@ body {
     position: absolute;
     right: -1px;
     bottom: -3px;
-    font-size: 10px;
-    line-height: 10px;
+    font-size: 12px;
+    line-height: 12px;
     text-shadow:
       1px 0 0 var(--line),
       -1px 0 0 var(--line),
@@ -373,7 +412,7 @@ body {
   margin: 0 0 4px;
   color: var(--green);
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
 }
 .prompt .branch {
   color: var(--purple);
@@ -381,13 +420,12 @@ body {
 
 .logo {
   margin: 4px 0;
-  font-size: clamp(26px, 9vw, 42px); /* 폭 768 아래는 패널이 420 이라 더 키우면 두 줄로 꺾인다 */
-  line-height: 1.1;
-  letter-spacing: 1px;
+  font-size: 24px;
+  line-height: calc(14em / 12); /* 글꼴의 키 (위 12픽셀, 아래 2픽셀) */
   color: var(--yellow);
   text-shadow:
-    3px 3px 0 var(--red),
-    6px 6px 0 var(--line);
+    calc(1em / 12) calc(1em / 12) 0 var(--red),
+    calc(1em / 6) calc(1em / 6) 0 var(--line);
   word-break: keep-all;
 }
 .tagline {
@@ -398,6 +436,12 @@ body {
   content: '▌';
   color: var(--green);
   animation: blink 1s steps(1) infinite;
+}
+/* 폭 360 부터 한 줄에 들어간다 (297px). 768 부터는 패널이 넓어 더 키운다 */
+@media (min-width: 360px) {
+  .logo {
+    font-size: 36px;
+  }
 }
 @keyframes blink {
   50% {
@@ -412,15 +456,16 @@ body {
   margin-bottom: var(--gap);
 }
 .field span {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--blue);
 }
 .field input {
   width: 100%;
   min-height: 44px;
-  padding: 8px 10px;
+  padding: 4px 10px;
   font: inherit;
-  font-size: 16px; /* iOS 자동 확대 방지 */
+  font-size: 24px; /* 16px 보다 작으면 아이폰이 화면을 저절로 확대한다 */
+  line-height: 32px; /* 입력칸은 이보다 좁혀지지 않는다 (글꼴의 기본 줄 높이) */
   color: var(--text);
   background: var(--bg-2);
   border: var(--px) solid var(--line);
@@ -444,7 +489,7 @@ body {
 .starter__legend {
   margin-bottom: 4px;
   padding: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--blue);
 }
 .starter__tiles {
@@ -505,7 +550,7 @@ body {
 .starter__desc {
   min-height: 1.5em;
   margin: 4px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   word-break: keep-all;
 }
@@ -522,8 +567,8 @@ body {
     overflow: hidden;
     clip-path: none;
     text-overflow: ellipsis;
-    font-size: 11px;
-    line-height: 1.2;
+    font-size: 12px;
+    line-height: 14px;
   }
 }
 /* 타이틀의 시작 무기 이름표(타일 왼쪽)는 세로가 모자란 화면에서만 쓴다 (아래의 "세로가 모자란 화면"). 다른 화면은 legend 가 타일 위에 보인다 */
@@ -558,7 +603,7 @@ body {
   padding: 4px 0;
 }
 .starter--stage .starter__icon {
-  font-size: 18px;
+  font-size: 16px; /* 테두리, 여백, 아이콘, 사이 2, 이름 14 가 꼭 44px */
 }
 .starter--stage .starter__name {
   position: static;
@@ -569,8 +614,8 @@ body {
   clip-path: none;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 11px;
-  line-height: 1.2;
+  font-size: 12px;
+  line-height: 14px;
 }
 .starter--stage .starter__desc {
   grid-column: 1 / -1;
@@ -580,9 +625,6 @@ body {
     flex-direction: row;
     gap: 6px;
     padding: 4px 6px;
-  }
-  .starter--stage .starter__name {
-    font-size: 12px;
   }
 }
 /* 아직 열리지 않은 캐릭터·스테이지 (업적으로 열린다). 누르면 고르는 대신 여는 방법을 보여 준다 (main.ts 의 setBlocked) */
@@ -614,16 +656,20 @@ body {
 }
 /* 이름표 칸은 가장 긴 '스테이지'(네 글자)에 맞춘다: 좁으면 끝 글자가 타일 밑으로 들어간다. 모든 줄이 같은 폭이라 타일의 왼쪽 끝도 맞는다 */
 .starter__label {
-  width: 4.2em;
-  font-size: 11px;
-  line-height: 1.3;
+  width: 4em;
+  font-size: 12px;
+  line-height: 14px;
   color: var(--blue);
   word-break: keep-all;
 }
-/* 폭 320 화면: 타일에 '스타트업' 네 글자가 다 들어가게 이름표와 사이를 조금 줄인다 */
+/* 폭 320 화면: 타일에 '스타트업' 네 글자(48px)가 다 들어가게 패널의 양옆과 타일 사이를 조금 줄이고,
+ * 방 코드 여섯 글자가 다 보이게 참가 버튼을 짧게 한다 */
 @media (max-width: 359px) {
-  .starter__label {
-    font-size: 10px;
+  .panel {
+    padding-inline: 10px;
+  }
+  .join .btn__cmd {
+    display: none;
   }
   .starter--stage .starter__tiles {
     gap: 4px;
@@ -646,12 +692,20 @@ body {
   gap: 8px;
   margin-top: 8px;
 }
+/* 초대받은 첫 화면: 참가 줄이 버튼들 위로 올라와 버튼 하나만 남는다 (invited.ts) */
+.join--invited {
+  grid-template-columns: minmax(0, 1fr);
+}
+.join--invited + .buttons {
+  margin-top: 8px;
+}
 .join input {
   min-width: 0;
   min-height: 48px;
-  padding: 8px 10px;
+  padding: 4px 10px;
   font: inherit;
-  font-size: 16px; /* iOS 자동 확대 방지 */
+  font-size: 24px; /* 16px 보다 작으면 아이폰이 화면을 저절로 확대한다 */
+  line-height: 32px;
   letter-spacing: 2px;
   text-transform: uppercase;
   text-align: center;
@@ -675,8 +729,8 @@ body {
 .code {
   margin: 0 0 10px;
   padding: 8px 6px;
-  font-size: clamp(26px, 10vw, 44px);
-  line-height: 1.1;
+  font-size: 36px;
+  line-height: calc(14em / 12);
   letter-spacing: 6px;
   color: var(--yellow);
   background: var(--bg-2);
@@ -685,8 +739,8 @@ body {
   user-select: text;
 }
 .code--small {
-  font-size: 16px;
-  letter-spacing: 3px;
+  font-size: 24px;
+  letter-spacing: 4px;
 }
 
 .players {
@@ -706,7 +760,7 @@ body {
   margin-left: 8px;
   white-space: nowrap;
   font-style: normal;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--blue);
 }
 .players__item em.me {
@@ -736,7 +790,7 @@ body {
   min-height: 48px; /* 터치 타깃 */
   padding: 10px 12px;
   font: inherit;
-  font-size: 14px;
+  font-size: 12px;
   color: var(--text);
   background: rgb(var(--btn-rgb));
   border: var(--px) solid var(--line);
@@ -750,10 +804,11 @@ body {
 /* 버튼의 작은 한글 설명: 버튼 글자색을 그대로 쓰고 조금만 옅게 (회색 --muted 는 버튼 바탕에서 3.2:1 이라 읽기 어려웠다) */
 .btn small {
   color: inherit;
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.85;
 }
 .btn--primary {
+  font-weight: 700;
   background: var(--green);
   color: var(--line);
 }
@@ -777,7 +832,7 @@ body {
 
 .hint {
   margin: 12px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 .hint--keys {
@@ -786,7 +841,7 @@ body {
 .status {
   min-height: 1.5em;
   margin: 6px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--red);
   scroll-margin-bottom: calc(var(--safe-b) + 12px);
 }
@@ -825,7 +880,7 @@ body {
   height: 44px;
   padding: 0;
   font: inherit;
-  font-size: 14px;
+  font-size: 24px;
   line-height: 1;
   color: var(--muted);
   background: transparent;
@@ -843,7 +898,7 @@ body {
 
 .panel__title {
   margin: 0;
-  font-size: 22px;
+  font-size: 24px;
   color: var(--green);
   text-shadow: 2px 2px 0 var(--line);
 }
@@ -855,19 +910,20 @@ body {
 }
 /* 두세 줄짜리 안내: 줄 사이를 조금 띄운다 */
 .panel__sub--wide {
-  line-height: 1.7;
+  line-height: 20px;
 }
 .panel__sub {
   margin: 4px 0 12px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
+  text-wrap: balance;
   word-break: keep-all;
 }
 
 /* 레벨업 창: 무기·패시브 칸이 몇 개 찼는지 */
 .slots {
   margin: -6px 0 10px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 .slots__full {
@@ -906,12 +962,14 @@ body {
 }
 .offer__name {
   color: var(--yellow);
-  font-size: 14px;
+  font-size: 12px;
+  font-weight: 700;
   word-break: keep-all;
 }
 .offer__name em {
   font-style: normal;
-  font-size: 10px;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--green);
   margin-left: 2px;
   white-space: nowrap;
@@ -921,8 +979,8 @@ body {
   color: var(--purple);
 }
 .offer__desc {
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--muted);
   word-break: keep-all;
 }
@@ -959,8 +1017,8 @@ body {
 /* 진화의 짝 안내: 글자 칸(한 줄 배치면 오른쪽, 세로 배치면 그대로 아래)에 */
 .offer__evo {
   grid-column: -2 / -1;
-  font-size: 10px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--purple);
   word-break: keep-all;
 }
@@ -980,6 +1038,7 @@ body {
 }
 .result dd {
   margin: 0;
+  font-weight: 700;
   text-align: right;
   color: var(--yellow);
 }
@@ -1010,7 +1069,7 @@ body {
 .place {
   margin: 0 0 12px;
   padding: 8px 10px;
-  font-size: 16px;
+  font-size: 12px;
   color: var(--yellow);
   background: var(--bg-2);
   border: var(--px) solid var(--yellow);
@@ -1037,7 +1096,7 @@ body {
   margin-top: 3px;
 }
 .newachv .newachv__title {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 .newachv .newachv__unlock {
@@ -1065,13 +1124,20 @@ body {
   gap: 8px;
   padding: 10px 10px 8px 14px;
 }
+/* 폭 320: 가장 긴 제목(🎖️ achievements, 220px)이 한 줄에 들어가게 */
+@media (max-width: 359px) {
+  .board__head {
+    gap: 8px 4px;
+    padding-inline: 8px;
+  }
+}
 .board__title {
   flex: 1 1 0;
   min-width: 0;
-  font-size: 18px;
+  font-size: 24px;
 }
 .board__title small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   text-shadow: none;
   /* 좁은 화면에서 단어 중간이 끊기지 않게: 자리가 없으면 통째로 다음 줄로 */
@@ -1083,7 +1149,7 @@ body {
   height: 44px;
   padding: 0;
   font: inherit;
-  font-size: 18px;
+  font-size: 24px;
   line-height: 1;
   color: var(--text);
   background: rgb(var(--btn-rgb));
@@ -1150,7 +1216,7 @@ body {
   min-height: 44px;
   padding: 6px 10px;
   font: inherit;
-  font-size: 14px;
+  font-size: 12px;
   color: var(--muted);
   background: var(--bg-2);
   border: var(--px) solid var(--line);
@@ -1195,7 +1261,7 @@ body {
   flex: none;
   margin: 0;
   padding: 4px 14px 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   word-break: keep-all;
 }
@@ -1232,7 +1298,7 @@ body {
 }
 .row {
   display: grid;
-  grid-template-columns: 2.4em minmax(0, 1fr);
+  grid-template-columns: 32px minmax(0, 1fr);
   gap: 0 8px;
   align-items: center;
   padding: 6px 8px;
@@ -1242,7 +1308,7 @@ body {
 .row__rank {
   grid-row: 1 / span 10; /* 이름 · 사람별 아이템 줄(최대 8) · 기록 줄을 모두 덮는다 */
   text-align: center;
-  font-size: 16px;
+  font-size: 24px;
   color: var(--muted);
 }
 .row__rank--1 {
@@ -1260,13 +1326,13 @@ body {
   color: var(--text);
 }
 .row__share {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
 .board__legend {
   margin: 8px 4px 0;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   text-align: center;
   word-break: keep-all; /* 좁은 화면에서 한글 단어 중간이 끊기지 않게 */
@@ -1274,7 +1340,7 @@ body {
 .row__names em {
   margin-left: 8px;
   font-style: normal;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--green);
 }
 /* 이름 앞의 시작 무기 아이콘 */
@@ -1287,8 +1353,8 @@ body {
   align-items: baseline;
   gap: 2px;
   margin: 2px 0;
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
 }
 .row__who {
   max-width: 7em;
@@ -1296,7 +1362,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
 }
 .row__item {
@@ -1309,7 +1375,7 @@ body {
 }
 .row__item b {
   font-weight: normal;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--yellow);
 }
 .row__item--passive {
@@ -1321,8 +1387,8 @@ body {
 .row__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 10px;
-  font-size: 11px;
+  gap: 0 8px;
+  font-size: 12px;
   color: var(--yellow);
 }
 .row--mine {
@@ -1332,9 +1398,6 @@ body {
 
 /* ───────── sm ≥ 480px ───────── */
 @media (min-width: 480px) {
-  :root {
-    --fs: 14px;
-  }
   .panel {
     padding: 20px 18px;
   }
@@ -1343,7 +1406,6 @@ body {
 /* ───────── md ≥ 768px ───────── */
 @media (min-width: 768px) {
   :root {
-    --fs: 15px;
     --px: 3px;
     --gap: 14px;
   }
@@ -1361,12 +1423,11 @@ body {
     height: 22px;
   }
   .bar span {
-    font-size: 12px;
     line-height: 16px;
   }
   .panel {
     max-width: 560px;
-    padding: 28px 26px;
+    padding: 24px 26px;
   }
   .logo {
     font-size: 48px;
@@ -1399,7 +1460,6 @@ body {
   }
   .slots {
     margin: -8px 0 14px;
-    font-size: 12px;
   }
   .panel:has(.offers) {
     max-width: 720px;
@@ -1408,9 +1468,6 @@ body {
 
 /* ───────── lg ≥ 1024px ───────── */
 @media (min-width: 1024px) {
-  :root {
-    --fs: 16px;
-  }
   /* 데스크톱: 미니맵은 오른쪽 아래 (장비 목록은 왼쪽 아래) */
   .hud {
     --map: 152px;
@@ -1440,20 +1497,21 @@ body {
     height: 28px;
   }
   .bar span {
-    font-size: 14px;
-    line-height: 20px;
+    line-height: 22px;
   }
   .hud__stats {
-    font-size: 18px;
+    font-size: 24px;
   }
   .hud__stats span:first-child {
-    font-size: 28px;
+    font-size: 36px;
   }
   .chip {
     gap: 2px;
-    font-size: 15px;
     line-height: 20px;
     padding: 2px 6px;
+  }
+  .chip__icon {
+    font-size: 16px;
   }
   .btn:hover:not(:disabled),
   .offer:hover {
@@ -1468,7 +1526,6 @@ body {
 /* ───────── xl ≥ 1440px ───────── */
 @media (min-width: 1440px) {
   :root {
-    --fs: 18px;
     --px: 4px;
   }
   .hud {
@@ -1515,8 +1572,7 @@ body {
     right: 0;
   }
   .panel--levelup .panel__title {
-    font-size: 18px;
-    line-height: 1.2;
+    line-height: 26px;
   }
   .panel--levelup .panel__sub,
   .panel--levelup .slots {
@@ -1556,8 +1612,9 @@ body {
     padding: 3px 6px;
     text-align: left;
   }
-  .offers[data-n='4'] .offer__desc {
-    line-height: 1.35;
+  .offers[data-n='4'] .offer__desc,
+  .offers[data-n='4'] .offer__evo {
+    line-height: 14px;
   }
   .offers[data-n='4'] .offer__icon {
     grid-row: 1 / 3;
@@ -1574,7 +1631,7 @@ body {
     min-height: 44px;
     padding: 4px 8px;
     font-size: 12px;
-    line-height: 1.2;
+    line-height: 16px;
   }
   .reroll__btn small {
     display: block;
@@ -1591,7 +1648,7 @@ body {
     flex-wrap: nowrap;
   }
   .board__tabs {
-    flex: 0 0 160px;
+    flex: 0 0 148px; /* 568×320 에서 제목이 한 줄에 남게 */
     order: 1;
   }
   /* 스테이지는 아이콘만 (이름은 누르기 전 title·aria-label 로) */
@@ -1632,7 +1689,7 @@ body {
     min-height: 44px;
     padding: 4px;
     font-size: 12px;
-    line-height: 1.25;
+    line-height: 16px;
   }
   .place {
     margin-bottom: 8px;
@@ -1662,6 +1719,7 @@ body {
   .panel--levelup {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
     align-items: center;
     padding: 6px 10px;
   }
@@ -1673,8 +1731,7 @@ body {
     right: 0;
   }
   .panel--levelup .panel__title {
-    font-size: 18px;
-    line-height: 1.2;
+    line-height: 24px;
   }
   .panel--levelup .panel__sub {
     margin: 2px 0 6px;
@@ -1688,10 +1745,10 @@ body {
     padding: 3px 6px;
   }
   .panel--levelup .offer__desc {
-    line-height: 1.3;
+    line-height: 14px;
   }
   .panel--levelup .offer__evo {
-    line-height: 1.3;
+    line-height: 14px;
   }
   .panel--levelup .slots {
     grid-row: 4;
@@ -1744,7 +1801,7 @@ body {
   min-height: 44px;
   padding: 18px 8px 6px 14px;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   text-align: right;
   color: var(--muted);
@@ -1774,7 +1831,7 @@ body {
 .install {
   display: block;
   min-height: 44px;
-  margin: 0 auto -15.5px;
+  margin: 0 auto -14px;
   padding: 0 12px;
   font: inherit;
   font-size: 12px;
@@ -1812,7 +1869,7 @@ body {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 .note__version {
@@ -1822,8 +1879,7 @@ body {
 }
 .note__title {
   margin: 8px 0 6px;
-  font-size: 14px;
-  font-weight: normal;
+  font-size: 12px;
   color: var(--yellow);
   word-break: keep-all;
 }
@@ -1831,7 +1887,7 @@ body {
   margin: 0;
   padding: 0 0 0 16px;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 18px;
   color: var(--text);
   word-break: keep-all;
 }
@@ -1862,13 +1918,13 @@ body {
   align-items: baseline;
   margin: 6px 0;
   padding-bottom: 4px;
-  font-size: 14px;
-  font-weight: normal;
+  font-size: 12px;
   color: var(--yellow);
   border-bottom: var(--px) solid var(--line);
 }
 .codex__num {
   font-size: 12px;
+  font-weight: 400;
   color: var(--muted);
 }
 .codex__list {
@@ -1892,6 +1948,7 @@ body {
   text-align: center;
 }
 .codex__name {
+  font-weight: 700;
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -1947,6 +2004,7 @@ body {
   text-align: center;
 }
 .achv__name {
+  font-weight: 700;
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -1973,8 +2031,8 @@ body {
 .picks__desc {
   display: none;
   margin: 0;
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 16px;
   text-align: left;
   color: var(--muted);
   word-break: keep-all;
@@ -2039,13 +2097,13 @@ body {
   .title__foot .status {
     min-height: 0;
     margin: 0;
-    line-height: 1.35;
+    line-height: 16px;
     word-break: keep-all;
   }
   /* 글자가 두 줄이 되어도 44px 안에 들어가고, 낱말 중간이나 명령 중간에서 꺾이지 않게 */
   .panel--title .btn,
   .panel--lobby .btn {
-    line-height: 1.25;
+    line-height: 16px;
     word-break: keep-all;
   }
   .btn__cmd,
@@ -2133,7 +2191,7 @@ body {
     flex: 0 0 auto;
     margin: 0 8px 0 0;
     padding: 6px 4px 6px 10px;
-    font-size: 26px;
+    font-size: 24px;
   }
   .lobby__top .buttons {
     flex: 1 1 0;
@@ -2141,7 +2199,7 @@ body {
   }
   .lobby__top .btn {
     padding-inline: 6px;
-    font-size: 13px;
+    font-size: 12px;
   }
   /* 화면이 아주 낮아 스크롤되더라도(320×460 에 4명) 시작 버튼은 늘 화면 아래에 붙어 보인다 */
   .lobby__go {
@@ -2162,7 +2220,7 @@ body {
 /* 폭 360 아래에서는 설명이 두 줄로 꺾이는 것이 있다: 고를 때마다 아래 버튼이 오르내리지 않게 두 줄 자리를 늘 둔다 */
 @media (max-width: 359px) and (max-height: 799px) {
   .picks__desc {
-    min-height: 3em;
+    min-height: 32px;
   }
 }
 /* 짧은 세로 화면(320×568 등): 둘레를 더 줄인다. 대기실은 4명이 다 들어와도 시작 버튼이 보이게 시작과 나가기를 한 줄에 */
@@ -2298,7 +2356,7 @@ body {
   .panel--lobby .code {
     grid-area: 3 / 1;
     padding-block: 4px;
-    font-size: 32px;
+    font-size: 36px;
   }
   .lobby__top .buttons {
     grid-area: 4 / 1;
@@ -2349,7 +2407,7 @@ body {
   .panel--title .logo {
     grid-area: 3 / 1;
     margin: 0;
-    font-size: clamp(20px, 8vh, 30px);
+    font-size: 24px;
     white-space: nowrap;
   }
   .panel--title .tagline {
@@ -2357,15 +2415,12 @@ body {
     align-self: center;
     margin: 0;
     font-size: 12px;
-    line-height: 1.3;
+    line-height: 16px;
     text-align: right;
-  }
-  .starter--stage .starter__tile {
-    gap: 1px;
   }
   .panel--lobby .panel__title {
     grid-area: 1 / 1;
-    font-size: 18px;
+    font-size: 24px;
     text-align: left;
     white-space: nowrap;
   }
@@ -2376,7 +2431,7 @@ body {
     text-align: right;
   }
   .panel--lobby .code {
-    font-size: 26px;
+    font-size: 24px;
   }
   .panel--lobby .players {
     gap: 3px;
@@ -2399,6 +2454,10 @@ body {
   .join .btn__cmd {
     display: none;
   }
+  /* 제목과 안내가 한 줄에 나란히 들어가게 */
+  .panel--lobby .panel__title {
+    font-size: 12px;
+  }
   /* 글꼴이 넓으면 가장 긴 설명이 넘친다: 자르지 않고 두 줄로 */
   .picks__desc {
     white-space: normal;
@@ -2410,9 +2469,6 @@ body {
   .panel--lobby {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
-  .starter__label {
-    font-size: 10px;
-  }
   .starter__tiles {
     gap: 4px;
   }
@@ -2420,15 +2476,12 @@ body {
   .lobby__go .btn {
     padding-inline: 5px;
   }
-  .panel--lobby .panel__title {
-    font-size: 15px;
-  }
 }
 
 /* ───────────── 일시정지 메뉴: 가진 아이템 ─────────────
  * 계속하기(가장 중요한 동작)는 제목 바로 아래에 두어 어느 화면에서도 스크롤 없이 보인다.
  * 패널은 화면 높이를 넘지 않고, 가진 아이템 목록만 패널 안에서 따로 스크롤된다 (순위표와 같은 방식).
- * 세로 화면: 제목 · 계속하기 · 목록 · 미니맵/효과음/음악 한 줄 · 그만두기 를 위에서 아래로.
+ * 세로 화면: 제목 · 계속하기 · 목록 · 미니맵/설정 한 줄 · 그만두기 를 위에서 아래로.
  * 넓은 화면(≥ 768px)과 낮은 가로 화면: 왼쪽에 계속하기와 버튼, 오른쪽에 목록.
  * 무기·패시브의 바탕색은 게임 화면의 칩(chip--weapon / chip--passive)과 같은 색이다 (패시브는 작은 글자가 잘 읽히게 더 옅게 깐다). */
 .panel.panel--pause {
@@ -2463,17 +2516,17 @@ body {
 .pause__hint {
   margin: 0;
 }
-/* 미니맵 · 효과음 · 음악은 한 줄에 (좁으면 낱말 사이에서 두 줄로), 그만두기는 따로 한 줄 (잘못 누르지 않게) */
+/* 미니맵 · 설정은 한 줄에, 그만두기는 따로 한 줄 (잘못 누르지 않게) */
 .pause__tools {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 .pause__tools .btn {
   min-height: 44px;
   padding: 6px 4px;
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 16px;
   word-break: keep-all;
 }
 .pause__tools .pause__quit {
@@ -2513,14 +2566,14 @@ body {
 }
 .items__title {
   margin: 0 0 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: normal;
   color: var(--muted);
 }
 .items__empty {
   margin: 0;
   padding: 4px 2px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   word-break: keep-all;
 }
@@ -2570,7 +2623,8 @@ body {
   gap: 0 6px;
 }
 .item__name {
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 700;
   color: var(--text);
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -2578,7 +2632,7 @@ body {
 .item__lv,
 .item__badge {
   font-style: normal;
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .item__lv {
@@ -2594,8 +2648,8 @@ body {
   background: var(--green);
 }
 .item__desc {
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--muted);
   word-break: keep-all;
 }
@@ -2605,8 +2659,8 @@ body {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 8px;
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 16px;
 }
 .item__next {
   color: var(--green);
@@ -2615,7 +2669,7 @@ body {
 /* "지금" · "다음 Lv.4" */
 .item__tag {
   font-style: normal;
-  font-size: 10px;
+  font-size: 12px;
   padding: 0 3px;
   color: var(--muted);
   border: 1px solid currentColor;
@@ -2633,13 +2687,13 @@ body {
   color: var(--yellow);
 }
 .item__evo {
-  font-size: 10px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--purple);
   word-break: keep-all;
 }
 .item__evo--ready {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--yellow);
 }
 .item__evo--from {
@@ -2685,7 +2739,6 @@ body {
   .pause__tools .btn {
     min-height: 48px;
     padding: 10px 12px;
-    font-size: 14px;
   }
   .pause__hint {
     grid-area: hint;
@@ -2693,10 +2746,6 @@ body {
   .pause__items {
     grid-area: items;
     min-height: 0;
-  }
-  .pause__items-title,
-  .items__title {
-    font-size: 13px;
   }
   .items {
     padding: 8px;
@@ -2709,41 +2758,9 @@ body {
   .item__icon {
     font-size: 24px;
   }
-  .item__name {
-    font-size: 14px;
-  }
-  .item__lv,
-  .item__badge,
-  .item__desc,
-  .item__now,
-  .item__next,
-  .item__evo--ready,
-  .items__empty {
-    font-size: 12px;
-  }
-  .item__evo,
-  .item__tag {
-    font-size: 11px;
-  }
-  .items__revive {
-    font-size: 13px;
-  }
-}
-@media (min-width: 1024px) {
-  .item__name {
-    font-size: 15px;
-  }
-  .item__lv,
-  .item__badge,
-  .item__desc,
-  .item__now,
-  .item__next,
-  .item__evo--ready {
-    font-size: 13px;
-  }
 }
 
-/* 낮은 가로 화면(가로 폰): 세로가 모자라니 제목 둘레를 줄이고, 왼쪽에 계속하기와 버튼(2×2), 오른쪽에 목록.
+/* 낮은 가로 화면(가로 폰): 세로가 모자라니 제목 둘레를 줄이고, 왼쪽에 계속하기와 버튼, 오른쪽에 목록.
  * 요즘 폰은 가로로 돌리면 폭이 768px 을 넘으므로, 넓은 화면용 규칙보다 뒤에 두어야 이 규칙이 이긴다. */
 @media (orientation: landscape) and (max-height: 480px) {
   .panel.panel--pause {
@@ -2759,7 +2776,7 @@ body {
     gap: 0 12px;
   }
   .panel--pause .panel__title {
-    font-size: 18px;
+    font-size: 24px;
   }
   .panel--pause .panel__sub {
     flex-basis: 100%;
@@ -2769,7 +2786,7 @@ body {
   .panel--pause .code--small {
     margin: 0;
     padding: 2px 8px;
-    font-size: 13px;
+    font-size: 12px;
   }
   .pause__body {
     display: grid;
@@ -2793,9 +2810,6 @@ body {
     min-height: 44px;
     padding: 6px 4px;
     font-size: 12px;
-  }
-  .pause__tools .pause__quit {
-    grid-column: auto;
   }
   .pause__hint {
     grid-area: hint;

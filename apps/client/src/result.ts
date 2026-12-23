@@ -1,6 +1,17 @@
 import { STAGE_TIME } from '@friday-deploy/shared';
 import { keep } from './chest';
 
+/** 결과의 세 숫자 (이름, 값). 관전만 한 사람의 시간은 버틴 시간이 아니다. 서버의 값이라도 수가 아니면 0 으로 적는다 */
+export function resultRows(r: { time: number; kills: number; level: number }, watched: boolean): [string, string][] {
+  const n = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+  const t = n(r.time);
+  return [
+    [watched ? '지켜본 시간' : '버틴 시간', `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`],
+    ['잡은 버그', n(r.kills).toLocaleString('ko-KR')],
+    ['레벨', String(n(r.level))],
+  ];
+}
+
 /**
  * 결과 화면의 제목. 30분(월요일 아침)까지 버틴 판은 게임의 목표를 이룬 것이므로 실패 화면과 다르게 보여 준다.
  *
@@ -26,11 +37,24 @@ export const keptOnRestart = (placed: boolean, unranked: unknown): boolean => pl
 
 /**
  * time: 서버가 준 결과의 시간(초) / watched: 이번 판은 관전만 했다 / runCleared: 서버가 이 판은 30분을 버텼다고 알려 줬다 /
- * restart: 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판. kept 는 keptOnRestart 의 값
+ * restart: 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판. kept 는 keptOnRestart 의 값 /
+ * won: 전면 장애를 쓰러뜨리고 30:00 에 이긴 채로 끝났다 (1.2.0). 월요일 아침은 오지 않는다
  */
-export function resultHead(time: number, watched: boolean, runCleared: boolean, restart?: { kept: boolean }): ResultHead {
+export function resultHead(time: number, watched: boolean, runCleared: boolean, restart?: { kept: boolean }, won = false): ResultHead {
   // 30분을 넘기면 월요일 아침이 와서 곧 쓰러진다: 쓰러진 뒤에 읽어도 맞는 말로 적는다
   const whole = Number.isFinite(time) && time >= STAGE_TIME;
+  if (won) {
+    return {
+      cleared: true,
+      restarted: false,
+      title: 'Zero downtime',
+      sub: watched
+        ? '동료가 무중단 배포에 성공했어요!'
+        : whole
+          ? '무중단 배포! 월요일엔 커피부터 마셔요'
+          : `함께 무중단 배포! ${keep('시간은 들어온 뒤부터 셌어요')}`,
+    };
+  }
   if (runCleared || (whole && !watched)) {
     return {
       cleared: true,

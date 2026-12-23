@@ -55,6 +55,8 @@ export interface Cue {
 }
 
 const IS_BOSS: readonly boolean[] = ENEMY_IDS.map((id) => ENEMIES[id].boss === true);
+const OUTAGE = ENEMY_IDS.indexOf('outage');
+const MONDAY = ENEMY_IDS.indexOf('monday');
 /** 이 거리(월드 단위) 밖에서 사라진 적은 쓰러진 것이 아니라 시야 밖으로 나간 것으로 본다 (render.ts 와 같은 기준) */
 const KILL_RANGE = 280;
 /** 경험치·아이템이 내 몸 근처에서 사라졌으면 내가 먹은 것이다 (render.ts 의 반짝임과 같은 기준) */
@@ -69,13 +71,17 @@ const ITEM_SOUND: Record<(typeof FIELD_ITEM_KINDS)[number], SfxId> = {
   revive: 'backup',
   chest: 'chest',
   magnet: 'magnet',
+  cause: 'cause',
 };
 
 export class SoundCues {
   /** 이번 판에 이미 알린 보스 (시야를 들락날락해도 경보는 한 번) */
   private bosses = new Set<number>();
+  /** 월요일 아침이 왔다고 이미 알렸다 (여러 마리가 와도 한 번) */
+  private monday = false;
 
   reset(): void {
+    this.monday = false;
     this.bosses.clear();
   }
 
@@ -98,8 +104,11 @@ export class SoundCues {
     const alive = new Set(next.e.map((e) => e[0]));
     let kills = 0;
     let bossKills = 0;
-    for (const e of prev.e) {
-      if (alive.has(e[0]) || Math.hypot(e[2] - vx, e[3] - vy) > KILL_RANGE) continue;
+    // 30:00 에는 모든 적이 한꺼번에 치워진다: 쓰러진 소리 대신 배포 성공의 소리가 난다 (finale-scene.ts)
+    const deployed = prev.time < STAGE_TIME && next.time >= STAGE_TIME;
+    for (const e of deployed ? [] : prev.e) {
+      // 전면 장애는 멀리 있어도 늘 온다: 사라졌으면 쓰러진 것이다
+      if (alive.has(e[0]) || (Math.hypot(e[2] - vx, e[3] - vy) > KILL_RANGE && e[1] !== OUTAGE)) continue;
       if (IS_BOSS[e[1]]) bossKills++;
       else kills++;
     }
@@ -111,7 +120,12 @@ export class SoundCues {
     for (const e of next.e) {
       if (!IS_BOSS[e[1]] || this.bosses.has(e[0])) continue;
       this.bosses.add(e[0]);
-      bossNew++;
+      if (e[1] !== MONDAY) bossNew++;
+      else if (!this.monday) {
+        // 월요일 아침은 30:00 에서 몇 초 뒤에 온다: 시각이 아니라 나타난 순간에
+        this.monday = true;
+        add('monday');
+      }
     }
     add('bossAppear', bossNew);
     if (this.bosses.size > 64) for (const id of this.bosses) if (!alive.has(id)) this.bosses.delete(id);
@@ -136,12 +150,13 @@ export class SoundCues {
     if (prev.me.alive && !next.me.alive) add('down');
     if (meNow?.[7] && meBefore && !meBefore[7]) add('revive');
 
-    // 동료가 쓰러짐
+    // 동료가 쓰러짐 / 내가 곁에서 살린 동료가 일어남 (나는 위의 무적 표시로 안다)
     const before = new Map(prev.p.map((p) => [p[0], p]));
-    for (const p of next.p) if (p[0] !== meId && !p[4] && before.get(p[0])?.[4]) add('mateDown');
-
-    // 30분: 월요일 아침
-    if (prev.time < STAGE_TIME && next.time >= STAGE_TIME) add('monday');
+    for (const p of next.p) {
+      const was = before.get(p[0]);
+      if (p[0] === meId || !was || was[4] === p[4]) continue;
+      add(p[4] ? 'revive' : 'mateDown');
+    }
     return out;
   }
 }

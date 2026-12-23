@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EVOLUTIONS, UPGRADES, UPGRADE_IDS, evolutionsUsing, type UpgradeId } from '@friday-deploy/shared';
-import { evolveHints, readyMaterials } from './evolve';
+import { completesPair, evolveHints, newlyReady, readyMaterials, readyText } from './evolve';
 
 test('진화 안내: 재료 무기·짝 패시브·합치기마다 알맞은 문구, 이미 진화했거나 재료가 아니면 없다', () => {
   const one = (id: UpgradeId, up = {}): string | undefined => {
@@ -77,4 +77,27 @@ test('진화 안내: 보물상자를 열면 바뀔 재료 무기 (칸에 표시)
   assert.deepEqual([...readyMaterials({ console_log: 8, test_coverage: 1 })], ['console_log']);
   assert.deepEqual([...readyMaterials({ canary: 8, night_owl: 8, ping_pong: 8 })].sort(), ['canary', 'night_owl']);
   assert.deepEqual([...readyMaterials({ debugger: 1, test_coverage: 1 })], []);
+});
+
+test('진화 안내: 준비가 끝난 진화는 판마다 한 번만 알리고, 이름의 조사가 맞는다 (1.2.0)', () => {
+  const told = new Set<UpgradeId>();
+  const up = { console_log: UPGRADES.console_log.max, test_coverage: 1 };
+  assert.deepEqual(newlyReady({ ...up, console_log: 3 }, told), []);
+  assert.deepEqual(newlyReady(up, told), ['debugger']);
+  assert.deepEqual(newlyReady(up, told), [], '두 번 알리지 않는다');
+  assert.deepEqual(newlyReady({ debugger: 1, test_coverage: 1 }, new Set()), [], '이미 진화했다');
+  assert.equal(readyText('debugger'), '🐞 다음 보물상자에서 디버거로 진화!');
+  assert.match(readyText('monitoring'), /24시간 모니터링으로 진화!/);
+  assert.match(readyText('wfh'), /재택근무로 진화!/);
+  assert.match(readyText('agi'), /AGI 로 진화!/);
+});
+
+test('진화 안내: 고르면 짝이 맞는 카드만 금빛이다 (1.2.0)', () => {
+  assert.equal(completesPair('test_coverage', 1, { console_log: 2 }), true, '짝을 처음 얻는다');
+  assert.equal(completesPair('console_log', 1, { test_coverage: 1 }), true);
+  assert.equal(completesPair('test_coverage', 1, {}), false, '가진 것이 없으면 짝이 아니다');
+  assert.equal(completesPair('test_coverage', 2, { console_log: 2, test_coverage: 1 }), false, '이미 맞은 짝을 올리는 것은 아니다');
+  assert.equal(completesPair('console_log', UPGRADES.console_log.max, { console_log: UPGRADES.console_log.max - 1, test_coverage: 1 }), true, '마지막 단계: 바로 진화할 수 있다');
+  assert.equal(completesPair('canary', 1, { night_owl: 1 }), true, '합치기');
+  assert.equal(completesPair('test_coverage', 1, { debugger: 1 }), false, '이미 진화했다');
 });

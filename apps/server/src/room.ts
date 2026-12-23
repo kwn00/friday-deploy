@@ -19,12 +19,19 @@ import {
   SnapshotEncoder,
   buildSnapshot,
   canReroll,
+  closeChest,
+  evolutionOf,
+  isWeapon,
+  offerKey,
   offersOf,
   pickOffer,
+  postmortemOf,
   rerollOffers,
   removePlayer,
   setInput,
+  snapshotRows,
   step,
+  ticketNow,
   upgradesOf,
   boardFor,
   stageAt,
@@ -34,6 +41,7 @@ import {
   type RosterPlayer,
   type RunResult,
   type ServerMsg,
+  type SnapshotRows,
   type Player,
   type World,
 } from '@friday-deploy/shared';
@@ -76,6 +84,11 @@ export interface Conn {
    * (월드가 멈춰 같은 틱의 스냅샷을 여러 번 보낼 때 같은 영역을 거듭 보내지 않게, 건너뛴 스냅샷의 영역은 다음에 보내게).
    */
   zoneTick: number;
+  /**
+   * 이 연결에 이미 보낸 적의 예고 공격의 id (1.2.0). 바닥 영역처럼 틱으로 거르지 않는다: 멀리 있다가 걸어 들어온 사람도 그때 받아야 한다.
+   * 월드에서 없어진 것은 여기서도 지워서 늘 MAX_HAZARDS 개를 넘지 않는다. 장부(enc)를 비울 때 함께 비운다 (freshView)
+   */
+  hazSeen: Set<number>;
   /**
    * 이 연결에 보낸 스냅샷의 장부 (앞 장과 달라진 것만 보낸다. codec.ts). 실제로 보내는 스냅샷만 여기를 지난다.
    * 이어지지 않는 때(새 연결, 새 판, 일시정지·재개)에는 reset 해서 처음부터 다시 보낸다.
@@ -190,6 +203,7 @@ export class Room {
     private stageId: StageId = 'office',
   ) {
     this.world = newWorld(stageId);
+    this.world.solo = mode === 'solo';
     this.started = mode === 'solo';
     this.timer = setInterval(() => {
       try {
@@ -244,6 +258,7 @@ export class Room {
       lastInput: now,
       // 들어오는 순간 남아 있는 영역도 한 번 받는다
       zoneTick: -1,
+      hazSeen: new Set(),
       enc: new SnapshotEncoder(),
       still: -1,
       rerollAnswered: false,
@@ -256,6 +271,7 @@ export class Room {
     this.lastActivity = now;
     this.send(conn, this.welcome(conn));
     this.broadcastRoster();
+    this.sendTicket(conn);
     return conn;
   }
 
@@ -303,7 +319,7 @@ export class Room {
     // 대기실에서는 잃을 것이 없으므로 대기실이 닫힐 때까지 넉넉히 기다린다 (초대 링크를 보내러 다른 앱에 다녀오는 동안)
     conn.awayUntil = now + (this.started ? SEAT_HOLD_MS : LOBBY_IDLE_MS);
     conn.stalled = false;
-    conn.enc.reset(); // 돌아오면 어차피 처음부터 보낸다: 기다리는 동안 장부를 들고 있지 않는다
+    this.freshView(conn); // 돌아오면 어차피 처음부터 보낸다: 기다리는 동안 장부를 들고 있지 않는다
     conn.onFree = onFree;
     setInput(this.world, conn.pid, 0, 0);
     if (this.started) {
@@ -342,8 +358,8 @@ export class Room {
     conn.lastSeq = -1; // 새 연결의 입력 번호는 처음부터 다시 센다
     conn.seqPhase = 0;
     conn.lastInput = now;
-    // 새 연결은 아무것도 받지 못했다: 화면 전체를 처음부터, 아직 남아 있는 영역도 (남은 시간으로) 한 번 다시 보낸다
-    conn.enc.reset();
+    // 새 연결은 아무것도 받지 못했다: 화면 전체를 처음부터, 아직 남아 있는 영역과 예고 공격도 (남은 시간으로) 한 번 다시 보낸다
+    this.freshView(conn);
     conn.still = -1;
     conn.zoneTick = -1;
     this.release(conn);
@@ -354,7 +370,10 @@ export class Room {
     this.broadcastRoster();
     if (this.started) {
       const p = this.world.players.get(conn.pid);
+      // 보던 상자 창은 새 화면에 없다: 닫는다. 그 뒤에 기다리던 선택지는 바로 아래에서 보내므로, 닫으면서 생긴 알림은 여기서 치운다
+      if (closeChest(this.world, conn.pid)) this.world.events = this.world.events.filter((ev) => !(ev.type === 'offers' && ev.pid === conn!.pid));
       if (p?.offers) this.sendOffers(conn, p);
+      this.sendTicket(conn);
       // 멈춰 있는 동안에는 틱이 스냅샷을 보내지 않으므로 지금 상태를 한 장 보낸다
       this.sendSnapshot(conn);
       if (this.mode === 'solo') {
@@ -363,6 +382,22 @@ export class Room {
       }
     }
     return conn;
+  }
+
+  /**
+   * 다음 스냅샷은 처음부터 전부 보낸다: 장부와, 이미 보낸 예고 공격의 목록을 함께 비운다.
+   * 장부가 스스로 처음부터 보내는 때(쓰러짐, 일어남, 시점이 멀리 옮겨 감: codec.ts)에는 목록을 비우지 않는다: 그때 화면은 받아 둔 구역을 잊지 않는다
+   * (화면이 잊는 것은 새 연결·새 판의 welcome 을 받았을 때뿐이다: main.ts 의 renderer.reset)
+   */
+  private freshView(conn: Conn): void {
+    conn.enc.reset();
+    conn.hazSeen.clear();
+  }
+
+  /** 열려 있는 티켓이 있으면 도중에 온 사람에게 알린다 (이어받기, 도중 합류) */
+  private sendTicket(conn: Conn): void {
+    const msg = this.started ? ticketNow(this.world) : null;
+    if (msg) this.send(conn, msg);
   }
 
   /** 입력(이동·선택)을 받았다. 멈춘 것으로 봤던 연결이면 다시 돌아온 것이다. */
@@ -427,8 +462,10 @@ export class Room {
 
   onPick(conn: Conn, choice: number): boolean {
     // 선택 시간이 끝나 서버가 대신 고른 직후에 도착한 클릭: 아무것도 바꾸지 않고 조용히 넘긴다 (위반이 아니다).
+    // 상자 창 뒤에서 기다리는 선택지는 아직 보여 주지 않은 것이라, 그때 온 클릭도 이것을 보고 누른 것이 아니다.
     // 선택 대기 중에 범위를 벗어난 번호를 보내는 것은 여전히 위반이다.
-    if (!this.world.players.get(conn.pid)?.offers) return true;
+    const p = this.world.players.get(conn.pid);
+    if (!p?.offers || p.opening > 0) return true;
     const now = Date.now();
     if (this.started) this.lastActivity = now;
     this.active(conn, now);
@@ -439,19 +476,32 @@ export class Room {
   }
 
   /**
-   * 레벨업 선택지 새로고침. level 은 화면이 새로고침하려는 선택지의 레벨이다.
-   * 선택 중이 아니거나, 다른 레벨의 선택지를 보고 보낸 것이거나(시간이 끝나 서버가 대신 고르고 다음 레벨업으로 넘어간 뒤에 도착),
+   * 보물상자 창을 다 봤다 (혼자 하는 판): 멈춰 둔 월드를 이어 간다. 열린 창이 없을 때 온 것(늦게 왔거나, 두 번 왔거나, 함께 하는 판)과
+   * 지금 열린 상자의 것이 아닌 것(no 가 다르다: 앞 상자를 닫으며 보낸 것이 늦게 왔다)은 조용히 넘긴다: 위반이 아니고, 방치된 방을 붙잡아 두는 '활동'으로도 세지 않는다
+   */
+  onOpened(conn: Conn, no: number): void {
+    if (this.conns.get(conn.pid) !== conn || this.world.players.get(conn.pid)?.chestNo !== no || !closeChest(this.world, conn.pid)) return;
+    const now = Date.now();
+    if (this.started) this.lastActivity = now;
+    this.active(conn, now);
+    // 일시정지 중에는 틱이 돌지 않으므로, 창 뒤에서 기다리던 선택지를 여기서 바로 보낸다
+    if (this.userPaused) this.flushEvents();
+  }
+
+  /**
+   * 레벨업·결정의 선택지 새로고침. level 은 화면이 새로고침하려는 창의 열쇠다 (레벨업은 레벨, 결정은 ADR_KEY + 번호: adr.ts 의 offerKey).
+   * 선택 중이 아니거나, 다른 창의 선택지를 보고 보낸 것이거나(시간이 끝나 서버가 대신 고르고 다음 레벨업으로 넘어간 뒤에 도착),
    * 횟수를 다 썼거나, 새로 나올 것이 없으면 아무것도 바꾸지 않는다 (위반이 아니다: 늦게 도착하거나 두 번 누른 것일 수 있다).
    * 그때도 선택 중이면 지금 선택지를 다시 보내서 화면이 새 카드를 기다리며 멈춰 있지 않게 한다 (같은 선택지에는 한 번만).
    * 남은 횟수와 새 선택지는 모두 서버가 정한다
    */
   onReroll(conn: Conn, level: number): void {
     const p = this.world.players.get(conn.pid);
-    if (!p?.offers) return;
+    if (!p?.offers || p.opening > 0) return;
     const now = Date.now();
     if (this.started) this.lastActivity = now;
     this.active(conn, now);
-    if (level !== p.level || !canReroll(p) || !rerollOffers(this.world, conn.pid)) {
+    if (level !== offerKey(p) || !canReroll(p) || !rerollOffers(this.world, conn.pid)) {
       // 같은 선택지에는 한 번만 답한다 (공식 화면은 답을 받으면 버튼을 끄므로 두 번 보내지 않는다)
       if (conn.rerollAnswered) return;
       this.sendOffers(conn, p);
@@ -462,17 +512,12 @@ export class Room {
     if (this.userPaused) this.flushEvents();
   }
 
-  /** 지금 떠 있는 레벨업 선택지를 보낸다 (남은 선택 시간, 새로고침 남은 수와 함께) */
+  /** 지금 떠 있는 레벨업 선택지나 결정의 카드를 보낸다 (남은 선택 시간, 새로고침 남은 수와 함께) */
   private sendOffers(conn: Conn, p: Player): void {
     conn.rerollAnswered = false;
-    this.send(conn, {
-      t: 'levelup',
-      offers: offersOf(p),
-      timeout: Math.max(1, Math.ceil(OFFER_TIMEOUT - p.offerTimer)),
-      level: p.level,
-      rerolls: p.rerolls,
-      rerollable: canReroll(p),
-    });
+    const rest = { timeout: Math.max(1, Math.ceil(OFFER_TIMEOUT - p.offerTimer)), rerolls: p.rerolls, rerollable: canReroll(p) };
+    if (p.offerKind === 'adr') this.send(conn, { t: 'adr', n: p.adrNo, choices: p.adrOffers, key: offerKey(p), ...rest });
+    else this.send(conn, { t: 'levelup', offers: offersOf(p), level: p.level, ...rest });
   }
 
   /**
@@ -587,7 +632,7 @@ export class Room {
       // 멈춰 있던 동안 조용했던 것을 "입력이 멈춘 연결"로 세지 않는다
       if (!on) conn.lastInput = now;
       // 멈출 때와 다시 이어 갈 때는 처음부터 다시 보낸다 (이어지지 않는 때마다 화면 전체를 한 번 맞춘다)
-      conn.enc.reset();
+      this.freshView(conn);
       conn.still = -1;
       // 멈춘 순간의 마지막 상태를 paused 표시와 함께 한 번 보내 화면이 정확히 그 자리에서 멈추게 한다
       if (on) this.sendSnapshot(conn);
@@ -619,9 +664,11 @@ export class Room {
     // (새 선택지가 나온 틱에는 바로 보낸다: 고른 것이 강화 칸에 곧바로 보이게)
     const still = !this.world.stepped && this.world.events.length === 0;
     if (this.flushEvents()) return;
+    // 이 고리 안에서는 월드가 바뀌지 않는다: 줄을 한 번만 만들어 사람마다 나눠 쓴다
+    let rows: SnapshotRows | undefined;
     for (const conn of this.conns.values()) {
       if (still && conn.still >= 0 && ++conn.still < STILL_TICKS) continue;
-      this.sendSnapshot(conn);
+      this.sendSnapshot(conn, (rows ??= snapshotRows(this.world)));
     }
   }
 
@@ -631,19 +678,26 @@ export class Room {
       if (ev.type === 'offers') {
         const conn = this.conns.get(ev.pid);
         const p = this.world.players.get(ev.pid);
-        if (conn && p?.offers) this.sendOffers(conn, p);
+        // 보물상자 창을 보는 동안 뜬 것은 창이 닫힐 때 보낸다 (sim.ts 의 closeChest 가 다시 알려 준다)
+        if (conn && p?.offers && p.opening <= 0) this.sendOffers(conn, p);
+      } else if (ev.type === 'ticket') {
+        // 티켓: 방의 모두가 함께 하는 일이다. 드물게 간다 (생겼을 때, 한 칸 찰 때마다, 끝났을 때)
+        for (const conn of this.conns.values()) this.send(conn, ev.msg);
       } else if (ev.type === 'chest') {
         // 보물상자: 연 사람에게만 무엇이 올랐는지 알려 준다 (끊겨 있으면 다음 스냅샷의 강화 단계로 알 수 있다)
         const conn = this.conns.get(ev.pid);
-        if (conn) this.send(conn, { t: 'chest', items: ev.items, heal: ev.heal });
+        if (conn) this.send(conn, { t: 'chest', no: ev.no, items: ev.items, levels: ev.levels, pay: ev.pay, heal: ev.heal });
+        // 진화는 동료들에게도 알린다 (드물고 큰 일이다. 스냅샷에는 남의 강화가 실리지 않아 화면이 스스로 알 수 없다)
+        for (const id of ev.items) if (isWeapon(id) && evolutionOf(id)) for (const c of this.conns.values()) if (c !== conn) this.send(c, { t: 'evolved', by: ev.pid, id });
       } else if (ev.type === 'magnet') {
         // 자석: 방의 모두에게 누가 주웠는지 알린다 (함께 하는 판에서는 동료 근처의 경험치도 주운 사람에게 날아가므로, 왜 그런지 알 수 있게).
         // 화면의 알림용이다: 끌어당기는 것은 서버가 하고, 끊겨 있으면 보내지 않는다 (send 가 열린 연결에만 보낸다)
         for (const conn of this.conns.values()) this.send(conn, { t: 'magnet', by: ev.pid, gems: ev.gems });
       } else if (ev.type === 'refill') {
-        // 강화를 모두 마친 뒤의 레벨업으로 체력이 가득 찬 사람에게만 (화면의 알림용. 체력은 스냅샷이 보낸다)
+        // 강화를 모두 마친 뒤의 레벨업이나 보물상자로 야근 수당을 받고 체력이 가득 찬 사람에게만 (화면의 알림용. 체력은 스냅샷이 보낸다)
         const conn = this.conns.get(ev.pid);
-        if (conn) this.send(conn, ev.overtimePay !== undefined ? { t: 'refill', hp: ev.hp, overtimePay: ev.overtimePay } : { t: 'refill', hp: ev.hp });
+        const { hp, overtimePay, chest } = ev;
+        if (conn) this.send(conn, { t: 'refill', hp, ...(overtimePay !== undefined ? { overtimePay } : {}), ...(chest !== undefined ? { chest } : {}) });
       } else if (ev.type === 'over') {
         this.finish();
         return true;
@@ -652,10 +706,11 @@ export class Room {
     return false;
   }
 
-  private sendSnapshot(conn: Conn): void {
+  /** rows: 여러 사람에게 같은 순간의 것을 보낼 때 나눠 쓰는 줄들 (sim.ts 의 snapshotRows) */
+  private sendSnapshot(conn: Conn, rows?: SnapshotRows): void {
     if (conn.ws.bufferedAmount > MAX_BUFFERED) return;
     if (conn.ws.readyState !== conn.ws.OPEN) return;
-    const snap = buildSnapshot(this.world, conn.pid, conn.zoneTick);
+    const snap = buildSnapshot(this.world, conn.pid, conn.zoneTick, conn.hazSeen, rows);
     if (!snap) return;
     if (this.userPaused) snap.paused = true;
     snap.ack = Math.max(0, conn.lastSeq);
@@ -664,6 +719,12 @@ export class Room {
     // 여기까지 왔으면 꼭 보낸다: 장부(enc)에 담고 보내지 않으면 받는 쪽과 어긋난다
     conn.ws.send(conn.enc.encode(snap), { binary: true });
     conn.zoneTick = this.world.tick;
+    for (const d of snap.d) conn.hazSeen.add(d[0]);
+    // 월드에서 없어진 구역은 다시 보낼 일이 없다
+    if (conn.hazSeen.size > this.world.hazards.length) {
+      const live = new Set(this.world.hazards.map((h) => h.id));
+      for (const id of conn.hazSeen) if (!live.has(id)) conn.hazSeen.delete(id);
+    }
     conn.still = snap.paused ? 0 : -1;
   }
 
@@ -724,6 +785,9 @@ export class Room {
         startsBy: players.map((p) => p.start),
         // 사람별 캐릭터 (이름과 같은 순서)
         charsBy: players.map((p) => p.char),
+        // 사람별 결정(고른 순서)과, 전면 장애를 이긴 판인지. 보여 주기만 하고 순위에는 쓰지 않는다
+        adrsBy: players.map((p) => [...p.adr]),
+        ...(this.world.won ? { sev1: true as const } : {}),
         // 사람별 아이템 통계용 횟수 (선택지에 나온 것·고른 것·자동 선택·보물상자). 리더보드에는 남지 않는다
         tallies: players.map((p) => p.tally),
         time: Math.floor(this.world.time),
@@ -764,6 +828,11 @@ export class Room {
       if (restart) over.restart = true;
       // 도중에 들어온 사람의 time 은 본인이 함께 한 시간뿐이라, 이 판이 30분을 버텼는지는 따로 알려 준다
       if (this.world.time >= STAGE_TIME) over.cleared = true;
+      // 전면 장애를 쓰러뜨리고 30:00 을 맞았다 (finale.ts 의 endWon)
+      if (this.world.won) over.won = true;
+      // 장애 회고: 서명하지 않고 순위에도 쓰지 않는다 (report.ts)
+      const report = p.body ? postmortemOf(this.world, p) : undefined;
+      if (report) over.report = report;
       // 관전만 했다는 것은 순위와 상관없이 언제나 알려 준다 (화면이 0마리짜리 기록을 공유하게 두지 않는다)
       if (!p.body) over.unranked = 'watched';
       // 메모리에만 있는 기록은 곧 사라진다: 순위에 올랐다고 말하지 않는다
@@ -810,7 +879,7 @@ export class Room {
       conn.stalled = false;
       conn.lastInput = now;
       conn.zoneTick = -1; // 새 월드는 틱이 0 부터 다시 센다
-      conn.enc.reset(); // id 도 처음부터 다시 센다
+      this.freshView(conn); // id 도 처음부터 다시 센다
       conn.still = -1;
       // 판 도중에 끊긴 사람은 2분만 기다리기로 했었다. 이제 대기실이니 대기실 기준(닫힐 때까지)으로 기다린다
       if (conn.away) conn.awayUntil = Math.max(conn.awayUntil, now + LOBBY_IDLE_MS);

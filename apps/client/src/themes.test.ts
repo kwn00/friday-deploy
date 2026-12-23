@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CHARACTER_IDS, GAME_TAGLINE, THEME_IDS, THEME_SCHEDULE, isThemeId, themeAt } from '@friday-deploy/shared';
+import { CHARACTER_IDS, GAME_TAGLINE, STAGE_TIME, THEME_IDS, THEME_SCHEDULE, isThemeId, themeAt } from '@friday-deploy/shared';
 import { CHARACTER_ART, DEV_W, PAL } from './art';
 import { ALL_THEMES, THEMES, devFrames, type UiToken } from './themes';
 
@@ -38,8 +38,12 @@ test('theme: 색은 모두 #rrggbb 또는 "r, g, b" 모양이다', () => {
   }
 });
 
-test('theme: 기본 테마는 원래 문구를 쓰고, style.css 의 첫 화면 색과 같다', () => {
-  assert.equal(THEMES.default.tagline, GAME_TAGLINE);
+test('theme: 문구에는 어느 테마든 게임의 목표가 있고, 기본 테마의 색은 style.css 의 첫 화면과 같다', () => {
+  assert.ok(THEMES.default.tagline.startsWith(GAME_TAGLINE));
+  for (const t of ALL_THEMES) assert.match(t.tagline, new RegExp(`, ${STAGE_TIME / 60}분 버티면 퇴근$`), t.id);
+  // 짧은 세로 화면은 이 문구를 접고 조작 안내 자리에 목표만 적는다 (index.html)
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.equal(html.split(`<span class="hint__goal">${STAGE_TIME / 60}분 버티면 퇴근!</span>`).length - 1, 2);
   const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
   const root = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
   for (const [key, value] of Object.entries(THEMES.default.ui) as [UiToken, string][]) {

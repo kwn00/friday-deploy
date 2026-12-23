@@ -43,6 +43,7 @@ function quietStep(w: World): void {
 /** 저절로 놓이는 것(필드 아이템, 자석)을 끈 판. 레벨업으로 멈추지 않게 경험치 문턱을 아주 높인다 */
 function quiet(seed: number, players = 1): { w: World; ps: Player[] } {
   const w = createWorld(seed);
+  w.tick = 1; // 첫 선물(1.2.0)은 첫 틱에만 놓인다: 땅에는 이 테스트가 놓은 경험치만 있게
   const ps = Array.from({ length: players }, (_, i) => addPlayer(w, `p${i}`));
   for (const p of ps) {
     p.xpNext = 1e9;
@@ -87,7 +88,7 @@ test('자석: 다른 필드 아이템과 따로, 가끔 화면 밖 적당한 거
   for (const [id, at] of gone) assert.ok(Math.abs(at - born.get(id)! - FIELD_ITEM_TTL) < 0.11, `수명 ${at - born.get(id)!}`);
   // 피자·LGTM·백업을 뽑는 굴림에는 나오지 않는다 (비중 0: 따로 센 시간이 놓는다)
   assert.equal(FIELD_ITEMS.magnet.weight, 0);
-  assert.equal(FIELD_ITEM_KINDS.indexOf('magnet'), FIELD_ITEM_KINDS.length - 1, '통신 번호: 뒤에 붙인다 (예전 번호가 바뀌지 않게)');
+  assert.deepEqual(FIELD_ITEM_KINDS.slice(0, 5), ['heal', 'levelup', 'revive', 'chest', 'magnet'], '통신 번호: 뒤에 붙인다 (예전 번호가 바뀌지 않게)');
 });
 
 test('자석: 언제 어디에 놓일지는 비밀 난수만으로 정해진다 (보이는 난수를 쓰지 않는다)', () => {
@@ -392,7 +393,7 @@ test('강화가 남아 있으면 레벨업해도 체력은 그대로다 (선택�
   assert.ok(!w.events.some((e) => e.type === 'refill'));
 });
 
-test('강화를 모두 마친 뒤 연 보물상자: 남는 몫으로 체력을 가득 채운다 (몇 개짜리 상자든 한 번, 비밀 난수는 굴림에만)', () => {
+test('강화를 모두 마친 뒤 연 보물상자: 칸마다 야근 수당을 하나 받고 체력이 가득 찬다 (체력은 몇 개짜리 상자든 한 번, 비밀 난수는 굴림에만)', () => {
   for (const odds of [[1, 0, 0, 0], [3, 0, 0, 0]] as const) {
     let calls = 0;
     const base = sfc32(62);
@@ -408,11 +409,12 @@ test('강화를 모두 마친 뒤 연 보물상자: 남는 몫으로 체력을 �
     w.events.length = 0;
     calls = 0;
     quietStep(w);
-    const ev = w.events.find((e) => e.type === 'chest');
-    assert.ok(ev && ev.type === 'chest', '열렸다');
-    assert.deepEqual(ev.items, [], '오른 것은 없다');
+    const ev = w.events.find((e) => e.type === 'refill');
+    assert.ok(ev && ev.type === 'refill', '열렸다');
+    const slots = odds[0] === 3 ? 5 : 1;
+    assert.deepEqual([ev.chest, ev.overtimePay, p.overtimePay], [slots, slots, slots]);
     assert.equal(p.hp, maxHpOf(p), `${odds[0]}: 체력이 가득`);
-    assert.equal(ev.heal, Math.ceil(maxHpOf(p)) - 10, '찬 양은 화면에 보이는 체력(올림) 기준, 몇 몫이든 한 번');
+    assert.equal(ev.hp, Math.ceil(maxHpOf(p)) - 10, '찬 양은 화면에 보이는 체력(올림) 기준, 몇 몫이든 한 번');
     assert.equal(calls, 3, '비밀 난수는 5·3·1개 굴림에만 (예전과 같은 횟수)');
   }
 });

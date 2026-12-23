@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { PAGE_CACHE, assetsOf, canKeep, dropStale, isOurPage, syncPage, type PageIO } from './saved-page';
+import { PAGE_CACHE, assetsOf, canKeep, dropStale, fontsOf, isOurPage, syncPage, type PageIO } from './saved-page';
 
 const ORIGIN = 'https://game.example';
 const MANIFEST = '<link rel="manifest" href="/manifest.webmanifest">';
@@ -39,14 +39,18 @@ function server(version: string) {
     instead: null as (() => Response) | null,
     /** 받다가 끊기는 파일 */
     broken: '',
+    /** CSS 가 쓰는 글꼴 */
+    fonts: [] as string[],
     asked: [] as string[],
     async fetch(path: string): Promise<Response> {
       s.asked.push(path);
       if (path === '/') return s.instead ? s.instead() : html(pageOf(s.version));
       if (path === s.broken) throw new TypeError('network');
+      if (s.fonts.includes(path)) return new Response(`font ${path}`, { headers: { 'Content-Type': 'font/woff2' } });
       const m = /^\/assets\/index-(\w+)\.(js|css)$/.exec(path);
       if (m?.[1] !== s.version) return new Response('{"error":"not_found"}', { status: 404, headers: { 'Content-Type': 'application/json' } });
-      return new Response(`${m[2]} ${m[1]}`, { headers: { 'Content-Type': m[2] === 'js' ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8' } });
+      const css = m[2] === 'css' ? s.fonts.map((f) => `@font-face{src:url(${f}) format("woff2")}`).join('') : '';
+      return new Response(`${m[2]} ${m[1]}${css}`, { headers: { 'Content-Type': m[2] === 'js' ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8' } });
     },
   };
   return s;
@@ -121,6 +125,32 @@ test('첫 화면 저장: 새 JS 를 받다가 끊기거나 없는 파일이면 �
   await syncPage(ioOf(s, cache), files('a'));
   assert.equal(await cache.kept.get('/')!.clone().text(), pageOf('a'));
   assert.ok(!cache.kept.has('/assets/index-c.js'), '404 를 JS 자리에 넣지 않는다');
+});
+
+test('첫 화면 저장: 글꼴은 맨 나중에 담고, 받지 못해도 첫 화면은 저장된다. 새 버전이 같은 글꼴을 쓰면 다시 받지 않는다', async () => {
+  const [one, two] = ['/assets/friday-pixel-x1.woff2', '/assets/friday-pixel-bold-y1.woff2'];
+  const s = server('a');
+  s.fonts = [one, two];
+  s.broken = two;
+  const cache = new FakeCache();
+  assert.equal(await syncPage(ioOf(s, cache), files('a')), 'same');
+  assert.deepEqual(paths(cache), ['/', ...files('a'), one].sort(), '글꼴 하나가 끊겨도 나머지는 그대로');
+  assert.ok(cache.puts.indexOf('/') < cache.puts.indexOf(one));
+  // 글꼴이 저장본에 없어도 서비스 워커는 저장본을 쓴다 (글꼴은 서버에 물어본다)
+  assert.match(await (await worker(cache, never).ask('/'))!.text(), /screen-title/);
+  s.broken = '';
+  await syncPage(ioOf(s, cache), files('a'));
+  assert.deepEqual(paths(cache), ['/', ...files('a'), one, two].sort());
+  assert.equal(await (await worker(cache, never).ask(two, { mode: 'cors' }))!.text(), `font ${two}`);
+  // 새 버전: 보통체는 그대로, 굵은체만 바뀌었다
+  s.version = 'b';
+  s.fonts = [one, '/assets/friday-pixel-bold-y2.woff2'];
+  s.asked.length = 0;
+  await syncPage(ioOf(s, cache), files('a'));
+  assert.ok(!s.asked.includes(one) && cache.kept.has(two), '옛 화면을 쓰는 탭이 있을 수 있어 옛 글꼴도 한 번 더 둔다');
+  await syncPage(ioOf(s, cache), files('b'));
+  assert.deepEqual(paths(cache), ['/', ...files('b'), ...s.fonts].sort());
+  assert.deepEqual(fontsOf(`a{src:url("${one}")}b{src:url('${two}')}c{background:url(/assets/x.png)}`), [one, two]);
 });
 
 test('첫 화면 저장: 저장소를 쓸 수 없어도 새 버전이 있는지는 안다', async () => {

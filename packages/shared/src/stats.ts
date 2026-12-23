@@ -2,6 +2,7 @@
  * 플레이어 능력치: 패시브 단계 → 실제 값. 서버 시뮬레이션만 쓴다 (클라이언트는 서버가 보낸 결과를 그릴 뿐이다).
  */
 import { OVERTIME_PAY_MAX, OVERTIME_PAY_MIGHT, PLAYER_BASE_HP, PLAYER_BASE_PICKUP, PLAYER_BASE_SPEED } from './constants';
+import { adrMight, adrMods, type AdrId, type AdrState } from './adr';
 import { charMods, type CharacterId } from './characters';
 import { SUPPORT_PASSIVES, UPGRADES, supportMight, weaponStats, type StatKind, type UpgradeId, type WeaponDef, type WeaponId, type WeaponStats } from './content';
 
@@ -12,6 +13,11 @@ export interface HasUpgrades {
   overtimePay?: number;
   /** 캐릭터 (0.9.0). 없으면 기본 캐릭터(신입 개발자: 배율 모두 1) */
   char?: CharacterId;
+  /** 고른 결정 (1.2.0. adr.ts). 아래 둘은 상태를 보는 결정이 쓴다: 없으면 붙지 않은 것으로 본다 (메뉴의 수치는 상태를 모른다) */
+  adr?: readonly AdrId[];
+  adrState?: Readonly<AdrState>;
+  /** 지금 체력 */
+  hp?: number;
 }
 
 export const lv = (p: HasUpgrades, id: UpgradeId): number => Math.max(0, Math.min(UPGRADES[id].max, p.up[id] ?? 0));
@@ -26,14 +32,15 @@ export const moveSpeedOf = (p: HasUpgrades): number => PLAYER_BASE_SPEED * (char
 export const overtimePayOf = (p: HasUpgrades): number => Math.max(0, Math.min(OVERTIME_PAY_MAX, Math.floor(p.overtimePay ?? 0)));
 /**
  * 피해량: Stack Overflow 단계마다 +10%, 생존·편의 패시브 7종이 저마다 1단계 +5%·그 뒤 +1%씩 (content.ts 의 SUPPORT_PASSIVES),
- * 야근 수당마다 +2% (OVERTIME_PAY_MIGHT)
+ * 야근 수당마다 +2% (OVERTIME_PAY_MIGHT), 상태에 따라 붙는 결정의 몫 (adr.ts 의 adrMight)
  */
 export const mightOf = (p: HasUpgrades): number =>
   (charMods(p.char).might ?? 1) *
   (1 +
   0.1 * lv(p, 'stack_overflow') +
   SUPPORT_PASSIVES.reduce((sum, id) => sum + supportMight(lv(p, id)), 0) +
-  OVERTIME_PAY_MIGHT * overtimePayOf(p));
+  OVERTIME_PAY_MIGHT * overtimePayOf(p) +
+  adrMight(p));
 export const cooldownMultOf = (p: HasUpgrades): number => (charMods(p.char).cd ?? 1) * (1 - 0.08 * lv(p, 'mech_keyboard'));
 export const areaMultOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'dual_monitor');
 export const speedMultOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'cdn');
@@ -72,19 +79,20 @@ export const curseOf = (p: HasUpgrades): number => 1 + 0.1 * lv(p, 'prod_hotfix'
 /** 쿨다운의 하한 (초): 패시브를 다 모아도 한 틱에 여러 번 쓰지 않게 */
 const MIN_COOLDOWN = 0.1;
 
-/** 패시브까지 적용한 무기 능력치. 무기가 받지 않는 패시브(뱀서의 "Ignores ...")는 건너뛴다 */
+/** 패시브와 결정까지 적용한 무기 능력치. 무기가 받지 않는 패시브(뱀서의 "Ignores ...")는 건너뛴다 (결정은 adrMods 가 무기마다 정한다) */
 export function effectiveStats(p: HasUpgrades, id: WeaponId): WeaponStats {
   const s = weaponStats(id, lv(p, id));
   const ignores: readonly StatKind[] = (UPGRADES[id] as WeaponDef).ignores ?? [];
   const use = (k: StatKind, v: number): number => (ignores.includes(k) ? 1 : v);
+  const adr = adrMods(p, id);
   return {
-    dmg: s.dmg * use('might', mightOf(p)),
-    cd: Math.max(MIN_COOLDOWN, s.cd * use('cd', cooldownMultOf(p))),
-    amount: s.amount + (ignores.includes('amount') ? 0 : amountBonusOf(p)),
-    area: s.area * use('area', areaMultOf(p)),
+    dmg: s.dmg * use('might', mightOf(p)) * adr.dmg,
+    cd: Math.max(MIN_COOLDOWN, s.cd * use('cd', cooldownMultOf(p)) * adr.cd),
+    amount: s.amount + (ignores.includes('amount') ? 0 : amountBonusOf(p)) + adr.amount,
+    area: s.area * use('area', areaMultOf(p)) * adr.area,
     speed: s.speed * use('speed', speedMultOf(p)),
     dur: s.dur * use('dur', durationMultOf(p)),
-    pierce: s.pierce,
+    pierce: s.pierce + adr.pierce,
     chance: s.chance * luckOf(p),
   };
 }

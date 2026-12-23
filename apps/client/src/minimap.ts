@@ -1,7 +1,9 @@
 import { ENEMIES, ENEMY_IDS, FIELD_ITEM_KINDS, VIEW_RADIUS, type Snapshot } from '@friday-deploy/shared';
+import { EDGE_RANK } from './edge';
+import type { Mark } from './layers';
 
-/** 경험치 점의 색: 색 단계(0 파랑, 1 초록, 2 빨강)별 */
-const GEM_DOT = ['rgba(137,180,250,0.45)', 'rgba(166,227,161,0.45)', 'rgba(230,69,83,0.8)'] as const;
+/** 경험치 점의 색: 색 단계(0 파랑, 1 초록, 2 금빛)별 */
+const GEM_DOT = ['rgba(137,180,250,0.45)', 'rgba(166,227,161,0.45)', 'rgba(249,226,175,0.8)'] as const;
 /** 적 종류 번호 → 보스인지 */
 const IS_BOSS: readonly boolean[] = ENEMY_IDS.map((id) => ENEMIES[id].boss === true);
 const MONDAY = ENEMY_IDS.indexOf('monday');
@@ -26,7 +28,8 @@ export class Minimap {
     this.ctx = el.getContext('2d')!;
   }
 
-  draw(snap: Snapshot, view: { w: number; h: number }, now: number): void {
+  /** marks: 티켓과 쓰러진 동료처럼 따로 그리는 것들 (월드 좌표). 필드 아이템처럼 범위 밖이면 가장자리에 붙인다 */
+  draw(snap: Snapshot, view: { w: number; h: number }, now: number, marks: readonly Mark[] = []): void {
     const css = this.el.clientWidth;
     if (css === 0) return; // 숨겨져 있음
     // 스냅샷은 초당 20번 바뀐다. 그보다 자주 그릴 필요가 없다 (회복 아이템 깜빡임 때문에 가만히 있어도 가끔은 다시 그린다)
@@ -114,7 +117,7 @@ export class Minimap {
       // 새로 놓인 것: 4초 동안 테두리가 퍼져 나간다 (동작 줄이기 설정에서는 고정된 테두리)
       if (age < 4000) {
         const grow = this.calm ? u * 4 : u * 3 + ((age % 1000) / 1000) * u * 5;
-        ctx.strokeStyle = kind === 'revive' ? '#89dceb' : kind === 'levelup' ? '#f9e2af' : kind === 'chest' ? '#fab387' : kind === 'magnet' ? '#e64553' : '#a6e3a1';
+        ctx.strokeStyle = kind === 'revive' ? '#89dceb' : kind === 'levelup' ? '#f9e2af' : kind === 'chest' ? '#fab387' : kind === 'magnet' ? '#e64553' : kind === 'cause' ? '#f5c2e7' : '#a6e3a1';
         ctx.lineWidth = Math.max(1, u >> 1);
         ctx.strokeRect(Math.round(x - grow) + 0.5, Math.round(y - grow) + 0.5, Math.round(grow * 2), Math.round(grow * 2));
       }
@@ -154,6 +157,18 @@ export class Minimap {
         ctx.fillStyle = '#eff1f5';
         ctx.fillRect(x - u * 2, top + u * 2, u, u);
         ctx.fillRect(x + u, top + u * 2, u, u);
+      } else if (kind === 'cause') {
+        // 전면 장애의 원인: 분홍 돋보기 (결전 동안 가장 먼저 찾아야 하는 것이라 다른 것보다 한 칸 크다)
+        const [L, T] = [x - Math.round(u * 2.5), y - Math.round(u * 2.5)];
+        ctx.fillStyle = '#11111b';
+        ctx.fillRect(L - 1, T - 1, u * 4 + 2, u * 4 + 2);
+        ctx.fillRect(L + u * 3 - 1, T + u * 3 - 1, u * 2 + 2, u * 2 + 2);
+        ctx.fillStyle = '#f5c2e7';
+        ctx.fillRect(L, T, u * 4, u * 4);
+        ctx.fillRect(L + u * 4, T + u * 4, u, u);
+        ctx.fillRect(L + u * 3, T + u * 3, u, u);
+        ctx.fillStyle = '#eff1f5';
+        ctx.fillRect(L + u, T + u, u * 2, u * 2);
       } else {
         // 백업: 하늘색 네모 (가장 드물다. 조금 크게)
         dot(x, y, u * 4 + 2, '#11111b');
@@ -163,6 +178,17 @@ export class Minimap {
     }
     for (const id of this.firstSeen.keys()) if (!present.has(id)) this.firstSeen.delete(id);
 
+    const pin = (m: Mark): [number, number] => [Math.min(px - u * 3, Math.max(u * 3, mx(m.x))), Math.min(px - u * 3, Math.max(u * 3, my(m.y)))];
+    // 티켓: 하늘색 과녁 (백업의 꽉 찬 하늘색 네모와 모양으로 갈린다). 시간이 얼마 남지 않았으면 깜빡인다
+    for (const m of marks) {
+      if (m.rank === EDGE_RANK.mate || (m.blink && !this.calm && Math.floor(now / 250) % 2 === 0)) continue;
+      const [x, y] = pin(m);
+      dot(x, y, u * 5 + 2, '#11111b');
+      dot(x, y, u * 5, m.color);
+      dot(x, y, u * 3, '#11111b');
+      dot(x, y, u, m.color);
+    }
+
     // 동료: 범위를 벗어나면 가장자리에 붙여서 방향을 알려준다
     for (const p of snap.p) {
       // 살아 있는 나는 가운데 점으로 그린다. 쓰러진 뒤에는 내 묘비도 다른 묘비처럼 표시한다 (관전 시점이 묘비를 떠나므로)
@@ -171,6 +197,19 @@ export class Minimap {
       const y = Math.min(px - edge, Math.max(edge, my(p[2])));
       dot(x, y, u * 2 + 2, '#11111b');
       dot(x, y, u * 2, p[4] ? '#89b4fa' : '#6c7086');
+    }
+    // 살릴 수 있는 동료: 회색 점 대신 깜빡이는 초록 묘비 (동작 줄이기 설정에서는 그대로 켜져 있다)
+    for (const m of marks) {
+      if (m.rank !== EDGE_RANK.mate || (!this.calm && Math.floor(now / 350) % 3 === 0)) continue;
+      const [x, y] = pin(m);
+      const top = y - u * 2;
+      ctx.fillStyle = '#11111b';
+      ctx.fillRect(x - Math.round(u * 1.5) - 1, top - 1, u * 3 + 2, u * 4 + 2);
+      ctx.fillStyle = m.color;
+      ctx.fillRect(x - (u >> 1), top, u, u);
+      ctx.fillRect(x - Math.round(u * 1.5), top + u, u * 3, u * 3);
+      ctx.fillStyle = '#11111b';
+      ctx.fillRect(x - (u >> 1), top + u, u, u * 2);
     }
 
     dot(c | 0, c | 0, u * 2 + 2, '#11111b');
