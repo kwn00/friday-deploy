@@ -37,18 +37,18 @@ export const ADR_PIERCING = ['console_log', 'regex', 'ai_agent', 'brick_book', '
 
 /** 카드의 두 줄에 적힌 수는 아래 ADR_NUMBERS 와 같아야 한다 (adr.test.ts 가 견준다) */
 export const ADRS: Record<AdrId, AdrDef> = {
-  micro: { name: '마이크로서비스', icon: '🧩', good: '쏘고 던지고 부르는 것이 모두 하나씩 더 나가요', cost: '잘게 쪼갠 만큼 모든 피해 -15%', fits: [] },
+  micro: { name: '마이크로서비스', icon: '🧩', good: '쏘고 던지고 부르는 것이 하나씩 더 나가요', cost: '잘게 쪼갠 만큼 모든 피해 -15%', fits: [] },
   monorepo: { name: '모노레포', icon: '🗄️', good: '한곳에 모으니 모든 무기의 피해 +35%', cost: '무기는 3개까지만 가질 수 있어요', fits: [] },
-  legacy: { name: '레거시 존중', icon: '🏺', good: '돌아가면 건드리지 않아요. 진화하지 않은 무기의 피해 +35%', cost: '진화한 무기에는 붙지 않아요', fits: [] },
-  pets: { name: '사내 동물 정책', icon: '🐾', good: '오리·새·고양이 무기의 피해와 크기 +20%, 개수 +1', cost: '다른 무기는 그대로예요. 코드 리뷰의 오리는 늘지 않아요', fits: ADR_PETS },
+  legacy: { name: '레거시 존중', icon: '🏺', good: '돌아가면 안 건드려요. 진화하지 않은 무기의 피해 +35%', cost: '진화한 무기에는 붙지 않아요', fits: [] },
+  pets: { name: '사내 동물 정책', icon: '🐾', good: '오리·새·고양이 무기의 피해와 크기 +20%, 개수 +1', cost: '다른 무기와 코드 리뷰의 오리 수는 그대로예요', fits: ADR_PETS },
   retry: { name: '재시도 정책', icon: '🔁', good: '날아가는 공격이 버그를 2마리 더 꿰뚫어요', cost: '베거나 태우는 무기는 그대로예요', fits: ADR_PIERCING },
-  event_queue: { name: '이벤트 큐', icon: '📨', good: '잡은 버그 10마리에 하나가 터져서 옆의 버그도 다쳐요', cost: '어느 버그가 터질지는 아무도 몰라요', fits: [] },
+  event_queue: { name: '이벤트 큐', icon: '📨', good: '잡은 버그 10마리에 하나가 터져 옆의 버그도 다쳐요', cost: '어느 버그가 터질지는 아무도 몰라요', fits: [] },
   gc: { name: '가비지 컬렉션', icon: '🗑️', good: '경험치를 60개 주울 때마다 둘레로 물결이 퍼져요', cost: '줍지 않으면 아무 일도 없어요', fits: ['npm_install', 'side_project'] },
   agile: { name: '애자일', icon: '🚴', good: '쉬지 않고 걸으면 피해가 1초에 +4%, 최대 +30%', cost: '1초 넘게 멈추면 처음부터 다시', fits: ['coffee', 'sprint', 'hackathon', 'commit_history', 'grass'] },
   tdd: { name: '테스트 주도 개발', icon: '🧪', good: '안 맞고 10초를 버틸 때마다 피해 +10%, 최대 +40%', cost: '한 대 맞으면 처음부터 다시', fits: ['two_factor', 'security_key', 'test_coverage'] },
-  serverless: { name: '서버리스', icon: '☁️', good: '가만히 서 있으면 무기를 더 자주 써요 (쿨다운 -28%)', cost: '걷는 동안에는 붙지 않아요', fits: ['firewall', 'do_not_disturb', 'hotfix', 'friday_deploy'] },
-  crunch: { name: '크런치 모드', icon: '🥵', good: '체력이 절반 아래면 무기를 더 자주 써요 (쿨다운 -28%)', cost: '체력을 채우면 원래대로 돌아가요', fits: ['dark_mode', 'work_life'] },
-  yolo: { name: 'YOLO 배포', icon: '🚨', good: '보스가 떨군 상자가 한 단계 좋아져요 (1개 → 3개 → 5개)', cost: '보스의 체력 +60%', fits: [] },
+  serverless: { name: '서버리스', icon: '☁️', good: '가만히 서 있으면 더 자주 쏴요 (쿨다운 -28%)', cost: '걷는 동안에는 붙지 않아요', fits: ['firewall', 'do_not_disturb', 'hotfix', 'friday_deploy'] },
+  crunch: { name: '크런치 모드', icon: '🥵', good: '체력이 절반 아래면 더 자주 쏴요 (쿨다운 -28%)', cost: '체력을 채우면 원래대로 돌아가요', fits: ['dark_mode', 'work_life'] },
+  yolo: { name: 'YOLO 배포', icon: '🚨', good: '보스의 상자가 한 단계 좋아져요 (1개 → 3개 → 5개)', cost: '보스의 체력 +60%', fits: [] },
 };
 
 /** 결정의 수치. 합친 시제품에서 잰 값이다 */

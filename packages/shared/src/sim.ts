@@ -1474,9 +1474,10 @@ function advance(world: World, dt: number): void {
         target.alive = false;
         target.dx = 0;
         target.dy = 0;
-        // 동료가 살려도 걸어서 모은 피해(스프린트, 해커톤)는 처음부터다
+        // 동료가 살려도 걸은 시간(스프린트, 해커톤, 애자일)은 처음부터다. 안 맞은 시간은 위의 adrHurt 가 이미 지웠다
         target.moveTime = 0;
-        target.adrState = newAdrState();
+        target.adrState.walk = 0;
+        target.adrState.still = 0;
       }
     }
   }
