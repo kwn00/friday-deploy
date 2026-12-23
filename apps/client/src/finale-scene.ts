@@ -25,6 +25,9 @@ export interface FinaleHost {
 /** 못 이긴 판의 30:00 뒤에 종이 가루가 내리는 시간 (ms). 월요일 아침이 오기 조금 전에 그친다 */
 const PARTY_MS = 5000;
 
+/** 이긴 장면이 도는 중: 마지막 스냅샷의 30:00 을 못 이긴 판의 장면으로 한 번 더 그리지 않는다 */
+let winning = false;
+
 export class FinaleView implements WorldLayer {
   private readonly banner: Banner;
   /** 마지막으로 받은 시간 (받은 순간의 일: 알림과 숫자)과, 마지막으로 그린 장면 (보이는 순간의 일: 30:00) */
@@ -89,7 +92,7 @@ export class FinaleView implements WorldLayer {
     }
     const was = this.shown;
     this.shown = v.curr;
-    if (was && was !== v.curr && crossed(was.time, v.curr.time, STAGE_TIME)) this.deploy(was, v);
+    if (!winning && was && was !== v.curr && crossed(was.time, v.curr.time, STAGE_TIME)) this.deploy(was, v);
   }
 
   /** 못 이긴 판의 30:00: 버그가 모두 터지고 배포는 끝났다. 월요일 아침은 몇 초 뒤에 온다 */
@@ -136,6 +139,7 @@ export function winScene(f: EndFacts, stage: SceneStage): EndScene | null {
   overlay.classList.add('scene--win');
   overlay.classList.remove('hidden');
   document.documentElement.classList.add('in-scene', 'in-scene--win');
+  winning = true;
   renderer.purge(f.last.e, f.last.view[0], f.last.view[1], f.now);
   renderer.whiteout(f.now);
   renderer.shake(DEPLOY_SHAKE, f.now);
@@ -160,6 +164,7 @@ export function winScene(f: EndFacts, stage: SceneStage): EndScene | null {
     },
     skip: (now) => now - f.now >= SKIP_AFTER,
     stop() {
+      winning = false;
       renderer.celebrate(false);
       overlay.replaceChildren();
       overlay.classList.remove('scene--win');

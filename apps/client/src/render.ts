@@ -840,6 +840,7 @@ export class Renderer {
     const view: WorldView = { ctx, now, dt, tick: sample.tick, lead: this.predictor.leadSeconds, curr, newest, S, sx, sy, cx, cy, viewW, viewH, calm: this.calm, spotOf };
     // 예고 공격의 시계는 지금 그린 내 자리와 같은 때다 (hazard-clock.ts)
     this.hazards.sync({ predicting: mine && this.predictor.active, lead: view.lead, tick: sample.tick, newest: newest.tick, paused: newest.paused }, real, cx, cy, viewW, viewH);
+    this.hazards.plain = this.pace.slow;
     const danger = this.hazards.showing;
     this.dim += ((danger ? ZONE_DIM : 1) - this.dim) * Math.min(1, dt / DIM_SECONDS);
     for (const l of this.layers) l.floor?.(view);

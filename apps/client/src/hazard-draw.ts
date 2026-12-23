@@ -36,6 +36,10 @@ const HEAT_SECONDS = 0.1;
 /** 조준선의 길이 (월드 단위) */
 const AIM = 130;
 
+/** 예고의 채움: 아직 안 찬 곳과 찬 곳. 겹쳐 칠하지 않고 나눠 칠한다 (넓은 띠가 열 개 겹치면 칠하는 넓이가 곧 프레임이다) */
+const BASE_FILL = 0.2;
+const FULL_FILL = 0.47;
+
 /** 화면에 걸칠 수 있는 가장 먼 거리 */
 const reachOf = (h: HazardShape): number => h.r + h.len + HAZARD_PAD + 8;
 
@@ -47,6 +51,8 @@ export class HazardView implements WorldLayer {
   private seen: KnownHazard[] = [];
   /** 시전하는 적의 id → 준비한 정도 (0~1) */
   private casters = new Map<number, number>();
+  /** 화면이 느리다: 화살 무늬와 떠오르는 조각 없이 (render.ts 가 정한다. 자리와 때는 그대로 보인다) */
+  plain = false;
 
   constructor(private readonly host: HazardHost) {}
 
@@ -164,6 +170,39 @@ export class HazardView implements WorldLayer {
     ctx.arc(x, y, Math.max(0, r), 0, TAU);
   }
 
+  /** 차오르는 원: 찬 안쪽은 진하게, 아직 안 찬 바깥 고리는 옅게 */
+  private fillingDisc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, k: number, f: number): void {
+    ctx.globalAlpha = BASE_FILL * f;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.arc(x, y, r * k, 0, TAU, true);
+    ctx.fill();
+    ctx.globalAlpha = FULL_FILL * f;
+    this.disc(ctx, x, y, r * k);
+    ctx.fill();
+  }
+
+  /** 차오르는 띠: 시작한 쪽부터 진해진다 (앞선은 곧은 줄이다) */
+  private fillingCapsule(ctx: CanvasRenderingContext2D, L: number, W: number, k: number, f: number): void {
+    const at = L * k;
+    ctx.globalAlpha = FULL_FILL * f;
+    ctx.beginPath();
+    ctx.moveTo(at, -W);
+    ctx.lineTo(at, W);
+    ctx.lineTo(0, W);
+    ctx.arc(0, 0, W, Math.PI / 2, -Math.PI / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = BASE_FILL * f;
+    ctx.beginPath();
+    ctx.moveTo(at, W);
+    ctx.lineTo(at, -W);
+    ctx.lineTo(L, -W);
+    ctx.arc(L, 0, W, -Math.PI / 2, Math.PI / 2);
+    ctx.closePath();
+    ctx.fill();
+  }
+
   /** 광선이 지금 향한 각도. 판정은 틱 k 에 (k + 1) / live 만큼 돈 자리를 본다 */
   private sweepAngle(h: KnownHazard): number {
     const k = Math.max(0, Math.min(1, (this.clock - h.hitAt + 1) / h.live));
@@ -203,25 +242,20 @@ export class HazardView implements WorldLayer {
           ctx.fill();
           return;
         }
-        ctx.globalAlpha = 0.2 * f;
-        this.disc(ctx, X, Y, R);
-        ctx.fill();
-        ctx.globalAlpha = 0.34 * f;
-        this.disc(ctx, X, Y, R * k);
-        ctx.fill();
+        this.fillingDisc(ctx, X, Y, R, k, f);
         return;
       case 'pool': {
         const hot = t >= 0;
         // 때리는 순간마다 진해졌다가 옅어진다
         const beat = hot && t < h.live ? 1 - (t % POOL_EVERY) / POOL_EVERY : 0;
-        ctx.globalAlpha = (hot ? (v.calm ? 0.42 : 0.3 + 0.3 * beat) * Math.min(1, after) : 0.2) * f;
+        if (!hot) {
+          this.fillingDisc(ctx, X, Y, R, k, f);
+          return;
+        }
+        ctx.globalAlpha = (v.calm ? 0.42 : 0.3 + 0.3 * beat) * Math.min(1, after) * f;
         this.disc(ctx, X, Y, R);
         ctx.fill();
-        if (!hot) {
-          ctx.globalAlpha = 0.34 * f;
-          this.disc(ctx, X, Y, R * k);
-          ctx.fill();
-        } else if (t < h.live) {
+        if (t < h.live && !this.plain) {
           // 안에서 떠오르는 깨진 조각들 (밟으면 안 되는 바닥)
           ctx.fillStyle = WHITE;
           for (let i = 0; i < 4; i++) {
@@ -235,7 +269,7 @@ export class HazardView implements WorldLayer {
       }
       case 'lane': {
         const a = hazardAngle(h.a);
-        ctx.setTransform(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), X, Y);
+        this.turn(ctx, a, X, Y);
         if (t >= 0) {
           ctx.globalAlpha = 0.3 * f * Math.max(0, after);
           this.capsule(ctx, L, R);
@@ -248,14 +282,9 @@ export class HazardView implements WorldLayer {
           ctx.fill();
           return;
         }
-        ctx.globalAlpha = 0.2 * f;
-        this.capsule(ctx, L, R);
-        ctx.fill();
-        ctx.globalAlpha = 0.34 * f;
-        this.capsule(ctx, L * k, R);
-        ctx.fill();
+        this.fillingCapsule(ctx, L, R, k, f);
         // 어느 쪽으로 지나가는지: 화살 무늬가 흐른다
-        if (h.r >= 7) {
+        if (h.r >= 7 && !this.plain) {
           const gap = CHEVRON * S;
           const w = R * 0.5;
           const move = v.calm ? 0.5 : (v.now / 500) % 1;
@@ -313,15 +342,14 @@ export class HazardView implements WorldLayer {
           ctx.closePath();
           ctx.fill();
         }
-        ctx.setTransform(Math.cos(b), Math.sin(b), -Math.sin(b), Math.cos(b), X, Y);
-        ctx.globalAlpha = (t < 0 ? 0.2 : live ? 0.6 : 0.6 * Math.max(0, after)) * f;
+        this.turn(ctx, b, X, Y);
+        if (t < 0) {
+          this.fillingCapsule(ctx, L, R, k, f);
+          return;
+        }
+        ctx.globalAlpha = 0.6 * (live ? 1 : Math.max(0, after)) * f;
         this.capsule(ctx, L, R);
         ctx.fill();
-        if (t < 0) {
-          ctx.globalAlpha = 0.34 * f;
-          this.capsule(ctx, L * k, R);
-          ctx.fill();
-        }
         return;
       }
       case 'ball':
@@ -341,6 +369,32 @@ export class HazardView implements WorldLayer {
     ctx.lineWidth = S;
     path(S / 2);
     ctx.stroke();
+  }
+
+  /** (X, Y) 를 원점으로 a 만큼 돌린다. 똑바른 세로·가로는 어림 오차 없이 정확히 돌린다: 그래야 브라우저가 네모를 번짐 없이 빠르게 칠한다 */
+  private turn(ctx: CanvasRenderingContext2D, a: number, X: number, Y: number): void {
+    const snap = (v: number): number => (Math.abs(v) < 1e-9 ? 0 : v);
+    const c = snap(Math.cos(a));
+    const s = snap(Math.sin(a));
+    ctx.setTransform(c, s, -s, c, X, Y);
+  }
+
+  /** 띠의 테두리: 긴 옆은 네모로, 둥근 양 끝만 선으로 (긴 띠를 통째로 선으로 그으면 채우는 것보다 비싸다) */
+  private rimCapsule(ctx: CanvasRenderingContext2D, L: number, W: number, S: number, alpha: number, hot: boolean): void {
+    for (const [color, d, w, k] of [[hot ? WHITE : RED, -S, 2 * S, 1], [WHITE, S / 2, S, 0.85]] as const) {
+      const r = W + d;
+      ctx.globalAlpha = alpha * k;
+      ctx.fillStyle = color;
+      ctx.fillRect(0, -r - w / 2, L, w);
+      ctx.fillRect(0, r - w / 2, L, w);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.arc(L, 0, r, -Math.PI / 2, Math.PI / 2);
+      ctx.moveTo(0, r);
+      ctx.arc(0, 0, r, Math.PI / 2, -Math.PI / 2);
+      ctx.stroke();
+    }
   }
 
   private line(h: KnownHazard, v: WorldView): void {
@@ -368,8 +422,8 @@ export class HazardView implements WorldLayer {
         return;
       case 'lane': {
         const a = hazardAngle(h.a);
-        ctx.setTransform(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), X, Y);
-        this.rim(ctx, S, f * after, (d) => this.capsule(ctx, L, R + d), hot);
+        this.turn(ctx, a, X, Y);
+        this.rimCapsule(ctx, L, R, S, f * after, hot);
         if (t < 0) {
           // 차오르는 앞선
           ctx.globalAlpha = 0.9 * f;
@@ -402,8 +456,8 @@ export class HazardView implements WorldLayer {
       }
       case 'sweep': {
         const b = this.sweepAngle(h);
-        ctx.setTransform(Math.cos(b), Math.sin(b), -Math.sin(b), Math.cos(b), X, Y);
-        this.rim(ctx, S, f * after, (d) => this.capsule(ctx, L, R + d), hot);
+        this.turn(ctx, b, X, Y);
+        this.rimCapsule(ctx, L, R, S, f * after, hot);
         if (t >= 0 && t < h.live) {
           // 광선의 흰 심
           ctx.globalAlpha = 0.9 * f;

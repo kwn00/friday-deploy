@@ -17,6 +17,8 @@ const SFX_BUS = 0.9;
 const MUSIC_BUS = 0.5;
 /** 메뉴·선택창이 열려 있을 때 음악 크기 */
 const DUCKED = 0.35;
+/** 위태로울 때: 심장 소리가 더해지는 만큼 음악을 조금 줄여 전체가 커지지 않게 */
+const LOW_GAIN = 0.85;
 /** 얼마나 앞서 음을 예약하는지 (초). 탭이 바빠도 끊기지 않게 */
 const LOOKAHEAD = 0.15;
 
@@ -154,6 +156,7 @@ export class Sound implements ThemeTarget {
     if (low === this.low) return;
     this.low = low;
     this.heartAt = 0;
+    this.applyMusicGain();
     this.applyCutoff();
   }
 
@@ -195,7 +198,7 @@ export class Sound implements ThemeTarget {
   }
 
   private musicGain(): number {
-    return this.musicOn ? MUSIC_BUS * this.musicVol * (this.ducked ? DUCKED : 1) : 0;
+    return this.musicOn ? MUSIC_BUS * this.musicVol * (this.ducked ? DUCKED : this.low ? LOW_GAIN : 1) : 0;
   }
 
   private applyMusicGain(): void {
