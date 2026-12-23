@@ -681,7 +681,7 @@ test('관전: 시점은 살아 있는 동료에게서 정해진 거리보다 멀
   const b = addPlayer(w, 'b');
   a.xpNext = b.xpNext = 1e9;
   a.x = a.y = b.y = 0;
-  b.x = 100; // 살리기가 닿지 않는 자리 (1.2.0: 60px 안에 동료가 서 있으면 다시 일어난다)
+  b.x = 100; // 살리기가 닿지 않는 자리 (1.2.0: 75px 안에 동료가 서 있으면 다시 일어난다)
   fell(b);
   setInput(w, b.id, 1, 0);
   let far = 0;
@@ -700,7 +700,7 @@ test('관전: 시점은 살아 있는 동료에게서 정해진 거리보다 멀
   // 동료가 둘이면 더 가까운 쪽 기준
   const c = addPlayer(w, 'c');
   c.xpNext = 1e9;
-  c.x = b.camX + 50;
+  c.x = b.camX - 50; // 묘비(100)에서는 멀다: 살리기가 닿지 않게
   c.y = 0;
   setInput(w, a.id, -1, 0);
   setInput(w, b.id, 0, 0);

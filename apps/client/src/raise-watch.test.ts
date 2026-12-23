@@ -65,7 +65,7 @@ test('쓰러진 나의 안내: 살리는 사람과 찬 만큼. 다 차기 전에
   assert.equal(line(), '동료가 곁에 오면 다시 일어나요');
   a.x = b.x + 60;
   const seen = new Set<string>();
-  for (let i = 0; i < 59; i++) {
+  for (let i = 0; i < raiseNeed(w) / DT - 1; i++) {
     tick(w);
     seen.add(line());
   }

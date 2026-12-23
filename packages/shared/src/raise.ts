@@ -5,15 +5,15 @@
 import { STAGE_TIME } from './content';
 import { standUp, type Player, type World } from './sim';
 
-/** 묘비에서 이 거리(px) 안에 서 있으면 찬다 */
+/** 묘비에서 이 거리(px) 안에 서 있으면 찬다. 이 거리와 아래의 시간은 봇으로 맞췄다: 살리러 가는 팀이 가지 않는 팀보다 못 버티면 안 된다 (60px, 3~8초일 때는 그랬다) */
 export const RAISE_RADIUS = 75;
 /** 한 사람이 1초에 1, 한 사람 늘 때마다 이만큼 더 */
 export const RAISE_EXTRA = 0.5;
 /** 곁에 아무도 없으면 1초에 이만큼씩 준다 */
 export const RAISE_DECAY = 0.5;
 /** 필요한 시간(초): 처음 RAISE_BASE, 이번 판에서 팀이 살린 만큼 1초씩 늘어 RAISE_MAX 까지 */
-export const RAISE_BASE = 3;
-export const RAISE_MAX = 6;
+export const RAISE_BASE = 2;
+export const RAISE_MAX = 4;
 /** 스냅샷에 싣는 게이지의 최대 (3비트) */
 export const RAISE_STEPS = 7;
 

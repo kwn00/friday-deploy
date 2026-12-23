@@ -235,7 +235,7 @@ test('한 틱에 맞는 것은 가장 센 한 대뿐이다. 힘이 0 인 것(OOM
 test('살리기 게이지: 쓰러진 사람만, 조금이라도 찼으면 1, 가득이면 7', () => {
   const w = createWorld(3);
   const p = addPlayer(w, 'a');
-  p.lift = 2;
+  p.lift = 1.3;
   assert.equal(raiseGauge(w, p), 0, '살아 있다');
   p.alive = false;
   assert.equal(raiseGauge(w, p), 5);
@@ -244,8 +244,8 @@ test('살리기 게이지: 쓰러진 사람만, 조금이라도 찼으면 1, 가
   p.lift = 9;
   assert.equal(raiseGauge(w, p), 7);
   w.raised = 3;
-  p.lift = 3;
-  assert.equal(raiseGauge(w, p), 4, '팀이 살린 만큼 오래 걸린다');
+  p.lift = 1.3;
+  assert.equal(raiseGauge(w, p), 3, '팀이 살린 만큼 오래 걸린다');
   const watcher = addPlayer(w, 'b', true);
   watcher.lift = 3;
   assert.equal(raiseGauge(w, watcher), 0, '관전만 하는 사람은 몸이 없다');

@@ -94,7 +94,7 @@ test('다 차면 그 자리에서 일어난다: 체력 절반, 잠깐 무적, �
   fell(a);
   by(b, a);
   const need = raiseNeed(w);
-  assert.equal(need, 3);
+  assert.equal(need, 2);
   tick(w, need / DT - 1);
   assert.equal(a.alive, false, '한 틱 모자라다');
   const e = spawnEnemy(w, 'tech_debt', b, a.x + 10, a.y);
@@ -109,7 +109,7 @@ test('다 차면 그 자리에서 일어난다: 체력 절반, 잠깐 무적, �
   assert.ok(a.x > 1);
 });
 
-test('필요한 시간은 팀이 살린 만큼 늘어 6초까지. 나갔다 들어와도 되돌아가지 않는다', () => {
+test('필요한 시간은 팀이 살린 만큼 늘어 4초까지. 나갔다 들어와도 되돌아가지 않는다', () => {
   const { w, ps } = quiet(2);
   const [a, b] = ps as [Player, Player];
   const took: number[] = [];
@@ -123,7 +123,7 @@ test('필요한 시간은 팀이 살린 만큼 늘어 6초까지. 나갔다 들�
     }
     took.push(n * DT);
   }
-  assert.deepEqual(took.map((s) => Math.round(s * 100) / 100), [3, 4, 5, RAISE_MAX, RAISE_MAX, RAISE_MAX, RAISE_MAX]);
+  assert.deepEqual(took.map((s) => Math.round(s * 100) / 100), [2, 3, RAISE_MAX, RAISE_MAX, RAISE_MAX, RAISE_MAX, RAISE_MAX]);
   removePlayer(w, b.id);
   const back = addPlayer(w, 'b');
   back.xpNext = 1e9;
@@ -141,7 +141,7 @@ test('둘이 나란히 쓰러졌으면 함께 차고, 막 일어난 사람은 �
     fell(b);
     b.x = a.x + 30;
     by(c, a, 15);
-    a.lift = 3 - DT;
+    a.lift = raiseNeed(w) - DT;
     b.lift = 1;
     tick(w);
     assert.equal(a.alive, true);
@@ -157,7 +157,7 @@ test('30분 뒤에는 꺼진다: 차 있던 게이지도 비운다', () => {
     const [a, b] = ps as [Player, Player];
     fell(a);
     by(b, a);
-    a.lift = 2.99;
+    a.lift = raiseNeed(w) - 0.01;
     w.tick = STAGE_TIME / DT;
     w.overtime = overtime;
     b.shield = 1e9;
