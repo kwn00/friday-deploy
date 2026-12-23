@@ -53,7 +53,7 @@ import { SETTINGS_KEY, audible, defaultsFor, readSettings, toggleMute, volumeOf,
 import { paintInvited } from './invited';
 import { sceneKey } from './move-keys';
 import { moodOf } from './music-mood';
-import { randomName } from './names';
+import { ownName, randomName } from './names';
 import { RaiseView } from './raise-draw';
 import type { SfxId } from './sounds';
 import { parseReport } from './report';
@@ -556,7 +556,7 @@ let fellTick = -1;
 /** 붉은 자리(예고 공격)를 처음 만났을 때 한 번만. 1.1.1 까지 하던 사람에게도 처음 보는 것이라 첫 판 안내와 따로 센다 */
 let dangerTip = new DangerTip(true);
 function startGuide(): void {
-  guide = new Guide(store.get(GUIDE_DONE_KEY) === '1');
+  guide = new Guide(store.get(GUIDE_DONE_KEY) === '1', window.matchMedia('(hover: hover) and (pointer: fine)').matches);
   firstRun = !guide.done && progress.a.size === 0;
   dangerTip = new DangerTip(store.get(DANGER_DONE_KEY) === '1');
   toldReady.clear();
@@ -1916,8 +1916,9 @@ function onClose(reason: string, code: number): void {
     return;
   }
   const why = restarted && phase === 'lobby' ? 'restart_lobby' : reason;
-  // 초대받은 방이 이미 없다: 큰 버튼이 없는 방을 가리키지 않게 보통 첫 화면으로
-  if (err === 'room_not_found') {
+  // 초대받은 방이 이미 없거나 가득 찼다: 큰 버튼이 못 들어가는 방을 가리키지 않게, 다른 코드를 적을 수 있게 보통 첫 화면으로
+  // (코드는 칸에 남아 있다: 자리가 나면 다시 누르면 된다)
+  if (err === 'room_not_found' || err === 'room_full') {
     tab.remove(INVITE_STORE);
     paintInvited({ solo: el.solo, join: el.join }, null);
   }
@@ -2134,7 +2135,7 @@ async function start(m: GameMode, room?: string): Promise<void> {
   lastError = '';
   // 비워 두면 재미있는 이름을 지어 준다 (names.ts)
   // 지은 이름은 칸에도 적는다: 내가 누구인지 알고, 다음 판에도 같은 이름이고, 마음에 안 들면 고친다
-  if (!el.name.value.trim()) el.name.value = randomName();
+  if (!ownName(el.name.value)) el.name.value = randomName();
   const name = sanitizeName(el.name.value);
   store.set('name', name);
   setPhase('connecting');
@@ -2312,7 +2313,7 @@ window.addEventListener('pageshow', (e) => {
 window.addEventListener('pagehide', saveSeat);
 window.addEventListener('online', onBack);
 
-el.name.value = store.get('name') ?? '';
+el.name.value = ownName(store.get('name'));
 
 // 버전 표기와 새 소식. 이 버전을 처음 보는 브라우저에는 한 번 자동으로 띄우고, 같은 버전으로 다시 오면 띄우지 않는다.
 // "봤다"는 표시를 먼저 남기고 띄운다: 저장할 수 없는 브라우저(사생활 보호 모드 등)에서 올 때마다 뜨는 일이 없게.

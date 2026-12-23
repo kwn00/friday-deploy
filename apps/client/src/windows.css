@@ -1071,9 +1071,23 @@
   }
 }
 /* 첫 화면이 스크롤 없이 들어가게: 아주 짧은 세로 화면(320×568)은 문구 한 줄을 접고, 높이가 800 을 갓 넘는 창(1280×800)은 둘레를 줄인다 */
+.hint__goal {
+  display: none;
+}
+/* 소리·버전 버튼 사이의 좁은 자리에서 '공격은 / 자동' 으로 꺾이지 않게 */
+@media (max-width: 389px) and (max-height: 799px) {
+  .hint__drag {
+    display: none;
+  }
+}
 @media (orientation: portrait) and (max-height: 620px), (max-width: 479px) and (max-height: 620px) {
   .panel--title .tagline {
     display: none;
+  }
+  /* 접은 문구 대신: 조작 안내의 두 줄 자리에 목표 한 줄, 조작 한 줄 */
+  .hint__goal {
+    display: block;
+    color: var(--yellow);
   }
 }
 @media (min-width: 768px) and (min-height: 800px) and (max-height: 839px) {

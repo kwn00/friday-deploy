@@ -106,7 +106,7 @@
         <!-- 세로가 모자란 화면의 설명 줄: 가장 최근에 고르거나 누른 것 하나만 (위의 세 설명 줄 대신) -->
         <p id="pick-desc" class="picks__desc" aria-live="polite"></p>
         <div class="buttons">
-          <button id="btn-solo" class="btn btn--primary" type="button">▶ npm run solo</button>
+          <button id="btn-solo" class="btn btn--primary" type="button">▶ npm run solo <small>혼자 시작</small></button>
           <button id="btn-create" class="btn" type="button">👥 pair programming <small>방 만들기</small></button>
           <!-- 리더보드와 도감, 업적은 한 줄에 (타이틀 패널이 더 길어지지 않게) -->
           <div class="buttons__pair">
@@ -127,8 +127,9 @@
           <div>
             <!-- 앱으로 설치할 수 있을 때만 조작 안내의 자리에 보인다 (app.ts) -->
             <button id="btn-install" class="install hidden" type="button">📲 앱으로 설치</button>
-            <p class="hint hint--touch">화면을 드래그해서 이동 · 공격은 자동</p>
-            <p class="hint hint--keys">WASD / 방향키로 이동 · 공격은 자동</p>
+            <!-- 짧은 세로 화면은 제목 아래의 문구를 접는다: 이 게임의 목표를 여기에 대신 적는다 (windows.css) -->
+            <p class="hint hint--touch"><span class="hint__goal">30분 버티면 퇴근!</span><span class="hint__drag">화면을 </span>끌어서 이동 · 공격은 자동</p>
+            <p class="hint hint--keys"><span class="hint__goal">30분 버티면 퇴근!</span>WASD / 방향키로 이동 · 공격은 자동</p>
             <p id="status-text" class="status" role="status"></p>
           </div>
           <!-- 버전 표기: 화면 오른쪽 아래 구석 (세로가 모자란 화면에서는 소리 버튼과 함께 패널의 맨 아래 줄). 누르면 새 소식이 열린다 -->
