@@ -85,6 +85,8 @@ export function goalOf(o: { board: BoardId; run: Best; best: Best | null; record
   }
   const next = o.achievement ? { kind: 'next' as const, text: `🎯 ${o.achievement}` } : null;
   if (!o.counted) return next;
+  // 몇 초 만에 끝난 첫 판을 기록이라고 추어올리지 않는다
+  if (!best && run.time < 60) return next ?? { kind: 'next', text: '🎯 다음 판은 1분만 버텨 봐요' };
   if (!best) return next ?? { kind: 'record', text: `🏁 ${STAGES[boardStage(o.board)].name} 첫 기록 ${clock(run.time)}` };
   const cleared = run.time >= STAGE_TIME;
   const left = cleared ? best.kills - run.kills : best.time >= STAGE_TIME ? STAGE_TIME - run.time : best.time - run.time;

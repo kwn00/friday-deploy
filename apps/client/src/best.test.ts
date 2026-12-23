@@ -47,6 +47,7 @@ test('다음 목표: 새 기록이면 그것, 아니면 내 최고와 업적 가
   assert.match(goalOf({ ...base, run: run(700), achievement: ach })!.text, /내 최고/, '최고가 코앞이면 최고');
   // 견줄 것이 없는 판
   assert.match(goalOf({ ...base, run: run(200), best: null, record: true })!.text, /첫 기록 03:20/);
+  assert.match(goalOf({ ...base, run: run(7), best: null, record: true })!.text, /1분만 버텨/);
   assert.equal(goalOf({ ...base, run: run(200), best: null, record: false, counted: false }), null);
   assert.equal(goalOf({ ...base, run: run(200), best: null, counted: false, achievement: ach })!.text, `🎯 ${ach}`);
   assert.doesNotMatch(goalOf({ ...base, run: run(760, 50) })!.text, /0초/);
