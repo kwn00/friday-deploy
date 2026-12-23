@@ -417,9 +417,12 @@ const ATTACKS: Partial<Record<EnemyId, Attack>> = {
     pace(world, brain, 16, 60 + Math.floor(world.rng() * 20));
     return true;
   },
-  /** OOM: 곁에서 부풀다가 터진다. 옆의 버그도 다친다 (runHazards 가 터뜨리고 스스로도 사라진다) */
+  /**
+   * OOM: 곁에서 부풀다가 터진다. 옆의 버그도 다친다 (runHazards 가 터뜨리고 스스로도 사라진다).
+   * 터지는 반경(44)보다 안쪽까지 와서 멈춘다: 딱 그 거리에서 멈추면 가만히 서 있는 사람이 맞지 않는다
+   */
   oom(world, e, brain, target, dist) {
-    if (dist > 46) return false;
+    if (dist > 38) return false;
     const h = cast(world, e, { kind: 'blast', x: e.x, y: e.y, r: 44, warn: warnFor(44), live: 1, power: 18, mob: 60 + 25 * (world.time / 60) });
     if (!h) return false;
     pace(world, brain, h.warn + 1, h.warn + 1);
