@@ -647,11 +647,13 @@ export class Renderer {
     this.whiteMs = ms;
   }
 
-  /** 이긴 순간의 잔치를 켜고 끈다: 모두 제자리에서 뛰고, 새해 테마의 종이 가루가 내린다 (동작 줄이기에서는 아무것도 하지 않는다) */
+  /** 이긴 순간의 잔치를 켜고 끈다: 모두 제자리에서 뛰고, 새해 테마의 종이 가루가 내리고, 떠 있던 예고 공격은 걷힌다 (동작 줄이기에서는 걷히기만 한다) */
   celebrate(on: boolean): void {
     if (this.party === on) return;
     this.party = on;
     this.flakes = [];
+    // 이긴 판의 마지막 장면에는 떠 있던 예고가 그대로 남아 있다 (서버는 그 틱에 판을 끝냈다)
+    if (on) this.hazards.reset();
   }
 
   /**

@@ -110,9 +110,10 @@ export class HazardView implements WorldLayer {
    */
   dash(id: number, tick: number): [number, number] | null {
     for (const h of this.book.known.values()) {
-      if (h.by !== id || h.kind !== 'lane' || this.clock < h.hitAt || tick > h.endAt + 1 || h.gone !== undefined) continue;
+      if (h.by !== id || h.kind !== 'lane' || this.clock < h.hitAt - 1 || tick > h.endAt + 1 || h.gone !== undefined) continue;
       const a = hazardAngle(h.a);
-      const d = h.len * Math.min(1, (this.clock - h.hitAt) / h.live);
+      // 서버는 때리기 시작한 틱에 이미 한 걸음 나가 있다 (hazards.ts 의 think)
+      const d = h.len * Math.min(1, (this.clock - h.hitAt + 1) / h.live);
       return [h.x + Math.cos(a) * d, h.y + Math.sin(a) * d];
     }
     return null;
