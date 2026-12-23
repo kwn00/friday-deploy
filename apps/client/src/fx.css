@@ -335,6 +335,12 @@
   border-radius: 50%;
   background: radial-gradient(circle, #fff6df 0 34%, #f9e2af 34% 44%, rgb(250 179 135 / 0.75) 44% 54%, rgb(250 179 135 / 0.32) 54% 66%, transparent 70%);
 }
+/* 가로 화면은 가운데까지가 가깝다: 해의 주황 테가 제자리에서 뛰는 캐릭터를 덮지 않게 더 내린다 */
+@media (orientation: landscape) {
+  .win__sun {
+    bottom: -42vmin;
+  }
+}
 .win__box {
   position: absolute;
   left: 0;
@@ -389,6 +395,10 @@
   .fx__banner {
     top: max(20%, calc(var(--safe-t) + 132px));
   }
+  /* 큰 띠는 화면 폭을 다 쓴다: 오른쪽 미니맵의 아래로 */
+  .fx__banner--big {
+    top: max(20%, calc(var(--safe-t) + 154px));
+  }
 }
 /* 낮은 가로 화면: 위에서부터 붙인다 */
 @media (max-height: 460px) {
@@ -404,10 +414,17 @@
   .fx__banner {
     top: 14%;
   }
+  /* 큰 띠: 왼쪽 위의 막대들 아래, 오른쪽 위의 시계와 미니맵까지 가지 않게 글만큼만 */
+  .fx__banner--big {
+    top: 66px;
+    width: fit-content;
+    padding: 4px 56px 6px;
+  }
   /* 제목은 위의 막대들 아래에, 기록은 왼쪽 아래 구석에 */
   .win__box {
     top: 66px;
   }
+  .fx__banner--big strong,
   .win__title {
     font-size: 36px;
     line-height: 40px;
@@ -437,12 +454,30 @@
   }
 }
 
+/* 큰 띠는 조금만 내려도 숫자를 비켜난다: 더 내리면 낮은 화면에서 내 캐릭터를 덮는다 */
+@media (max-width: 480px) and (min-height: 461px) {
+  .fx__count:not(.hidden) ~ .fx__banner--big {
+    margin-top: 32px;
+  }
+}
+@media (max-height: 460px) {
+  .fx__count:not(.hidden) ~ .fx__banner--big {
+    margin-top: 14px;
+  }
+}
+@media (max-height: 460px) and (max-width: 639px) {
+  .fx__banner--big strong {
+    font-size: 24px;
+    line-height: 30px;
+  }
+}
+
 /* 가로로 든 휴대폰은 장비 한 줄이 이름표·띠·숫자가 뜨는 자리까지 온다: 글이 겹치지 않게 그동안만 장비를 흐리게 */
 @media (max-height: 460px) and (max-width: 1023px) {
   .hud__loadout {
     transition: opacity 0.12s;
   }
-  :root:has(#stage-fx > :is(.fx__card, .fx__banner, .fx__count):not(.hidden)) .hud__loadout {
+  :root:not(.in-scene--win):has(#stage-fx > :is(.fx__card, .fx__banner, .fx__count):not(.hidden)) .hud__loadout {
     opacity: 0.15;
   }
 }

@@ -231,7 +231,7 @@ const tickets = new TicketView({ toast: say, play: (id: SfxId, pitch?: number) =
 const raises = new RaiseView({ toast: say, nameOf: (pid) => roster.find((p) => p.id === pid)?.name });
 const evolves = new EvolveView();
 for (const layer of [finaleView, tickets, raises, evolves]) renderer.addLayer(layer);
-const bossCard = new BossCard({ edge: $('boss-edge'), card: el.bossCard, bar: $('boss-bar'), banner: el.banner, toast: say, play: ring });
+const bossCard = new BossCard({ edge: $('boss-edge'), card: el.bossCard, bar: $('boss-bar'), banner: el.banner, toast: say, drop: dropToast, play: ring });
 /** 가장 최근에 연 상자 (창을 띠로 바꿀 때 쓴다) */
 let lastChest: ChestMsg | null = null;
 const chest = new ChestScreen({
@@ -684,6 +684,11 @@ function toast(text: string, kind: ToastKind = 'item', opts: ToastOptions = {}):
   if (kind === 'item' && !myAlive) return;
   if (opts.minor && causeOut) return;
   toasts.push(text, kind, opts, performance.now());
+  drawToast();
+}
+/** 이미 지난 말이 된 알림을 치운다 */
+function dropToast(key: string): void {
+  toasts.drop(key, performance.now());
   drawToast();
 }
 /** 지금 차례인 알림을 그리고, 바뀔 때 다시 그린다 */

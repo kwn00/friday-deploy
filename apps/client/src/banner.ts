@@ -6,7 +6,7 @@ export interface BannerOptions {
   /** 아래의 작은 줄 */
   sub?: string;
   ms?: number;
-  /** 더 큰 띠 (30:00) */
+  /** 더 큰 띠 (결전을 이겼을 때, 30:00) */
   big?: boolean;
   /** 좋은 소식(초록)이 아니라 경고 (전면 장애의 단계) */
   alarm?: boolean;
