@@ -24,13 +24,17 @@ export interface TicketDef {
   r: number;
 }
 
+/**
+ * 거리와 반경은 봇으로 맞췄다 (보통 실력, 티켓을 꼭 하러 가는 봇): 지키기 66%, 배달 51%, 수집 43%.
+ * 배달 230 · 수집 200, 반경 26 으로는 39% 와 22% 였고, 14분 뒤의 수집은 40번에 한 번만 됐다
+ */
 export const TICKETS: Record<TicketKind, TicketDef> = {
   /** 원 안에서 모두 합쳐 GUARD_SECONDS 초. 나가도 채운 만큼 남는다 */
   guard: { name: '서버 지키기', icon: '🖥️', goal: '원 안에서 8초', dist: 200, spots: 1, r: 90 },
   /** 두 곳을 차례로 */
-  deliver: { name: '핫픽스 배달', icon: '📦', goal: '두 곳을 차례로', dist: 230, spots: 2, r: 26 },
+  deliver: { name: '핫픽스 배달', icon: '📦', goal: '두 곳을 차례로', dist: 200, spots: 2, r: 34 },
   /** 세 곳을 아무 차례로 */
-  collect: { name: '로그 수집', icon: '📜', goal: '흩어진 세 곳을 들르기', dist: 200, spots: 3, r: 26 },
+  collect: { name: '로그 수집', icon: '📜', goal: '흩어진 세 곳을 들르기', dist: 150, spots: 3, r: 34 },
 };
 
 /** 처음 생기는 때와 간격, 마지막으로 생길 수 있는 때 (게임 시간, 초) */
