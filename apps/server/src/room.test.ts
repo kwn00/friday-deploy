@@ -1322,6 +1322,7 @@ test('자석은 방의 모두에게 누가 주웠는지, 체력 채우기는 채
   const b = join(room, 'b');
   room.onStart(a.conn);
   const w = room.world;
+  w.tick = 1; // 첫 선물(1.2.0)은 첫 틱에만 놓인다
   w.itemCd = 1e9;
   w.magnetCd = 1e9;
   const pa = w.players.get(a.conn.pid)!;

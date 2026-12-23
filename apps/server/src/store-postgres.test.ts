@@ -258,7 +258,7 @@ describe('PostgreSQL 저장소', { skip: skipAll }, () => {
     const store = await createPostgresStore(URL!);
     try {
       const season = newSeason();
-      const full = run(season, { time: 900, board: 'coop', names: ['가', "o'b"], killsBy: [3, 1], itemsBy: [[{ id: 'coffee', level: 2 }], []], startsBy: ['console_log', 'rollback'], charsBy: ['junior', 'senior'], version: '1.1.0' });
+      const full = run(season, { time: 900, board: 'coop', names: ['가', "o'b"], killsBy: [3, 1], itemsBy: [[{ id: 'coffee', level: 2 }], []], startsBy: ['console_log', 'rollback'], charsBy: ['junior', 'senior'], adrsBy: [['yolo', 'gc'], []], sev1: true, version: '1.2.0' });
       const plain = run(season, { time: 800 });
       const twice = run(season, { time: 700 });
       await store.save(twice);
@@ -801,6 +801,57 @@ describe('PostgreSQL 저장소: 캐릭터 (0.9.0)', { skip: skipAll }, () => {
         // 예전 서버(열 이름을 적어서 쓴다)가 새 열을 모른 채 넣어도 된다 (되돌려 배포하는 경우)
         await admin.query("INSERT INTO leaderboard_runs (id, board, season, names, time, kills, level, paused_seconds, ended_at) VALUES ('rollback', 'solo', 0, '{x}', 90, 1, 1, 0, 1)");
         assert.equal((await store.load('solo', 0, 5)).find((r) => r.id === 'rollback')!.charsBy, undefined);
+      } finally {
+        await store.close();
+      }
+    } finally {
+      await admin.end().catch(() => {});
+      await db.drop();
+    }
+  });
+});
+
+describe('PostgreSQL 저장소: 결정과 전면 장애 (1.2.0)', { skip: skipAll }, () => {
+  /** 1.1.1 이 만든 표의 모양: 두 열이 없다 */
+  const to111 = 'ALTER TABLE leaderboard_runs DROP COLUMN member_adrs, DROP COLUMN sev1';
+  /** 1.1.1 서버가 열 이름을 적어서 넣는 방식 그대로 */
+  const INSERT_111 = `INSERT INTO leaderboard_runs (id, board, season, names, time, kills, level, paused_seconds, ended_at, member_kills, member_items, app_version, member_starts, member_chars)
+    VALUES ($1, 'solo', $2, $3, $4, $5, 9, 0, $6, $7, $8, '1.1.1', $9, $10)`;
+
+  it('두 열이 없던 1.1.1 의 테이블에서 켜면 열만 더해지고, 예전 기록은 하나도 빠지지 않고 같은 순서로 읽힌다', async (t) => {
+    const db = await freshDb();
+    if (!db) return t.skip('CREATE DATABASE 권한이 없어 건너뜁니다');
+    const admin = new pg.Client({ connectionString: db.url });
+    try {
+      await (await createPostgresStore(db.url)).load('solo', 1, 1);
+      await admin.connect();
+      await admin.query(to111);
+      // 30분을 넘긴 판과 못 넘긴 판, 동점까지 섞어서
+      for (let i = 0; i < 60; i++) {
+        const time = i % 3 === 0 ? STAGE_TIME + (i % 7) : 60 + (i % 11);
+        await admin.query(INSERT_111, [`old${i}`, 1, [`사람${i}`], time, i % 5, 1_700_000_000_000 + (i % 4), [i % 5], JSON.stringify([[{ id: 'coffee', level: 2 }]]), ['rollback'], ['senior']]);
+      }
+      const raw = (await admin.query('SELECT * FROM leaderboard_runs ORDER BY id')).rows;
+      const store = await createPostgresStore(db.url);
+      try {
+        const rows = await store.load('solo', 1, 100);
+        assert.equal(rows.length, 60, '하나도 빠지지 않는다');
+        assert.deepEqual(rows.map((r) => r.id), [...rows].sort(compareRuns).map((r) => r.id));
+        for (const r of rows) assert.ok(!('adrsBy' in r) && !('sev1' in r) && r.charsBy?.[0] === 'senior' && r.itemsBy?.length === 1, r.id);
+        // 저장된 값은 새 열이 NULL 인 것 말고는 그대로다
+        const after = (await admin.query('SELECT * FROM leaderboard_runs ORDER BY id')).rows;
+        assert.deepEqual(after, raw.map((r) => ({ ...r, member_adrs: null, sev1: null })));
+        await store.save(run(1, { id: 'new', names: ['새'], time: STAGE_TIME, kills: 99, adrsBy: [['yolo', 'tdd']], sev1: true, version: '1.2.0' }));
+        const [top] = await store.load('solo', 1, 1);
+        assert.deepEqual([top!.id, top!.adrsBy, top!.sev1], ['new', [['yolo', 'tdd']], true]);
+        // 되돌려 배포한 1.1.1 이 두 열을 모른 채 넣고 읽어도 된다
+        await admin.query(INSERT_111, ['rollback', 1, ['되돌림'], 50, 1, 1, [1], null, ['rollback'], ['senior']]);
+        assert.equal((await store.load('solo', 1, 100)).length, 62);
+        // 이상한 값이면 그것만 뺀다
+        await admin.query("UPDATE leaderboard_runs SET member_adrs = $1, sev1 = false WHERE id = 'new'", [JSON.stringify([['yolo', 'gone', 'yolo'], ['gc']])]);
+        assert.deepEqual((await store.load('solo', 1, 1)).map((r) => [r.id, 'adrsBy' in r, 'sev1' in r]), [['new', false, false]]);
+        await admin.query("UPDATE leaderboard_runs SET member_adrs = $1 WHERE id = 'new'", [JSON.stringify([['yolo', 'gone', 'yolo']])]);
+        assert.deepEqual((await store.load('solo', 1, 1))[0]!.adrsBy, [['yolo']]);
       } finally {
         await store.close();
       }
