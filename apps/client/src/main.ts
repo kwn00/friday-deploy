@@ -2421,9 +2421,10 @@ function measureHud(now: number): void {
   if (now - hudMeasuredAt < 250) return;
   hudMeasuredAt = now;
   const boxes: Box[] = [];
-  const add = (node: Element): void => {
+  const brief: Box[] = [];
+  const add = (node: Element, to = boxes): void => {
     const r = node.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) boxes.push({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom });
+    if (r.width > 0 && r.height > 0) to.push({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom });
   };
   for (const node of el.hud.children) {
     // 장비 목록은 묶음마다 잰다 (목록 칸은 화면 폭만큼 넓지만 실제로 차지하는 것은 아이콘들뿐이다)
@@ -2432,6 +2433,7 @@ function measureHud(now: number): void {
   }
   // 보스 막대는 HUD 밖에 있지만(#stage-fx) 보스가 사는 동안 늘 떠 있다
   add($('boss-bar'));
+  for (const node of [el.bossCard, el.banner, $('chest-strip')]) add(node, brief);
   // 표시가 들어갈 영역 = HUD 의 안쪽 (노치와 바깥 여백을 뺀 자리. HUD 요소들과 같은 여백)
   const hr = el.hud.getBoundingClientRect();
   const cs = getComputedStyle(el.hud);
@@ -2441,7 +2443,7 @@ function measureHud(now: number): void {
     x1: hr.right - parseFloat(cs.paddingRight),
     y1: hr.bottom - parseFloat(cs.paddingBottom),
   };
-  renderer.setHud(bounds.x1 > bounds.x0 && bounds.y1 > bounds.y0 ? bounds : null, boxes);
+  renderer.setHud(bounds.x1 > bounds.x0 && bounds.y1 > bounds.y0 ? bounds : null, boxes, brief);
 }
 
 let last = performance.now();

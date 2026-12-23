@@ -399,6 +399,7 @@ export class Renderer {
   private facingLeft = new Map<number, boolean>();
   /** 화면 가장자리 표시가 피해 갈 HUD 자리와 표시가 들어갈 영역 (CSS 픽셀. main.ts 가 가끔 잰다) */
   private hudBoxes: Box[] = [];
+  private hudBrief: Box[] = [];
   private hudBounds: Box | null = null;
   /** 필드 아이템 id → 처음 본 시각(ms). 새로 놓인 것의 가장자리 표시를 잠깐 강조한다 */
   private edgeSeen = new Map<number, number>();
@@ -496,11 +497,13 @@ export class Renderer {
 
   /**
    * 화면 가장자리 표시가 피해 갈 HUD 자리 (CSS 픽셀).
-   * bounds: 표시가 들어갈 영역 (노치와 HUD 의 바깥 여백을 뺀 것), boxes: 가리면 안 되는 HUD 요소들
+   * bounds: 표시가 들어갈 영역 (노치와 HUD 의 바깥 여백을 뺀 것), boxes: 가리면 안 되는 HUD 요소들,
+   * brief: 잠깐 떴다 사라지는 보스 이름표와 띠(해결됨, 상자). 비켜 가면 표시가 캐릭터 위까지 내려오므로, 그 자리의 표시를 잠깐 그리지 않는다
    */
-  setHud(bounds: Box | null, boxes: Box[]): void {
+  setHud(bounds: Box | null, boxes: Box[], brief: Box[]): void {
     this.hudBounds = bounds;
     this.hudBoxes = boxes;
+    this.hudBrief = brief;
   }
 
   /** 적의 예고 공격이 화면에 떠 있는지 (첫 판 안내의 '붉은 자리' 줄이 본다: main.ts) */
@@ -1520,6 +1523,7 @@ export class Renderer {
     const k = pxW / Math.max(1, window.innerWidth);
     const dev = (b: Box): Box => ({ x0: b.x0 * k, y0: b.y0 * k, x1: b.x1 * k, y1: b.y1 * k });
     const hud = this.hudBoxes.map(dev);
+    const brief = this.hudBrief.map(dev);
     const hb = this.hudBounds && this.hudBounds.x1 > this.hudBounds.x0 && this.hudBounds.y1 > this.hudBounds.y0 ? dev(this.hudBounds) : null;
     const bounds: Box = hb ?? { x0: 0, y0: 0, x1: pxW, y1: pxH };
     const cx = pxW >> 1;
@@ -1569,6 +1573,8 @@ export class Renderer {
       // 화살표는 표시 자리에서 아이템 쪽을 가리킨다 (겹치지 않게 비켜 놓았어도 아이템을 가리키도록)
       const [ox, oy] = spots[i]!;
       const half = base + (t.extra ?? 0);
+      // 결전의 원인은 언제나 보인다: 지금 할 일이다
+      if (t.what !== 'cause' && brief.some((b) => ox + half > b.x0 && ox - half < b.x1 && oy + half > b.y0 && oy - half < b.y1)) continue;
       const len = Math.hypot(t.x - ox, t.y - oy) || 1;
       const ux = (t.x - ox) / len;
       const uy = (t.y - oy) / len;

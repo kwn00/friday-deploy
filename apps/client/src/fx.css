@@ -231,6 +231,8 @@
   .fx__bar {
     bottom: calc(var(--safe-b) + 48px + var(--px) * 2);
   }
+  /* 관전 안내도 함께: 막대가 올라온 자리가 바로 그 자리다 */
+  .hud__note,
   .hud__note--toast {
     translate: 0 calc(var(--toast-lift, 0px) * -2.2);
   }
