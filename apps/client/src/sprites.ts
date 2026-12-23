@@ -1,6 +1,6 @@
 /** 픽셀아트 스프라이트: 외부 이미지 없이 문자 그리드(art.ts) → 오프스크린 캔버스로 구워서 사용 */
 import { CHARACTER_IDS, ENEMY_IDS, FIELD_ITEM_KINDS, SHOT_KINDS, type CharacterId, type EnemyId, type FieldItemKind, type ShotKind } from '@friday-deploy/shared';
-import { CHARACTER_ART, ENEMY_ALT, ENEMY_ART, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
+import { CHARACTER_ART, ENEMY_ALT, ENEMY_ART, ENEMY_CAST, GEM_ART, ITEM_ART, MISC_ART, PAL, PIZZA, SHOT_ART } from './art';
 import { rowsToPixels, shadePixels, shadowPixels, type Pixels } from './shade';
 
 export type Sprite = HTMLCanvasElement;
@@ -152,6 +152,9 @@ function mapSprites<K extends string, V = Sprite>(keys: readonly K[], fn: (k: K)
   return out;
 }
 
+/** 시전하는 장면이 있는 적 */
+const CASTERS = ENEMY_IDS.filter((id) => ENEMY_CAST[id] !== undefined);
+
 /** 걷는 그림 4장 (art.ts 의 DEV_FRAMES), 오른쪽과 왼쪽 */
 export interface DevSprites {
   r: Sprite[];
@@ -164,6 +167,8 @@ export interface SpriteSet {
   enemy: Record<EnemyId, Sprite>;
   /** 걷는 두 번째 장면 (1.0.0). 크기는 enemy 와 같다 */
   enemyAlt: Record<EnemyId, Sprite>;
+  /** 공격을 준비하는 장면 (1.2.0). 예고하고 때리는 적만 있다 */
+  enemyCast: Partial<Record<EnemyId, Sprite>>;
   /** 피격 순간의 흰색 실루엣 */
   enemyHit: Record<EnemyId, Sprite>;
   /** 얼어 있는 적 (얼음빛을 덧입힌 것) */
@@ -229,6 +234,7 @@ export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[]
     dev: mapSprites(CHARACTER_IDS, devFor),
     enemy,
     enemyAlt: mapSprites(ENEMY_IDS, (id) => bake(ENEMY_ALT[id])),
+    enemyCast: mapSprites(CASTERS, (id) => bake(ENEMY_CAST[id]!)),
     enemyHit: mapSprites(ENEMY_IDS, (id) => whiten(enemy[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => freeze(enemy[id])),
     duck: bake(MISC_ART.duck),
@@ -272,6 +278,7 @@ export function scaleSprites(set: SpriteSet, k: number): SpriteSet {
     }),
     enemy: mapSprites(ENEMY_IDS, (id) => up(set.enemy[id])),
     enemyAlt: mapSprites(ENEMY_IDS, (id) => up(set.enemyAlt[id])),
+    enemyCast: mapSprites(CASTERS, (id) => up(set.enemyCast[id]!)),
     enemyHit: mapSprites(ENEMY_IDS, (id) => up(set.enemyHit[id])),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => up(set.enemyFrozen[id])),
     duck: up(set.duck),

@@ -5,31 +5,12 @@
  * - 화면을 떠나면(다른 탭, 앱 전환) 멈추고, 돌아오면 이어서 낸다.
  * - 효과음과 음악은 따로 켜고 끈다. 같은 소리가 너무 자주·많이 겹치지 않게 Sfx 의 gap · voices 로 거른다.
  */
-import type { Mood } from './music-mood';
-import { MUSIC, SFX, noteHz, parsePattern, type Drum, type LeadVoice, type MusicId, type NoteEvent, type SfxId, type Tone, type Track } from './sounds';
+import { CALM_MOOD, Conductor, isLow, type Bar, type Mood } from './music-mood';
+import { BAR_STEPS, MUSIC, SFX, type MusicId, type SfxId, type Track } from './sounds';
 import type { Cue } from './sound-cues';
+import { CUTOFF, CUTOFF_SECONDS, HEART_EVERY, compile, noiseBuffer, playHeart, playStep, playTone, type Song } from './synth';
 import type { Theme } from './themes';
 import type { ThemeTarget } from './apply-theme';
-
-/** 미리 풀어 둔 곡: 칸 번호 → 그 칸에서 시작하는 음 */
-interface Song {
-  track: Track;
-  steps: number;
-  lead: Map<number, NoteEvent>;
-  bass: Map<number, NoteEvent>;
-  drums: Map<number, NoteEvent>;
-}
-
-function compile(track: Track): Song {
-  const index = (src: string): [Map<number, NoteEvent>, number] => {
-    const { events, steps } = parsePattern(src);
-    return [new Map(events.map((e) => [e.step, e])), steps];
-  };
-  const [lead, steps] = index(track.lead);
-  const [bass] = index(track.bass);
-  const [drums] = index(track.drums);
-  return { track, steps, lead, bass, drums };
-}
 
 const MASTER = 1;
 const SFX_BUS = 0.9;
@@ -43,6 +24,8 @@ export class Sound implements ThemeTarget {
   private ctx: AudioContext | null = null;
   private sfxBus: GainNode | null = null;
   private musicBus: GainNode | null = null;
+  /** 음악이 지나는 저역 필터: 위태롭거나 창이 떠 있으면 먹먹해진다 */
+  private musicFilter: BiquadFilterNode | null = null;
   private noise: AudioBuffer | null = null;
   private sfxOn = true;
   private musicOn = true;
@@ -60,8 +43,15 @@ export class Sound implements ThemeTarget {
   private want: MusicId | null = null;
   private song: Song | null = null;
   private songId: MusicId | null = null;
+  /** 마디마다 무엇을 낼지 (music-mood.ts)와 지금 내는 마디, 그 안의 칸 */
+  private conductor: Conductor | null = null;
+  private bar: Bar | null = null;
   private step = 0;
   private nextAt = 0;
+  private feel: Mood = CALM_MOOD;
+  /** 체력이 위태롭다 / 다음 심장 소리를 낼 시각 */
+  private low = false;
+  private heartAt = 0;
   private timer = 0;
 
   /** 화면을 떠났다 돌아온 뒤 아직 화면을 누르지 않았다 (다음에 누를 때 오디오를 새로 만든다) */
@@ -120,11 +110,12 @@ export class Sound implements ThemeTarget {
     this.sfxBus.connect(comp);
     this.musicBus = ctx.createGain();
     this.musicBus.gain.value = this.musicGain();
+    this.musicFilter = ctx.createBiquadFilter();
+    this.musicFilter.type = 'lowpass';
+    this.musicFilter.frequency.value = this.cutoff();
+    this.musicFilter.connect(this.musicBus);
     this.musicBus.connect(comp);
-    const len = ctx.sampleRate;
-    this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = this.noise.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    this.noise = noiseBuffer(ctx);
     this.ctx = ctx;
     // 지난 오디오에서 울리던 소리의 기록과 곡의 위치는 새 오디오에서 의미가 없다
     this.playing.clear();
@@ -156,19 +147,43 @@ export class Sound implements ThemeTarget {
     this.applyMusicGain();
   }
 
-  /** 판의 분위기 (music-mood.ts). 스냅샷마다 부른다. 4갈래: 층·보스 악절·저역 필터를 여기서 바꾼다 (지금은 듣지 않는다) */
-  mood(_m: Mood): void {}
+  /** 판의 분위기 (music-mood.ts). 스냅샷마다 부른다. 층과 악절은 다음 마디부터, 먹먹함과 심장 소리는 바로 바뀐다 */
+  mood(m: Mood): void {
+    this.feel = m;
+    const low = isLow(this.low, m.hp);
+    if (low === this.low) return;
+    this.low = low;
+    this.heartAt = 0;
+    this.applyCutoff();
+  }
 
   /** 메뉴·선택창이 열려 있는 동안 음악을 줄인다 */
   duck(on: boolean): void {
     if (on === this.ducked) return;
     this.ducked = on;
     this.applyMusicGain();
+    this.applyCutoff();
   }
 
   /** 틀 곡 (null 이면 끈다). 같은 곡이면 이어서 튼다 */
   playMusic(id: MusicId | null): void {
     this.want = id;
+    // 판이 아니면 분위기도 없다 (위태로운 채로 끝난 판의 먹먹함이 타이틀까지 따라오지 않게)
+    if (id !== 'game') this.mood(CALM_MOOD);
+  }
+
+  private cutoff(): number {
+    return this.ducked ? CUTOFF.covered : this.low ? CUTOFF.low : CUTOFF.open;
+  }
+
+  private applyCutoff(): void {
+    if (!this.ctx || !this.musicFilter) return;
+    const f = this.musicFilter.frequency;
+    const t = this.ctx.currentTime;
+    // 귀는 주파수를 비율로 듣는다: 지금 값에서 지수로 옮긴다
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(Math.max(20, f.value), t);
+    f.exponentialRampToValueAtTime(this.cutoff(), t + CUTOFF_SECONDS);
   }
 
   private sfxGain(): number {
@@ -211,50 +226,16 @@ export class Sound implements ThemeTarget {
     if (busy.length >= def.voices) return;
     this.last.set(id, now);
     let end = t;
-    for (const tone of def.tones) end = Math.max(end, this.tone(tone, t, pitch, gain, this.sfxBus));
+    for (const tone of def.tones) end = Math.max(end, playTone(ctx, this.noise, tone, t, pitch, gain, this.sfxBus));
     busy.push(end);
     this.playing.set(id, busy);
-  }
-
-  /** 음 하나. 끝나는 시각(ctx 기준 초)을 돌려준다 */
-  private tone(tone: Tone, t0: number, pitch: number, gain: number, bus: AudioNode): number {
-    const ctx = this.ctx!;
-    const t = t0 + (tone.at ?? 0);
-    const end = t + tone.dur;
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(Math.max(0.0002, tone.vol * gain), t + 0.005);
-    env.gain.exponentialRampToValueAtTime(0.0001, end);
-    env.connect(bus);
-    let src: AudioScheduledSourceNode;
-    if (tone.wave === 'noise') {
-      const n = ctx.createBufferSource();
-      n.buffer = this.noise;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = tone.f;
-      filter.Q.value = 0.8;
-      n.connect(filter).connect(env);
-      src = n;
-    } else {
-      const osc = ctx.createOscillator();
-      osc.type = tone.wave;
-      osc.frequency.setValueAtTime(tone.f * pitch, t);
-      if (tone.to) osc.frequency.exponentialRampToValueAtTime(tone.to * pitch, end);
-      osc.connect(env);
-      src = osc;
-    }
-    src.start(t);
-    src.stop(end + 0.02);
-    src.onended = () => env.disconnect();
-    return end;
   }
 
   /* ───────────── 음악 ───────────── */
 
   private schedule(): void {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || !this.musicBus) return;
+    if (!ctx || ctx.state !== 'running' || !this.musicBus || !this.musicFilter) return;
     // 음악을 꺼 두면 음을 만들지 않는다 (소리만 줄이는 것이 아니라). 다시 켜면 곡을 처음부터
     if (!this.musicOn) {
       this.songId = null;
@@ -264,49 +245,29 @@ export class Sound implements ThemeTarget {
       this.songId = this.want;
       const track = this.want ? (this.music[this.want] ?? MUSIC[this.want]) : null;
       this.song = track ? compile(track) : null;
+      this.conductor = track ? new Conductor(track, this.want === 'game') : null;
+      this.bar = null;
       this.step = 0;
       this.nextAt = ctx.currentTime + 0.05;
     }
-    const song = this.song;
-    if (!song) return;
+    if (!this.song || !this.conductor) return;
     // 멈춰 있다 돌아왔으면(탭 전환 등) 밀린 음을 한꺼번에 내지 않고 지금부터 이어 간다
     if (this.nextAt < ctx.currentTime - 0.05) this.nextAt = ctx.currentTime + 0.05;
-    const stepLen = 60 / song.track.bpm / 4;
     while (this.nextAt < ctx.currentTime + LOOKAHEAD) {
-      const s = this.step % song.steps;
-      const tr = song.track;
-      const lead = song.lead.get(s);
-      if (lead) this.lead(tr.leadVoice, noteHz(lead.note), this.nextAt, lead.len * stepLen, tr.leadVol);
-      const bass = song.bass.get(s);
-      if (bass) this.tone({ wave: 'triangle', f: noteHz(bass.note), dur: bass.len * stepLen * 0.9, vol: tr.bassVol }, this.nextAt, 1, 1, this.musicBus);
-      const drum = song.drums.get(s);
-      if (drum) this.drum(drum.note as Drum, this.nextAt, tr.drumVol);
+      if (!this.bar || this.step >= BAR_STEPS) {
+        this.bar = this.conductor.next(this.feel);
+        this.step = 0;
+      }
+      playStep(ctx, this.noise, this.musicFilter, this.song, this.bar, this.step, this.nextAt);
       this.step++;
-      this.nextAt += stepLen;
+      this.nextAt += 60 / this.bar.bpm / 4;
     }
-  }
-
-  private lead(voice: LeadVoice, f: number, t: number, len: number, vol: number): void {
-    const bus = this.musicBus!;
-    if (voice === 'bell') {
-      // 종소리: 맑은 음 + 높은 배음, 길게 울리며 사라진다
-      this.tone({ wave: 'sine', f, dur: Math.max(0.5, len), vol }, t, 1, 1, bus);
-      this.tone({ wave: 'sine', f: f * 3.01, dur: 0.25, vol: vol * 0.35 }, t, 1, 1, bus);
-    } else {
-      this.tone({ wave: voice, f, dur: len * 0.85, vol }, t, 1, 1, bus);
-    }
-  }
-
-  private drum(d: Drum, t: number, vol: number): void {
-    const bus = this.musicBus!;
-    if (d === 'k') this.tone({ wave: 'sine', f: 150, to: 45, dur: 0.12, vol: 0.5 * vol }, t, 1, 1, bus);
-    else if (d === 's') this.tone({ wave: 'noise', f: 1800, dur: 0.1, vol: 0.25 * vol }, t, 1, 1, bus);
-    else if (d === 'h') this.tone({ wave: 'noise', f: 7000, dur: 0.03, vol: 0.12 * vol }, t, 1, 1, bus);
-    else {
-      // 방울: 높은 잡음을 짧게 두 번
-      this.tone({ wave: 'noise', f: 8000, dur: 0.05, vol: 0.16 * vol }, t, 1, 1, bus);
-      this.tone({ wave: 'noise', f: 9500, at: 0.04, dur: 0.06, vol: 0.12 * vol }, t, 1, 1, bus);
+    // 위태로운 동안의 심장 소리. 필터를 지나지 않고, 창이 떠 있는 동안에는 쉰다
+    if (!this.low || this.ducked) return;
+    if (this.heartAt < ctx.currentTime) this.heartAt = ctx.currentTime + 0.05;
+    while (this.heartAt < ctx.currentTime + LOOKAHEAD) {
+      playHeart(ctx, this.heartAt, this.musicBus);
+      this.heartAt += HEART_EVERY;
     }
   }
 }
-

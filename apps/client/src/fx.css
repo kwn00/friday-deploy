@@ -1,6 +1,7 @@
 /* 전투 화면 위의 것들의 모양 (1.2.0): 보스 이름표와 막대, 띠, 큰 숫자, 끝나는 장면, 살리기 안내.
  * style.css 와 따로 둔다: 저쪽은 창과 버튼(5갈래), 이쪽은 전투 화면(4갈래)이 고친다. 색과 여백은 style.css 의 변수를 그대로 쓴다.
- * 뼈대라 자리만 정했다. 누르기는 모두 통과시킨다 (화면 어디서든 드래그로 이동한다) */
+ * 글자 크기는 style.css 와 같은 규칙이다 (12·24·36·48px, 줄 높이는 짝수). 누르기는 모두 통과시킨다 (화면 어디서든 드래그로 이동한다).
+ * 적의 공격에만 쓰는 붉은색(#ff2e4d)은 여기서 보스가 오는 가장자리에만 쓴다 */
 
 /* 보스 체력 막대가 떠 있는 동안 알림을 그만큼 올린다 (boss-card.ts 가 문서 뿌리의 --toast-lift 를 정한다) */
 .hud__note--toast {
@@ -14,13 +15,26 @@
   pointer-events: none;
   text-align: center;
 }
-/* 큰 보스가 오기 3초 전에 붉게 켜지는 가장자리: 화면 전체를 덮는다 (아래의 가운데 맞춤을 받지 않는다). 켜고 끄는 것은 boss-card.ts */
+/* 큰 보스가 오기 3초 전에 붉게 두 번 켜지는 가장자리: 화면 전체를 덮는다 (아래의 가운데 맞춤을 받지 않는다). 켜고 끄는 것은 boss-card.ts */
 .fx > .fx__edge {
   inset: 0;
   width: auto;
   max-width: none;
   margin: 0;
-  box-shadow: inset 0 0 36px rgb(255 46 77 / 0.55);
+  box-shadow: inset 0 0 0 3px rgb(255 46 77 / 0.8), inset 0 0 44px rgb(255 46 77 / 0.6);
+  opacity: 0;
+  animation: fx-edge 1.4s ease-in-out;
+}
+@keyframes fx-edge {
+  0%,
+  50%,
+  100% {
+    opacity: 0;
+  }
+  22%,
+  72% {
+    opacity: 1;
+  }
 }
 /* 가운데 맞춤은 알림(style.css 의 .hud__note--toast)과 같은 방법으로: 내용만큼의 폭을 양쪽 0 사이의 가운데에 */
 .fx > * {
@@ -31,26 +45,331 @@
   max-width: calc(100% - 16px);
   margin-inline: auto;
 }
+
+/* ───────── 보스 이름표 ───────── */
 .fx__card {
   top: 22%;
+  padding: 8px 18px 10px;
+  background: linear-gradient(90deg, transparent, rgba(var(--shade-rgb), 0.86) 18%, rgba(var(--shade-rgb), 0.86) 82%, transparent);
+  border-block: 2px solid var(--red);
+  animation: fx-card 1.8s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
+.fx__card strong {
+  display: block;
+  font-size: 24px;
+  line-height: 28px;
+  color: #ffffff;
+  text-shadow: 2px 2px 0 var(--line);
+  word-break: keep-all;
+}
+.fx__card span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--yellow);
+  word-break: keep-all;
+}
+.fx__card--sev0 {
+  padding: 12px 24px 14px;
+  border-block-width: 4px;
+}
+.fx__card--sev0 strong {
+  font-size: 36px;
+  line-height: 40px;
+  color: #ffd7dd;
+}
+@keyframes fx-card {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.3);
+  }
+  12%,
+  84% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+/* ───────── 29:50 부터 세는 숫자 ───────── */
 .fx__count {
   top: 16%;
-  font-size: 36px;
+  font-size: 48px;
+  line-height: 52px;
+  font-weight: 700;
+  color: var(--orange);
+  text-shadow: 2px 0 var(--line), -2px 0 var(--line), 0 2px var(--line), 0 -2px var(--line), 0 5px var(--line);
+  animation: fx-count 0.9s ease-out both;
 }
+.fx__count--last {
+  color: #ffffff;
+}
+@keyframes fx-count {
+  0% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+  18% {
+    transform: none;
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.55;
+  }
+}
+
+/* ───────── 띠 ───────── */
 .fx__banner {
   top: 34%;
+  padding: 6px 16px 8px;
+  background: rgba(var(--shade-rgb), 0.82);
+  border: var(--px) solid var(--green);
+  box-shadow: var(--bevel), var(--drop);
+  animation: fx-banner 0.24s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
+.fx__banner strong {
+  display: block;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--green);
+}
+.fx__banner span {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text);
+}
+.fx__banner--big {
+  width: 100%;
+  max-width: none;
+  padding: 12px 8px 14px;
+  background: linear-gradient(90deg, transparent, rgba(var(--shade-rgb), 0.88) 15%, rgba(var(--shade-rgb), 0.88) 85%, transparent);
+  border: 0;
+  box-shadow: none;
+}
+.fx__banner--big strong {
+  font-size: 24px;
+  line-height: 30px;
+  text-shadow: 0 3px var(--line);
+}
+@keyframes fx-banner {
+  from {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
 .fx__strip {
   bottom: calc(var(--safe-b) + 96px);
 }
+
+/* ───────── 보스 체력 막대 ───────── */
 .fx__bar {
   bottom: calc(var(--safe-b) + 10px);
   width: min(60vw, 420px);
 }
-/* 판이 끝나는 장면: 화면 전체 */
+.bossbar__name {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 12px;
+  line-height: 14px;
+  color: var(--text);
+  text-shadow: 1px 0 var(--line), -1px 0 var(--line), 0 1px var(--line), 0 -1px var(--line);
+}
+.bossbar__track {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  background: #3a1420;
+  outline: 2px solid var(--line);
+}
+.bossbar__track i {
+  position: absolute;
+  inset: 0;
+}
+.bossbar__fill,
+.bossbar__ghost {
+  transform-origin: left;
+}
+.bossbar__fill {
+  background: linear-gradient(#f2707c 0 34%, #e64553 34%);
+}
+.bossbar__ghost {
+  background: #eff1f5;
+}
+.bossbar__track .bossbar__cut {
+  display: none;
+  inset: 0 auto 0 33.333%;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--line);
+}
+.bossbar__track .bossbar__cut--b {
+  left: 66.667%;
+}
+.bossbar--outage .bossbar__track {
+  height: 10px;
+}
+.bossbar--outage .bossbar__cut {
+  display: block;
+}
+
+/* ───────── 판이 끝나는 장면: 화면 전체 ───────── */
 .scene {
   position: fixed;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
+}
+.scene p {
+  margin: 0;
+}
+
+/* 쓰러짐: 캔버스는 CSS 로 확대되고 흑백이 된다 (death-scene.ts). 그 위에 동그라미와 스택 추적 */
+.scene--death {
+  background: radial-gradient(circle at 50% 50%, transparent 30%, rgba(var(--shade-rgb), 0.55));
+}
+.death__white {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, #ffffff 30%, #fff3e2);
+  opacity: 0;
+}
+.death__ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border: 3px solid #ff2e4d;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #ffffff, inset 0 0 0 1px #ffffff;
+}
+.death__trace {
+  position: absolute;
+  left: max(calc(var(--safe-l) + 12px), calc(50% - 230px));
+  right: calc(var(--safe-r) + 12px);
+  top: 62%;
+  width: fit-content;
+  max-width: min(calc(100% - 24px), 460px);
+  padding: 8px 12px;
+  text-align: left;
+  background: rgba(var(--shade-rgb), 0.86);
+  border-left: 4px solid var(--red);
+}
+.death__line {
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--text);
+  word-break: break-all;
+}
+.death__trace .death__line:first-child {
+  color: var(--red);
+}
+.death__trace .death__line:last-child {
+  color: var(--muted);
+}
+.death__monday {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 40%;
+  text-align: center;
+}
+.death__monday .death__line {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  color: #5e3a24;
+}
+
+/* 이긴 장면: 아래에서 해가 떠오르며 화면이 아침빛으로 물든다 */
+.win__light {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(to top, rgb(250 179 135 / 0.72), rgb(249 226 175 / 0.34) 38%, rgb(137 180 250 / 0.12) 75%);
+}
+.win__sun {
+  position: absolute;
+  left: 50%;
+  bottom: -34vmin;
+  width: 96vmin;
+  height: 96vmin;
+  opacity: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff6df 0 34%, #f9e2af 34% 44%, rgb(250 179 135 / 0.75) 44% 54%, rgb(250 179 135 / 0.32) 54% 66%, transparent 70%);
+}
+.win__box {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 24%;
+  text-align: center;
+}
+.win__title {
+  display: block;
+  font-size: 24px;
+  line-height: 32px;
+  color: #ffffff;
+  text-shadow: 2px 0 var(--line), -2px 0 var(--line), 0 2px var(--line), 0 -2px var(--line), 2px 2px var(--line), -2px 2px var(--line), 0 5px var(--line);
+}
+.win__log {
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 14px auto 0;
+  padding: 8px 14px;
+  text-align: left;
+  background: rgba(var(--shade-rgb), 0.82);
+}
+.win__line {
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--green);
+}
+.win__line:first-child {
+  color: var(--text);
+}
+@media (min-width: 560px) {
+  .fx__banner--big strong,
+  .win__title {
+    font-size: 48px;
+    line-height: 56px;
+  }
+}
+/* 낮은 가로 화면: 위에서부터 붙인다 */
+@media (max-height: 460px) {
+  .fx__card {
+    top: 14%;
+  }
+  .fx__count {
+    top: 8%;
+  }
+  .fx__banner {
+    top: 24%;
+  }
+  .win__box {
+    top: 8%;
+  }
+  .death__trace {
+    top: auto;
+    bottom: calc(var(--safe-b) + 12px);
+    left: calc(var(--safe-l) + 12px);
+    right: auto;
+  }
+}
+
+/* 동작 줄이기: 튀어나오거나 커지지 않고, 가장자리는 두 번 켜지는 대신 옅게 한 번 */
+@media (prefers-reduced-motion: reduce) {
+  .fx__card,
+  .fx__count,
+  .fx__banner {
+    animation: none;
+  }
+  .fx > .fx__edge {
+    animation: none;
+    opacity: 0.6;
+  }
 }

@@ -18,6 +18,12 @@ const MAX_MARGIN = 2.5;
 const PEAK_HALF_LIFE_MS = 4000;
 /** 오래된 스냅샷을 무한정 쌓지 않는다 (탭이 잠깐 멈췄다 돌아온 경우 등) */
 const MAX_BUFFER = 40;
+/**
+ * 멈춤 (1.2.0. 보스가 쓰러지는 순간): 재생만 잠깐 세운다. 서버와 내 캐릭터의 예측은 그대로 흐른다.
+ * 한 번에 이만큼(ms)까지, 다시 멈추려면 이만큼(ms) 지나야 한다. 더 길게 멈추면 재생이 SNAP_THRESHOLD 만큼 뒤처져 화면이 건너뛴다
+ */
+export const HOLD_MAX = 120;
+export const HOLD_GAP = 1500;
 
 export interface Sample {
   prev: Snapshot;
@@ -37,8 +43,13 @@ export class Timeline {
   private jitter = 0;
   /** 최근에 본 가장 큰 벗어남 (ms). 시간이 지나면 줄어든다 */
   private peak = 0;
+  /** 멈춤이 남은 시간과, 마지막으로 멈춘 뒤 재생에 흐른 시간 (ms) */
+  private holdLeft = 0;
+  private sinceHold = HOLD_GAP;
 
   reset(): void {
+    this.holdLeft = 0;
+    this.sinceHold = HOLD_GAP;
     this.buf = [];
     this.playhead = 0;
     this.lastArrival = 0;
@@ -81,6 +92,14 @@ export class Timeline {
     this.lastArrivalTick = snap.tick;
   }
 
+  /** 재생을 ms 만큼 세운다 (HOLD_MAX 까지). 방금 멈췄거나 월드가 멈춰 있으면 멈추지 않는다: 멈췄으면 true */
+  hold(ms: number): boolean {
+    if (this.sinceHold < HOLD_GAP || !this.newest || this.newest.paused) return false;
+    this.holdLeft = Math.min(HOLD_MAX, Math.max(0, ms));
+    this.sinceHold = 0;
+    return true;
+  }
+
   /**
    * 재생 위치를 dtMs 만큼 진행시키고, 그 위치를 사이에 둔 두 스냅샷을 돌려준다.
    * 목표보다 뒤처졌으면 살짝 빠르게, 앞섰으면 살짝 느리게 재생해서 눈에 띄는 끊김 없이 맞춰 간다.
@@ -89,6 +108,10 @@ export class Timeline {
     const newest = this.newest;
     if (!newest) return null;
     const first = this.buf[0]!;
+    this.sinceHold += dtMs;
+    const held = Math.min(this.holdLeft, dtMs);
+    this.holdLeft -= held;
+    dtMs -= held;
     // 멈춘 상태면 지연 없이 마지막 장면까지 재생한다 (그래야 멈춘 순간의 모습이 정확히 보인다)
     const target = newest.paused ? newest.tick : newest.tick - this.delayTicks;
     const err = target - this.playhead;
