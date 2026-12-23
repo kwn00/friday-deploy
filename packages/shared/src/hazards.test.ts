@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { damage } from './combat';
 import {
+  ADR_TIMES,
   ALERT,
   ATTACK_WINDOW,
   BOSS_STAGGER,
@@ -43,6 +44,8 @@ function quiet(seed: number, minute = 1, char: CharacterId = 'junior'): { w: Wor
   p.up = {};
   p.xpNext = 1e12;
   p.hp = 1e9;
+  p.adrNo = ADR_TIMES.length; // 결정도 티켓도 끼어들지 않게
+  w.tickets.next = 1e9;
   w.itemCd = w.magnetCd = 1e9;
   w.tick = Math.round((minute * 60) / DT);
   w.time = w.tick * DT;
@@ -410,6 +413,7 @@ test('장애 알림은 함께 하면 사람마다 따로 온다: 한 틱에 6개
     q.hp = 1e9;
     q.xpNext = 1e12;
     q.up = {};
+    q.adrNo = ADR_TIMES.length;
   });
   const got = team.map(() => 0);
   for (let k = 0; k < 4; k++) {

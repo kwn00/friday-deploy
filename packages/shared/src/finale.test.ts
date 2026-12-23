@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { damage } from './combat';
 import {
+  ADR_TIMES,
   CAUSE_REACH,
   DT,
   ENEMIES,
@@ -33,7 +34,9 @@ function eve(seed: number, people = 1): { w: World; ps: Player[]; p: Player } {
     p.level = 50;
     p.xpNext = 1e12;
     p.hp = 1e9;
+    p.adrNo = ADR_TIMES.length; // 결정도 티켓도 끼어들지 않게
   }
+  w.tickets.next = 1e9;
   w.itemCd = w.magnetCd = 1e9;
   w.tick = Math.round(FINALE_TIME / DT) - 2;
   w.time = w.tick * DT;

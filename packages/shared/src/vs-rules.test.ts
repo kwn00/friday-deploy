@@ -18,6 +18,7 @@ import {
   MONDAY_GRACE,
   STAGE_TIME,
   UPGRADES,
+  ADR_TIMES,
   addHazard,
   addPlayer,
   buildSnapshot,
@@ -122,6 +123,7 @@ test('맞는 방식 (뱀서): 닿아 있는 적 중 가장 센 한 대만 맞고
   const run = (n: number, from: number): number => {
     const { w, p } = quiet(3);
     w.tick = Math.round(from / DT);
+    p.adrNo = ADR_TIMES.length;
     const crowd = Array.from({ length: n }, (_, i) => enemy(9100 + i, p.x + Math.cos(i) * 4, p.y + Math.sin(i) * 4, 'off_by_one'));
     for (let t = 0; t < 20; t++) {
       crowd.forEach((e, i) => {

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  ADR_TIMES,
   BOARD_IDS,
   DEFAULT_STAGE,
   DT,
@@ -104,6 +105,7 @@ function atMinute(stage: StageId, m: number, seed = 21): World {
   p.up = {};
   p.xpNext = 1e9;
   p.hp = 1e9;
+  p.adrNo = ADR_TIMES.length; // 결정이 끼어들지 않게
   w.itemCd = w.magnetCd = 1e9;
   w.tick = Math.round((m * 60) / DT) - 1;
   w.time = w.tick * DT;
