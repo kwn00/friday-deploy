@@ -459,6 +459,7 @@ test('보물상자는 기본 단계보다 적게 나오지 않는다: 굴리는 
   p.cd.console_log = 1e9;
   w.itemCd = 1e9;
   w.magnetCd = 1e9;
+  w.tickets.next = 1e9; // 티켓도 비밀 난수로 놓인다 (1.2.0)
   // 굴림 값 (× 100 이 확률(%)보다 작으면 성공). 0.0001 은 언제나 성공, 0.9999 는 100% 가 아니면 실패
   const values = [0.0001, 0.02, 0.04, 0.08, 0.3, 0.6, 0.9999];
   const odds: Odds[] = [[2, 3, 10, 50], ...STAGE.flatMap((wv) => (wv.boss ? [wv.boss.chest] : []))];

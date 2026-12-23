@@ -1,10 +1,9 @@
 /**
  * 쓰러진 동료 살리기 (1.2.0, 함께 하기): 묘비 곁에 동료가 서 있으면 게이지가 차고, 다 차면 그 자리에서 다시 일어난다.
  * 서버가 자리로만 판정한다 (새 메시지는 없다. 게이지는 스냅샷 p 줄의 맨 뒤 칸으로 간다).
- *
- * 뼈대: 수치와 부르는 자리만 있다. '3갈래' 라고 적힌 함수는 아직 아무 일도 하지 않는다 (게이지는 늘 0 이다)
  */
-import type { Player, World } from './sim';
+import { STAGE_TIME } from './content';
+import { standUp, type Player, type World } from './sim';
 
 /** 묘비에서 이 거리(px) 안에 서 있으면 찬다 */
 export const RAISE_RADIUS = 60;
@@ -28,7 +27,31 @@ export function raiseGauge(world: World, p: Player): number {
 }
 
 /**
- * 3갈래: 살리기 한 틱. 다 찼으면 sim.ts 의 standUp 으로 일으키고(체력·무적·밀어내기는 부활과 같다) world.raised 를 올린다.
- * 틱의 맨 끝(티켓 뒤)에 부른다. players: 방의 모든 사람 (관전만 하는 사람은 body 가 false)
+ * 살리기 한 틱: 묘비마다 곁의 동료를 세어 게이지를 올리거나 내린다. 다 찼으면 sim.ts 의 standUp 으로 일으킨다 (체력·무적·밀어내기는 부활과 같다).
+ * - 살리는 사람은 살아 있고 고르는 중이 아닌 사람이다. 무적이 아니다: 이번 틱에 쓰러졌으면 세지 않는다
+ *   (그래서 마지막 한 사람이 살리다 쓰러지면, 게이지가 거의 찼더라도 판이 끝난다)
+ * - 연결이 끊긴 사람의 묘비도 살릴 수 있다. 몸이 없는 사람(관전으로 합류)은 살릴 것이 없다
+ * - 30분 뒤에는 꺼진다: 서로 살리며 월요일 아침을 끝없이 버티지 못하게
+ * 틱의 맨 끝(티켓 뒤)에 부른다. players: 방의 모든 사람
  */
-export function tickRaise(_world: World, _players: readonly Player[], _dt: number): void {}
+export function tickRaise(world: World, players: readonly Player[], dt: number): void {
+  if (players.length < 2) return;
+  const off = world.overtime || world.time >= STAGE_TIME;
+  // 이 틱에 막 일어난 사람은 아직 남을 살리지 않는다 (차례에 따라 결과가 달라지지 않게)
+  const helpers = off ? [] : players.filter((p) => p.alive && p.offers === null && p.opening <= 0);
+  for (const p of players) {
+    if (p.alive || !p.body) continue;
+    if (off) {
+      p.lift = 0;
+      continue;
+    }
+    let n = 0;
+    for (const q of helpers) if ((q.x - p.x) ** 2 + (q.y - p.y) ** 2 <= RAISE_RADIUS ** 2) n++;
+    p.lift = Math.max(0, p.lift + (n > 0 ? 1 + (n - 1) * RAISE_EXTRA : -RAISE_DECAY) * dt);
+    if (n === 0 || p.lift < raiseNeed(world) - 1e-9) continue;
+    standUp(world, p);
+    // 누워 있었으니 달리던 것은 처음부터 (스프린트·해커톤은 쉬지 않고 걸은 시간으로 세진다)
+    p.moveTime = 0;
+    world.raised++;
+  }
+}
