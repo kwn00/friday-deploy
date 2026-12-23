@@ -291,7 +291,7 @@ export const isStageId = (v: unknown): v is StageId => typeof v === 'string' && 
 /** 통신 번호 → 스테이지 (범위 밖이면 undefined) */
 export const stageAt = (i: number): StageId | undefined => STAGE_IDS[i];
 
-/** 판의 제한 시간(초). 이때 화면의 적이 모두 사라지고 1분마다 '월요일 아침'(사신)이 하나씩 온다 */
+/** 판의 제한 시간(초). 전면 장애를 이긴 판은 이때 끝나고, 못 이긴 판은 화면의 적이 모두 사라진 뒤 6초 뒤부터 1분마다 '월요일 아침'(사신)이 하나씩 온다 */
 export const STAGE_TIME = 30 * 60;
 
 /**

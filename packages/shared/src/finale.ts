@@ -111,7 +111,7 @@ function tickCause(world: World, alive: readonly Player[], dt: number): void {
   world.items.push({ id: world.nextId++, kind: 'cause', x: p.x + Math.cos(a) * FINALE.cause.dist, y: p.y + Math.sin(a) * FINALE.cause.dist, ttl: Infinity });
 }
 
-/** 단계가 바뀌는 중인지: 이동안에는 아무것도 깎지 못한다 */
+/** 단계가 바뀌는 중인지: 이 동안에는 아무것도 깎지 못한다 */
 const immune = (world: World, e: Enemy): boolean => (e.immune ?? -1) >= world.tick || atFloor(e);
 
 /**
