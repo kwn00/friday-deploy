@@ -25,6 +25,7 @@ import {
   MAX_CHESTS,
   MAX_ENEMIES_ALL,
   MAX_ENEMIES_REGULAR,
+  MONDAY_GRACE,
   OFFER_COUNT,
   OPENING_START,
   OPENING_TIME,
@@ -45,6 +46,7 @@ import {
   ENEMY_IDS,
   FIELD_ITEMS,
   FIELD_ITEM_KINDS,
+  LATE_BOSS,
   PASSIVE_IDS,
   PASSIVE_SLOTS,
   PICK_ONCE,
@@ -74,8 +76,8 @@ import {
 import { DEFAULT_STARTER, isStarter, type StarterId } from './content';
 import { DEFAULT_CHARACTER, isCharacter, type CharacterId } from './characters';
 import { adrBossHp, adrChestTier, adrGem, adrHurt, askAdr, canRerollAdr, newAdrState, rerollAdr, takeAdr, tickAdr, weaponSlotsOf, type AdrId, type AdrState } from './adr';
-import { CAUSE_REACH, endWon, newFinale, takeCause, tickFinale, type FinaleState } from './finale';
-import { HAZARD_KINDS, brainFor, hitInvuln, newThreatClock, pickInvuln, runHazards, spawnThreats, think, tickAlerts, type Brain, type Hazard, type ThreatClock } from './hazards';
+import { CAUSE_REACH, FINALE, FINALE_TIME, causeReady, endWon, finaleWave, newFinale, takeCause, tickFinale, type FinaleState } from './finale';
+import { HAZARD_KINDS, brainFor, dropHazards, hitInvuln, interrupt, newThreatClock, pickInvuln, runHazards, spawnThreats, think, tickAlerts, type Brain, type Hazard, type ThreatClock } from './hazards';
 import { raiseGauge, tickRaise } from './raise';
 import { newLog, noteEvo, noteHurt, strike, type Blow, type RunLog } from './report';
 import { newTicketClock, tickTicket, type Ticket, type TicketClock } from './ticket';
@@ -830,10 +832,14 @@ function pullAllGems(world: World, p: Player): void {
   world.events.push({ type: 'magnet', pid: p.id, gems: pullGems(world, p) });
 }
 
-/** 자석과 같은 규칙으로 맵의 경험치를 p 에게 끌어당긴다 (알림 없이. 전면 장애를 쓰러뜨렸을 때도 쓴다: finale.ts). 새로 끌기 시작한 수를 돌려준다 */
-export function pullGems(world: World, p: Player): number {
+/**
+ * 자석과 같은 규칙으로 맵의 경험치를 p 에게 끌어당긴다 (알림 없이. 전면 장애를 쓰러뜨렸을 때도 쓴다: finale.ts). 새로 끌기 시작한 수를 돌려준다.
+ * mine 을 주면 그것이 참인 것만 (함께 쓰러뜨렸으면 저마다 가까운 것을 갖는다)
+ */
+export function pullGems(world: World, p: Player, mine?: (g: Gem) => boolean): number {
   let pulled = 0;
   for (const g of world.gems) {
+    if (mine && !mine(g)) continue;
     if (g.to !== p.id) {
       const owner = g.to === undefined ? undefined : world.players.get(g.to);
       if (owner && owner.alive && owner.offers === null) continue;
@@ -1062,7 +1068,8 @@ const RECALL_DIST = 520;
 /**
  * 적 하나를 낸다. 위치는 보이는 난수로: 살아 있는 사람 중 하나의 둘레 300~360px (화면 바로 밖).
  * 체력은 그 사람의 저주(바로 적용)와, HP x Level 인 적이면 그 사람의 레벨을 곱한다. 속도는 이번 분의 저주.
- * 1갈래: 졸개의 체력 곡선(StageDef.growth). hazards.ts 와 finale.ts 도 이것으로 적을 낸다
+ * 졸개는 5분부터 1분마다 질겨진다 (mobGrowth). 보스는 나온 뒤에 부르는 쪽이 고친다 (후반 보스, 전면 장애).
+ * hazards.ts 와 finale.ts 도 이것으로 적을 낸다
  */
 export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: number, y?: number): Enemy {
   const def = EN[type];
@@ -1077,7 +1084,7 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
     type,
     x,
     y,
-    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? adrBossHp(anchor, type) : 1),
+    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? adrBossHp(anchor, type) : mobGrowth(world)),
     spd: world.waveCurse,
     frozen: 0,
     kbTaken: def.kb,
@@ -1095,6 +1102,21 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
   world.enemies.push(e);
   return e;
 }
+
+/** 졸개의 체력이 늘어나기 시작하는 분 */
+const GROWTH_FROM = 5;
+/** 지금 나오는 졸개의 체력 배율: 5분부터 1분마다 StageDef.growth 씩 (조금씩 이어서 는다). 적의 수를 늘리지 않고 후반을 어렵게 한다 (서버 CPU) */
+export const mobGrowth = (world: World): number => 1 + STAGES[world.stage].growth * Math.max(0, world.time / 60 - GROWTH_FROM);
+
+/** 웨이브의 보스를 낸다 (한 사람 곁에). hpMul: 보통 체력에 곱하는 값 */
+function spawnBoss(world: World, alive: Player[], type: EnemyId, chest: ChestOdds, hpMul: number): void {
+  const e = spawnEnemy(world, type, alive[Math.floor(world.rng() * alive.length)]!);
+  e.hp = e.maxHp = e.hp * hpMul;
+  e.chest = chest;
+}
+
+/** 후반(LATE_BOSS.from 분부터) 웨이브 보스의 체력 배율 */
+const lateBossHp = (minute: number, type: EnemyId): number => (minute < LATE_BOSS.from ? 1 : type === 'monolith' || type === 'mainframe' ? LATE_BOSS.big : LATE_BOSS.hp);
 
 /** 이 분의 이벤트를 예약한다 (분 시작 시각 + at, 그 뒤 delay 간격으로 repeat 번) */
 function scheduleEvents(world: World, minute: number): void {
@@ -1147,10 +1169,11 @@ function runEvent(world: World, ev: PendingEvent, alive: Player[], capAll: numbe
 
 /**
  * 적 스폰 (뱀서 웨이브 규칙). 1분에 웨이브 하나 (STAGE).
- * - 웨이브가 바뀌면: 이번 분의 저주를 정하고, 보스를 내고, 이벤트를 예약한다
+ * - 웨이브가 바뀌면: 이번 분의 저주를 정하고, 보스를 내고(웨이브 표의 것과 더 오는 것), 이벤트를 예약한다
  * - interval/저주 초마다: 살아 있는 적이 최소×저주보다 적으면 최소까지 한꺼번에 채우고, 아니면 종류마다 한 마리씩
  * - 살아 있는 적이 300 이상이면 주기적인 스폰은 멈춘다. 보스·이벤트는 500 까지 (사람 수와 상관없이 같다)
- * - 30분이 되면 모든 적이 사라지고, 그 뒤로 1분마다 '월요일 아침'이 하나씩 온다
+ * - 28분부터 전면 장애와 싸우는 동안에는 다른 보스가 오지 않고 졸개도 덜 나온다 (finale.ts)
+ * - 못 이기고 30분이 되면 모든 적과 예고 공격이 사라지고, MONDAY_GRACE 초 뒤부터 1분마다 '월요일 아침'이 하나씩 온다
  */
 function spawnEnemies(world: World, alive: Player[], dt: number): void {
   // 상한은 사람 수와 상관없이 같다 (무료 서버의 CPU). 사람이 늘면 최소 수와 한 번에 나오는 수만 늘어난다
@@ -1162,10 +1185,11 @@ function spawnEnemies(world: World, alive: Player[], dt: number): void {
       world.overtime = true;
       world.enemies = [];
       world.pending = [];
-      world.reaperCd = 0;
-    }
-    world.reaperCd -= dt;
-    if (world.reaperCd <= 0) {
+      world.items = world.items.filter((it) => it.kind !== 'cause');
+      dropHazards(world, () => true);
+      world.reaperCd = MONDAY_GRACE;
+    } else world.reaperCd -= dt;
+    if (world.reaperCd <= 1e-9) {
       world.reaperCd += 60;
       spawnEnemy(world, 'monday', alive[Math.floor(world.rng() * alive.length)]!);
     }
@@ -1174,14 +1198,15 @@ function spawnEnemies(world: World, alive: Player[], dt: number): void {
   const waves = STAGES[world.stage].waves;
   const minute = Math.min(waves.length - 1, Math.floor(world.time / 60));
   const wave = waves[minute]!;
+  const finale = finaleWave(world);
   if (minute !== world.wave) {
     world.wave = minute;
     // 저주의 속도·수·빈도는 다음 분부터 적용된다 (뱀서 Curse). 체력은 나올 때 그 사람의 저주로 바로 적용된다
     world.waveCurse = alive.reduce((sum, p) => sum + curseOf(p), 0) / alive.length;
     world.spawnCd = 0;
-    if (wave.boss && world.enemies.length < capAll) {
-      const anchor = alive[Math.floor(world.rng() * alive.length)]!;
-      spawnEnemy(world, wave.boss.type, anchor).chest = wave.boss.chest;
+    if (world.time < FINALE_TIME) {
+      if (wave.boss && world.enemies.length < capAll) spawnBoss(world, alive, wave.boss.type, wave.boss.chest, lateBossHp(minute, wave.boss.type));
+      for (const b of STAGES[world.stage].extraBosses) if (b.minute === minute && world.enemies.length < capAll) spawnBoss(world, alive, b.type, b.chest, b.hpMul);
     }
     scheduleEvents(world, minute);
   }
@@ -1198,7 +1223,9 @@ function spawnEnemies(world: World, alive: Player[], dt: number): void {
   while (world.spawnCd <= 0) {
     world.spawnCd += wave.interval / world.waveCurse / opening;
     if (world.enemies.length >= capRegular) continue;
-    const quota = Math.round(wave.min * world.waveCurse * coop * opening);
+    const quota = Math.round(wave.min * world.waveCurse * coop * opening * (finale ? FINALE.mobs : 1));
+    // 결전 중에는 최소를 조금 넘으면 더 내지 않는다 (종류마다 한 마리씩 계속 나오면 금방 300마리가 되어 줄인 뜻이 없다)
+    if (finale && world.enemies.length >= quota * 1.2) continue;
     const pickType = (): EnemyId => wave.types[Math.floor(world.rng() * wave.types.length)]!;
     const anchorOf = (): Player => alive[Math.floor(world.rng() * alive.length)]!;
     if (world.enemies.length < quota) {
@@ -1365,6 +1392,7 @@ function advance(world: World, dt: number): void {
     }
     // 얼어 있는 버그는 움직이지도 때리지도 못한다
     if (e.frozen > 0) {
+      if (e.brain) interrupt(world, e);
       e.frozen = Math.max(0, e.frozen - dt);
       continue;
     }
@@ -1537,6 +1565,7 @@ function advance(world: World, dt: number): void {
   // 필드 아이템: 획득 범위 안에 들어온 사람 중 가장 가까운(그리고 그것을 주울 수 있는) 사람이 갖는다
   if (world.items.length > 0) {
     world.items = world.items.filter((it) => {
+      if (it.kind === 'cause' && !causeReady(world)) return true;
       let who: Player | null = null;
       let best = Infinity;
       for (const p of pullers) {
