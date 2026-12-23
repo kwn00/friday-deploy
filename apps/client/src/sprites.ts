@@ -227,6 +227,9 @@ export const EVO_GLOW: Record<ShotKind, string> = {
   watch: '#94e2d5',
 };
 
+/** 몸이 큰 졸개: 떼로 맞으면 화면이 하얀 덩어리가 되므로 얼굴이 남을 만큼만 희게 번쩍인다 */
+const BIG_MINIONS: ReadonlySet<EnemyId> = new Set<EnemyId>(['tech_debt', 'cobol']);
+
 /** @param dev 캐릭터별 걷는 그림 (테마의 모자를 얹은 것. themes.ts 의 devFrames. 없으면 기본 그림) */
 export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[])[] = (c) => CHARACTER_ART[c]): SpriteSet {
   const devFor = (c: CharacterId): DevSprites => {
@@ -241,7 +244,7 @@ export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[]
     enemy,
     enemyAlt: mapSprites(ENEMY_IDS, (id) => bake(ENEMY_ALT[id])),
     enemyCast: mapSprites(CASTERS, (id) => bake(ENEMY_CAST[id]!)),
-    enemyHit: mapSprites(ENEMY_IDS, (id) => whiten(enemy[id])),
+    enemyHit: mapSprites(ENEMY_IDS, (id) => (BIG_MINIONS.has(id) ? tint(enemy[id], '#ffffff', 0.55) : whiten(enemy[id]))),
     enemyFrozen: mapSprites(ENEMY_IDS, (id) => freeze(enemy[id])),
     duck: bake(MISC_ART.duck),
     reviewer,
