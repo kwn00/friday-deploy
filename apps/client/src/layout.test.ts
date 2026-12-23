@@ -9,25 +9,28 @@ import { ALL_THEMES } from './themes';
 
 const CSS = readFileSync(new URL('./style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
+/** 1.2.0 의 새 창들 (상자, 결정, 회고, 설정) */
+const WINDOWS = readFileSync(new URL('./windows.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
 /**
  * 맨 위(top-level) 또는 head 로 시작하는 @media 블록들 안의 규칙들: 선택자 → 선언들
  * (같은 head 의 블록이 여럿이면 모두 합친다. 같은 선택자가 여럿이면 뒤의 것이 덮는다)
  */
-function rules(head?: string): Map<string, Record<string, string>> {
-  let body = CSS;
+function rules(head?: string, css = CSS): Map<string, Record<string, string>> {
+  let body = css;
   if (head) {
     const blocks: string[] = [];
-    for (let start = CSS.indexOf(`${head} {`); start >= 0; start = CSS.indexOf(`${head} {`, start + 1)) {
+    for (let start = css.indexOf(`${head} {`); start >= 0; start = css.indexOf(`${head} {`, start + 1)) {
       let depth = 0;
       let end = start;
-      for (let i = CSS.indexOf('{', start); i < CSS.length; i++) {
-        if (CSS[i] === '{') depth++;
-        else if (CSS[i] === '}' && --depth === 0) {
+      for (let i = css.indexOf('{', start); i < css.length; i++) {
+        if (css[i] === '{') depth++;
+        else if (css[i] === '}' && --depth === 0) {
           end = i;
           break;
         }
       }
-      blocks.push(CSS.slice(CSS.indexOf('{', start) + 1, end));
+      blocks.push(css.slice(css.indexOf('{', start) + 1, end));
     }
     assert.ok(blocks.length > 0, `style.css 에 ${head} 가 없다`);
     body = blocks.join('\n');
@@ -120,7 +123,7 @@ test('화면: 메뉴의 계속하기는 가진 아이템 목록보다 앞에 있
     return i;
   };
   // 목록이 길어도 계속하기가 밀려 내려가지 않게 목록보다 앞에 둔다 (세로 화면은 위에서 아래로 이 순서)
-  for (const id of ['pause-items', 'btn-minimap', 'btn-sfx', 'btn-music', 'btn-quit']) assert.ok(at('btn-resume') < at(id), id);
+  for (const id of ['pause-items', 'btn-minimap', 'btn-settings', 'btn-quit']) assert.ok(at('btn-resume') < at(id), id);
   assert.match(pause, /id="pause-items"[^>]*tabindex="0"/, '목록은 키보드로 스크롤할 수 있게 Tab 이 멈춘다');
 
   const top = rules();
@@ -310,7 +313,10 @@ test('화면: 잠긴 타일의 여는 방법이 보이는 자리가 어느 화�
 test('화면: 레벨업 카드는 막 떴을 때 누름을 받지 않고, 선택창과 메뉴는 누르고 있던 이동 키를 잊지 않는다 (main.ts 에 이어 붙인 자리)', () => {
   const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
   const body = (name: string): string => main.slice(main.indexOf(`function ${name}(`), main.indexOf('\n}\n', main.indexOf(`function ${name}(`)));
-  assert.match(body('showOffers'), /performance\.now\(\) < offersReadyAt\) return;/);
+  // 눌러서 고르는 것도 숫자 키로 고르는 것도 pickCard 하나를 지난다
+  assert.match(body('showOffers'), /addEventListener\('click', \(\) => pickCard\(/);
+  assert.match(body('pickCard'), /performance\.now\(\) < offersReadyAt\) return;/);
+  assert.match(body('offerKeydown'), /!freshKey\(e\)[^;]*performance\.now\(\) < offersReadyAt\) return true;/);
   for (const name of ['showOffers', 'showMenu']) {
     assert.ok(body(name).length > 100, name);
     assert.ok(!body(name).includes('input.reset('), `${name}: 키까지 비우면 닫힌 뒤 멈춰 선다 (release 를 쓴다)`);
@@ -343,4 +349,70 @@ test('화면: 버튼 안의 작은 한글 설명이 모든 테마에서 읽힌�
     const other = contrast(hex(ui.text).map((v, i) => v * alpha + btn[i]! * (1 - alpha)), btn);
     assert.ok(other >= 4.5, `${id} 다른 버튼: ${other.toFixed(2)}`);
   }
+});
+
+test('화면: 결과 창은 위쪽만 스크롤되고 버튼은 늘 아래에 보인다. 다음 목표와 원인이 무기별 피해보다 먼저 온다 (1.2.0)', () => {
+  const over = HTML.slice(HTML.indexOf('id="screen-over"'), HTML.indexOf('id="screen-settings"'));
+  const at = ['over-body', 'over-title', 'result', 'result-place', 'result-why', 'result-achv', 'result-report', 'btn-retry'].map((id) => over.indexOf(`id="${id}"`));
+  assert.ok(at.every((i) => i > 0) && [...at].sort((a, b) => a - b).join() === at.join(), at.join());
+  assert.match(over, /id="over-body"[^>]*tabindex="0"/, '키보드로 스크롤할 수 있게');
+  const top = rules(undefined, WINDOWS);
+  assert.deepEqual([top.get('.panel.panel--over')?.display, top.get('.panel.panel--over')?.['max-height'], top.get('.over__body')?.['overflow-y'], top.get('.over__body')?.['min-height']], ['flex', '100%', 'auto', '0']);
+  assert.equal(top.get('.panel--over .buttons')?.flex, 'none');
+  // 짧은 세로 화면에서도 버튼은 손가락 크기
+  assert.ok(px(rules(TINY_PORTRAIT, WINDOWS).get('.panel--over .btn')?.['min-height'], '.panel--over .btn') >= 44);
+});
+
+test('화면: 320×568 의 결과에 제목 · 목표 · 원인 · 무기 막대 세 개 · 다시 하기가 스크롤 없이 들어간다 (1.2.0)', () => {
+  const top = rules(undefined, WINDOWS);
+  const tiny = rules(TINY_PORTRAIT, WINDOWS);
+  const get = (sel: string, prop: string): string | undefined => tiny.get(sel)?.[prop] ?? top.get(sel)?.[prop];
+  const h = (sel: string, prop: string): number => px(get(sel, prop)?.split(' ')[0], `${sel} ${prop}`);
+  const gap = h('.panel--over .result', 'margin-bottom');
+  const text = 18;
+  const body =
+    h('.panel--over .panel__title', 'line-height') + (2 + 2 * h('.panel--over .panel__sub', 'line-height') + h('.panel--over .panel__sub', 'margin-bottom')) + // 제목, 두 줄짜리 부제
+    (4 + 2 * 4 + 2 * text + gap) + // 시간 · 버그 · 레벨
+    (2 * h('.panel--over .hint--result', 'line-height') + gap) + // 순위가 없는 까닭 두 줄
+    (text + h('.why', 'gap') + 2 * 4 + 3 * h('.cause', 'line-height') + gap) + // 목표, 원인과 두 줄짜리 피하는 법
+    (4 + 2 * 6 + 2 * text + 3 + gap) + // 새 업적 두 줄
+    (h('.report__title', 'line-height') + 4) + 3 * (h('.dealt__row', 'line-height') + 2) + 2 * h('.dealt__list', 'gap');
+  // 화면과 패널의 둘레, 버튼 두 줄 (다시 하기, 나머지 한 줄)
+  const frame = 2 * 6 + 2 * h('.panel.panel--over', 'padding-block') + 2 * 4 + h('.panel.panel--over', 'gap') + 2 * h('.panel--over .btn', 'min-height') + h('.panel--over .buttons', 'gap');
+  assert.ok(body + frame <= 568, `${body} + ${frame} = ${body + frame}px`);
+  assert.equal(tiny.get('.cause__why')?.display, 'none');
+});
+
+test('화면: 상자의 다섯 칸이 320px 폭의 한 줄에 들어가고, 창들의 누를 것은 44px 이상이다 (1.2.0)', () => {
+  const top = rules(undefined, WINDOWS);
+  const cell = Number(/(\d+)px$/.exec(top.get('.reel__cell')?.flex ?? '')?.[1]);
+  const inner = 320 - 24 - 8 - 2 * px(rules('@media (max-width: 359px)').get('.panel')?.['padding-inline'], '패널 여백');
+  assert.equal(cell, 44);
+  assert.ok(5 * cell + 4 * px(top.get('.reel')?.gap, '.reel gap') <= inner, `${inner}`);
+  for (const sel of ['.chest__ok', '.set', '.set__tile']) assert.ok(px(top.get(sel)?.['min-height'], sel) >= 44, sel);
+  assert.ok(px(top.get('.set__range')?.height, '.set__range') >= 44);
+  // 줄은 칸이 멈추기 전에도 자리를 차지한다: 창이 자라 버튼이 손가락 밑으로 움직이지 않게
+  assert.equal(top.get('.chest__row')?.visibility, 'hidden');
+});
+
+test('화면: 창들은 화면 낭독기에 대화상자로 읽히고 이름이 있다. 고르는 창은 창 자체가 초점을 받는다 (1.2.0)', () => {
+  for (const id of ['screen-levelup', 'screen-chest', 'screen-pause', 'screen-over', 'screen-settings']) {
+    const tag = new RegExp(`<section id="${id}"[^>]*>`).exec(HTML)?.[0] ?? '';
+    assert.match(tag, /role="dialog" aria-modal="true" aria-labelledby="[a-z-]+"/, id);
+  }
+  assert.match(HTML, /id="levelup-panel" class="panel panel--levelup" tabindex="-1"/);
+});
+
+test('화면: 동작 줄이기에서는 새 창의 움직임이 모두 멈춘다 (1.2.0)', () => {
+  const calm = rules('@media (prefers-reduced-motion: reduce)', WINDOWS);
+  const moving = new Set<string>();
+  for (const m of WINDOWS.replace(/@media \(prefers-reduced-motion[\s\S]*$/, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (/(^|\s)animation:/.test(m[2]!)) for (const s of m[1]!.split(',')) moving.add(s.trim().split(' ').at(-1)!.replace(/:nth-child.*$/, ''));
+  assert.ok(moving.size > 10);
+  const still = [...calm].filter(([, d]) => d.animation === 'none' || d.display === 'none').map(([sel]) => sel);
+  for (const sel of moving) {
+    // 두 이름이 붙은 칸(.reel__cell--evo 는 언제나 .reel__cell--on 과 함께)과 안쪽 조각(i)은 부모로 본다
+    const base = sel === 'i' ? null : sel === '.reel__cell--evo' ? '.reel__cell--on' : sel;
+    if (base) assert.ok(still.some((s) => s.endsWith(base) || s.endsWith(base.split('::')[0]!)), `${sel} 의 움직임이 남는다`);
+  }
+  for (const s of ['.dealt__bar i', '.evo .evo__flash', '.evo .evo__sparks']) assert.ok(still.includes(s), s);
 });

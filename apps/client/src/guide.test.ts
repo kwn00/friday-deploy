@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { GUIDE_STEPS, GUIDE_TEXT, Guide, type GuideView } from './guide';
+import { DANGER_TEXT, DangerTip, GUIDE_STEPS, GUIDE_TEXT, Guide, type GuideView } from './guide';
 
 const frame = (g: Guide, seconds: number, v: Partial<GuideView> = {}): boolean => {
   let ended = false;
@@ -53,4 +53,23 @@ test('첫 판 안내: 이미 다 봤으면 처음부터 끝나 있고, 이상한
   // 한 프레임이 아주 길어도(탭을 다녀왔다) 0.5초로 친다
   g.update({ dt: 100, moving: true, level: 1, xp: 0 });
   assert.equal(g.step, 'move');
+});
+
+test('붉은 자리 안내: 처음 보인 순간 바로 한 번, 5초쯤 보이고 다시 뜨지 않는다. 멈춰 있는 동안에는 뜨지도 흐르지도 않는다 (1.2.0)', () => {
+  const t = new DangerTip(false);
+  assert.equal(t.update(0.1, false), false);
+  assert.equal(t.update(0, true), false, '창이 떠 있는 동안에는 시작하지 않는다');
+  assert.equal(t.text, null);
+  assert.equal(t.update(0.1, true), true, '이때 봤다고 기억한다');
+  assert.equal(t.text, DANGER_TEXT);
+  for (let i = 0; i < 100; i++) t.update(0, true);
+  assert.equal(t.text, DANGER_TEXT, '멈춰 있으면 그대로');
+  for (let i = 0; i < 49; i++) assert.equal(t.update(0.1, true), false);
+  assert.equal(t.text, DANGER_TEXT);
+  for (let i = 0; i < 3; i++) t.update(0.1, false);
+  assert.equal(t.text, null);
+  assert.equal(t.update(0.1, true), false, '한 번뿐');
+  const seen = new DangerTip(true);
+  seen.update(0.1, true);
+  assert.equal(seen.text, null);
 });

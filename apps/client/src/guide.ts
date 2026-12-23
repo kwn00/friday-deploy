@@ -32,6 +32,34 @@ const MOVE_ENOUGH = 1.5;
 /** 자석 줄은 할 일이 없으니 이만큼 보여 주고 끝낸다 (초) */
 const MAGNET_SHOW = 6;
 
+/** 붉은 자리(1.2.0)를 처음 만났을 때의 한 줄과, 그것을 보여 줬는지 기억하는 키 (값 '1') */
+export const DANGER_DONE_KEY = 'danger-done';
+export const DANGER_TEXT = '🟥 붉은 자리는 곧 터져요. 걸어서 나와요';
+const DANGER_SHOW = 5;
+
+/**
+ * 예고 공격을 처음 본 순간 뜨는 한 줄. 첫 판 안내의 차례와 상관없이 그때 바로 뜬다 (피하는 법은 지금 필요하다).
+ * 안내를 이미 다 본 사람에게도 한 번은 나온다: 1.1.1 까지는 없던 공격이다
+ */
+export class DangerTip {
+  private left = 0;
+
+  constructor(private seen: boolean) {}
+
+  get text(): string | null {
+    return this.left > 0 ? DANGER_TEXT : null;
+  }
+
+  /** dt: 흐른 시간(초. 멈춰 있으면 0), danger: 붉은 자리가 화면에 있다. 방금 처음 떴으면 true (그때 봤다고 기억한다) */
+  update(dt: number, danger: boolean): boolean {
+    if (this.left > 0) this.left -= Math.min(0.5, Math.max(0, dt));
+    if (this.seen || !danger || !(dt > 0)) return false;
+    this.seen = true;
+    this.left = DANGER_SHOW;
+    return true;
+  }
+}
+
 /** 한 프레임에 안내가 보는 것 */
 export interface GuideView {
   /** 지난 프레임에서 흐른 시간(초). 게임이 멈춰 있거나(선택창·메뉴) 쓰러져 있으면 0 을 넘긴다 */

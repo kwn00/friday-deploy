@@ -42,3 +42,35 @@ export function readyMaterials(up: Levels): Set<UpgradeId> {
   for (const e of readyEvolutions(up)) for (const f of e.from) out.add(f);
   return out;
 }
+
+/** 이번 판에 처음으로 재료가 모두 갖춰진 진화들 ('다음 보물상자에서 …로 진화!' 를 진화마다 한 번만 알린다). told 에 적어 둔다 */
+export function newlyReady(up: Levels, told: Set<UpgradeId>): UpgradeId[] {
+  const out: UpgradeId[] = [];
+  for (const e of readyEvolutions(up)) {
+    if (told.has(e.id)) continue;
+    told.add(e.id);
+    out.push(e.id);
+  }
+  return out;
+}
+
+/** 준비가 끝났다는 알림. 이름의 받침에 따라 '로'·'으로' (한글이 아니면 '(으)로' 대신 띄어 쓴 '로') */
+export function readyText(id: UpgradeId): string {
+  const { icon, name } = UPGRADES[id];
+  const tail = (name.charCodeAt(name.length - 1) - 0xac00) % 28;
+  const hangul = /[가-힣]$/.test(name);
+  return `${icon} 다음 보물상자에서 ${name}${hangul ? (tail === 0 || tail === 8 ? '로' : '으로') : ' 로'} 진화!`;
+}
+
+/**
+ * 이 카드를 고르면 진화의 짝이 맞는지: 없던 재료나 짝을 처음 얻어 모두 모였거나, 마지막 단계를 올려 바로 진화할 수 있게 되거나.
+ * 카드의 테두리를 금빛으로 한다. level: 고르면 되는 단계
+ */
+export function completesPair(id: UpgradeId, level: number, up: Levels): boolean {
+  const after = { ...up, [id]: level };
+  const has = (x: UpgradeId): boolean => (after[x] ?? 0) > 0;
+  const was = new Set(readyEvolutions(up).map((e) => e.id));
+  if (readyEvolutions(after).some((e) => !was.has(e.id))) return true;
+  if ((up[id] ?? 0) > 0) return false;
+  return evolutionsUsing(id).some((e) => !has(e.id) && e.from.every(has) && (e.with === null || has(e.with)));
+}

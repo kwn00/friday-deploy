@@ -7,6 +7,7 @@ import {
   LEADERBOARD_MIN_SECONDS,
   LEADERBOARD_SIZE,
   MAX_PAUSE_SECONDS,
+  MONDAY_GRACE,
   MAX_REROLLS,
   PASSIVE_IDS,
   PASSIVE_SLOTS,
@@ -15,15 +16,13 @@ import {
   STAGE_TIME,
   UPGRADES,
   WEAPON_IDS,
-  WEAPON_SLOTS,
   evolutionOf,
   normalizeRoomCode,
   sanitizeName,
   themeAt,
   unseenReleases,
-  upgradeText,
+  weaponSlotsOf,
   type AdrId,
-  type AdrMsg,
   type BoardId,
   type FieldItemKind,
   type GameMode,
@@ -40,13 +39,17 @@ import { applyTheme } from './apply-theme';
 import { Sound } from './audio';
 import { magnetPeerText, magnetText, noticeRank, refillText } from './alerts';
 import { Toasts, type ToastFn, type ToastKind, type ToastOptions } from './toasts';
-import { adrCard, adrHead } from './adr-screen';
+import { STAMP_MS, stampCard } from './adr-screen';
+import { BEST_KEY, goalOf, noteBest, type Goal } from './best';
 import { BossCard } from './boss-card';
 import { chestText } from './chest';
 import { ChestScreen } from './chest-screen';
 import { endSceneFor, type EndFacts, type EndScene } from './end-scene';
 import { FinaleView } from './finale-scene';
-import { Haptics } from './haptics';
+import { Haptics, hasVibration } from './haptics';
+import { adrWindow, columnsOf, levelupWindow, paintOffer, type OfferWindow } from './offer-card';
+import { calmNow } from './dom';
+import { SETTINGS_KEY, audible, defaultsFor, readSettings, toggleMute, volumeOf, writeSettings, type Settings } from './settings';
 import { paintInvited } from './invited';
 import { sceneKey } from './move-keys';
 import { moodOf } from './music-mood';
@@ -56,15 +59,17 @@ import { parseReport } from './report';
 import { ReportScreen } from './report-screen';
 import { SettingsScreen } from './settings-screen';
 import { TicketView } from './ticket-draw';
-import { evolveHints, readyMaterials } from './evolve';
+import { newlyReady, readyMaterials, readyText } from './evolve';
 import { EvolveView } from './evolve-draw';
+import { newsOnVisit } from './first-visit';
+import { freshKey, offerKeyOf } from './focus-nav';
 import { Input } from './input';
 import { sendInvite, takeInvite, type InviteData } from './invite';
 import { keptOnRestart, resultHead } from './result';
 import { shareText } from './result-share';
 import { Leaderboard } from './leaderboard';
 import { loadoutOf, type LoadoutItem } from './loadout';
-import { GUIDE_DONE_KEY, Guide } from './guide';
+import { DANGER_DONE_KEY, DangerTip, GUIDE_DONE_KEY, Guide } from './guide';
 import { ReleaseNotes } from './notes';
 import { CodexScreen } from './codex-screen';
 import { AchievementsScreen } from './achv-screen';
@@ -128,8 +133,8 @@ const el = {
   pauseItems: $('pause-items'),
   resume: $<HTMLButtonElement>('btn-resume'),
   minimapBtn: $<HTMLButtonElement>('btn-minimap'),
-  sfxBtn: $<HTMLButtonElement>('btn-sfx'),
-  musicBtn: $<HTMLButtonElement>('btn-music'),
+  settingsBtn: $<HTMLButtonElement>('btn-settings'),
+  titleSettings: $<HTMLButtonElement>('btn-title-settings'),
   soundBtn: $<HTMLButtonElement>('btn-sound'),
   quit: $<HTMLButtonElement>('btn-quit'),
   minimap: $<HTMLCanvasElement>('minimap'),
@@ -141,7 +146,9 @@ const el = {
   spectate: $('spectate-text'),
   spectateRaise: $('spectate-raise'),
   fx: $('stage-fx'),
+  levelupPanel: $('levelup-panel'),
   levelupTitle: $('levelup-title'),
+  levelupBadge: $('levelup-badge'),
   levelupSub: $('levelup-sub'),
   toast: $('toast-text'),
   guide: $('guide-text'),
@@ -155,6 +162,7 @@ const el = {
   place: $('result-place'),
   resultHint: $('result-hint'),
   resultGone: $('result-gone'),
+  overBody: $('over-body'),
   overTitle: $('over-title'),
   overSub: $('over-sub'),
   resultBoard: $<HTMLButtonElement>('btn-result-board'),
@@ -218,14 +226,21 @@ const bossCard = new BossCard({ edge: $('boss-edge'), card: $('boss-card'), bar:
 const chest = new ChestScreen({
   root: el.chestScreen,
   strip: $('chest-strip'),
-  play: (id, pitch) => sound.play(id, pitch),
+  play: (id, pitch) => {
+    sound.play(id, pitch);
+    haptics.play(id);
+  },
+  tick: () => haptics.tick(),
+  owned: () => myUp,
+  // 도감에 이미 있으면 본 것이다. 상자 소식은 그 틱의 스냅샷보다 먼저 와서, 이번에 처음 이룬 것은 아직 없다
+  seen: (id) => codex.u.has(id),
   closed: () => {
     net.sendOpened();
     resumeUntil = performance.now() + RESUME_GRACE_MS;
   },
 });
-const reportScreen = new ReportScreen($('result-report'));
-const settingsScreen = new SettingsScreen([el.pause, el.title], { change: () => {} });
+const reportScreen = new ReportScreen($('result-why'), $('result-report'));
+const settingsScreen = new SettingsScreen([el.pause, el.title], { change: changeSettings, vibration: hasVibration });
 
 type Phase = 'title' | 'connecting' | 'lobby' | 'playing' | 'over';
 let phase: Phase = 'title';
@@ -255,12 +270,21 @@ let myOvertimePay = 0;
 /** 마지막 스냅샷의 내 결정 (고른 순서. 메뉴와 업적에 쓴다) */
 let myAdr: readonly AdrId[] = [];
 /** 지금 떠 있는 선택지 카드와 그 강화 (진화 안내를 새 스냅샷에 맞춰 다시 쓴다) */
-let offerCards: { id: UpgradeId; btn: HTMLElement }[] = [];
+let offerCards: { offer: Offer; btn: HTMLElement }[] = [];
+/** 지금 떠 있는 창의 카드들 (레벨업이든 결정이든. 키보드로 고를 때 쓴다) */
+let offerBtns: readonly HTMLButtonElement[] = [];
+/** 카드를 이미 골랐다: 도장이 찍히는 동안 다른 카드를 또 고르지 않게 (창이 닫히면 0) */
+let stampTimer = 0;
+/** 이 브라우저의 첫 판인지: 레벨업 카드의 진화 안내를 셋째 레벨업부터 보인다 */
+let firstRun = false;
+/** 이번 판에 '다음 보물상자에서 진화' 를 이미 알린 진화들 */
+const toldReady = new Set<UpgradeId>();
 /**
  * 새로고침을 보내고 새 선택지를 기다리는 중. 그동안에는 카드를 누를 수 없다: 서버는 받은 순서대로 처리하므로,
- * 기다리는 사이에 누른 카드의 번호는 아직 보지 못한 새 선택지에 쓰인다. 'key' 면 키보드로 눌렀다 (답이 오면 초점을 되돌린다)
+ * 기다리는 사이에 누른 카드의 번호는 아직 보지 못한 새 선택지에 쓰인다. 'key' 면 버튼에 초점을 두고 눌렀다 (답이 오면 초점을 되돌린다).
+ * 'hot' 이면 R 키로 눌렀다 (초점은 창에 둔다)
  */
-let rerollWait: false | 'pointer' | 'key' = false;
+let rerollWait: false | 'pointer' | 'key' | 'hot' = false;
 /** 지금 떠 있는 창의 열쇠: 레벨업은 레벨, 결정은 1000 + 번호 (서버가 보낸 값. 새로고침할 때 그대로 돌려보낸다) */
 let offerKey = 0;
 /**
@@ -366,6 +390,8 @@ let runHadBody = false;
 let runAchievements: AchievementId[] = [];
 /** 마지막으로 업적을 확인할 때의 이번 판 (결과 화면의 다음 목표에 쓴다) */
 let runFacts: RunFacts | null = null;
+/** 마지막으로 업적을 확인한 시각 (화면 시계, ms) */
+let achvAt = -Infinity;
 
 /** 업적 보상의 이름: "🧓 시니어 개발자", "🕯️ 레거시 지하실" */
 function rewardName(u: { char?: CharacterId; stage?: StageId }): string {
@@ -489,6 +515,7 @@ function setPhase(next: Phase): void {
     // 일시정지한 채로 판을 떠나면 "재개" 알림이 오지 않는다. 남겨 두면 다음 판의 선택 시간 표시가 틀어진다.
     pausedSince = 0;
   }
+  if (next === 'over') guardResult();
   el.solo.disabled = el.create.disabled = el.join.disabled = next === 'connecting';
   offerReload();
 }
@@ -517,8 +544,14 @@ let myXp = 0;
 let myAlive = true;
 /** 내가 쓰러진 장면의 틱 (일어나면 다시 바뀐다). 판이 끝난 까닭이 방금 쓰러진 나인지 가리는 데 쓴다 */
 let fellTick = -1;
+/** 붉은 자리(예고 공격)를 처음 만났을 때 한 번만. 1.1.1 까지 하던 사람에게도 처음 보는 것이라 첫 판 안내와 따로 센다 */
+let dangerTip = new DangerTip(true);
 function startGuide(): void {
   guide = new Guide(store.get(GUIDE_DONE_KEY) === '1');
+  firstRun = !guide.done && progress.a.size === 0;
+  dangerTip = new DangerTip(store.get(DANGER_DONE_KEY) === '1');
+  toldReady.clear();
+  achvAt = -Infinity;
   myLevel = 1;
   myXp = 0;
   myAlive = true;
@@ -531,7 +564,9 @@ function stepGuide(real: number): void {
     const moving = !menuOpen && (input.dx !== 0 || input.dy !== 0);
     if (guide.update({ dt: running ? real : 0, moving, level: myLevel, xp: myXp })) store.set(GUIDE_DONE_KEY, '1');
   }
-  const text = phase === 'playing' && myAlive ? guide.text : null;
+  if (phase === 'playing' && dangerTip.update(running ? real : 0, renderer.danger)) store.set(DANGER_DONE_KEY, '1');
+  // 붉은 자리는 지금 피해야 하는 것이라 차례를 기다리지 않고 먼저 말한다
+  const text = phase === 'playing' && myAlive ? (dangerTip.text ?? guide.text) : null;
   if (text === null) {
     if (!el.guide.classList.contains('hidden')) el.guide.classList.add('hidden');
     return;
@@ -566,7 +601,9 @@ function updateHud(s: Snapshot): void {
   myAdr = me.adr;
   noteCodex(me, s.e);
   if (me.alive) runHadBody = true;
-  if (phase === 'playing' && runHadBody) {
+  // 업적은 1초에 한 번만 본다 (스냅샷은 1초에 20번 온다). 판이 끝날 때 over 에서 한 번 더 보므로 놓치지 않는다
+  if (phase === 'playing' && runHadBody && now - achvAt >= 1000) {
+    achvAt = now;
     noteAchievements({ time: s.time, kills: me.kills, level: me.level, up: me.up, overtimePay: me.overtimePay, tickets: tickets.closed, ended: false, watched: false });
   }
   myRevives = me.revives;
@@ -580,6 +617,7 @@ function updateHud(s: Snapshot): void {
     if (menuOpen) renderPauseItems();
     // 보물상자를 열면 진화할 무기 (재료가 모두 갖춰졌다. 1개짜리 상자는 진화 하나만 하므로 여럿이면 차례로)
     const ready = readyMaterials(me.up);
+    if (phase === 'playing' && me.alive) for (const id of newlyReady(me.up, toldReady)) toast(readyText(id), 'item', { pinned: true });
     // 무기 칸, 패시브 칸을 따로 묶는다 (각각 최대 6개). 좁은 화면에서는 묶음마다 줄을 바꿔 무기와 패시브가 섞이지 않게 한다
     const chip = (id: UpgradeId, level: number): HTMLElement => {
       const def = UPGRADES[id];
@@ -682,7 +720,8 @@ function noticeItems(s: Snapshot): void {
   // (다른 알림보다 먼저: 같은 순간에 이룬 30분 업적은 그 뒤에 이어서 뜬다)
   if (s.time >= STAGE_TIME && !overtimeNoticed && phase === 'playing') {
     overtimeNoticed = true;
-    if (me.alive) toast('⏰ 월요일 아침이 왔다! 닿으면 끝이니 도망쳐!', 'item', { urgent: true });
+    // 이 알림이 뜨고 MONDAY_GRACE 초 뒤에 온다 (전면 장애를 이긴 판은 이때 끝나서 여기까지 오지 않는다)
+    if (me.alive) toast(`⏰ ${MONDAY_GRACE}초 뒤에 월요일 아침이 와요! 닿으면 끝이니 도망쳐요`, 'item', { urgent: true });
   }
 }
 
@@ -708,35 +747,37 @@ function toggleMinimap(): void {
 }
 applyMinimap();
 
-/* ───────────── 소리 ─────────────
- * 효과음과 음악은 따로 켜고 끈다 (메뉴). 타이틀 구석의 버튼은 둘을 한꺼번에 켜고 끈다. 브라우저에 기억한다. */
+/* ───────────── 설정 ─────────────
+ * 소리 크기, 흔들림, 번쩍임, 피해 숫자, 진동 (settings.ts). 메뉴와 첫 화면의 ⚙️ 에서 연다. 첫 화면 구석의 🔊 는 소리를 한꺼번에 켜고 끈다.
+ * 브라우저에 기억한다. 저장할 수 없는 브라우저에서는 이 탭에서만 */
 
-let sfxOn = store.get('sfx') !== '0';
-let musicOn = store.get('music') !== '0';
-function applySound(): void {
-  sound.setSfx(sfxOn);
-  sound.setMusicOn(musicOn);
-  el.sfxBtn.textContent = sfxOn ? '🔊 효과음 끄기' : '🔈 효과음 켜기';
-  el.musicBtn.textContent = musicOn ? '🎵 음악 끄기' : '🎵 음악 켜기';
-  const any = sfxOn || musicOn;
+// function 으로 적은 것은 위(settingsScreen 을 만들 때)에서 먼저 쓰인다. 값은 여기까지 온 뒤에만 바뀐다
+const settingsBase = defaultsFor(calmNow(), { sfx: store.get('sfx'), music: store.get('music') });
+let settings = readSettings(store.get(SETTINGS_KEY), settingsBase);
+function applySettings(): void {
+  sound.setVolume(volumeOf(settings, 'sfx') / 10, volumeOf(settings, 'music') / 10);
+  // 크기가 0 이면 음을 만들지도 않는다 (소리만 줄이는 것이 아니라. audio.ts)
+  sound.setSfx(volumeOf(settings, 'sfx') > 0);
+  sound.setMusicOn(volumeOf(settings, 'music') > 0);
+  renderer.setLook(settings);
+  haptics.on = settings.vibrate;
+  document.documentElement.classList.toggle('no-flash', !settings.flash); // 진화 장면의 흰 번쩍 (windows.css)
+  const any = audible(settings);
   el.soundBtn.textContent = any ? '🔊' : '🔇';
   el.soundBtn.setAttribute('aria-label', any ? '소리 끄기' : '소리 켜기');
   el.soundBtn.setAttribute('aria-pressed', String(!any));
 }
-function setSound(sfx: boolean, music: boolean): void {
-  sfxOn = sfx;
-  musicOn = music;
-  store.set('sfx', sfx ? '1' : '0');
-  store.set('music', music ? '1' : '0');
-  applySound();
+function changeSettings(next: Settings, which: keyof Settings): void {
+  settings = next;
+  store.set(SETTINGS_KEY, writeSettings(next, settingsBase));
+  applySettings();
+  // 바꾼 것을 바로 느끼게: 효과음은 한 번 내 보고, 진동은 한 번 울려 본다 (음악은 이미 들리고 있다)
+  if (which === 'sfx') sound.play('pick');
+  if (which === 'vibrate') haptics.tick(60);
 }
-applySound();
-el.sfxBtn.addEventListener('click', () => setSound(!sfxOn, musicOn));
-el.musicBtn.addEventListener('click', () => setSound(sfxOn, !musicOn));
-el.soundBtn.addEventListener('click', () => {
-  const any = sfxOn || musicOn;
-  setSound(!any, !any);
-});
+applySettings();
+el.soundBtn.addEventListener('click', () => changeSettings(toggleMute(settings), 'mute'));
+for (const btn of [el.settingsBtn, el.titleSettings]) btn.addEventListener('click', () => settingsScreen.open(settings));
 // 브라우저는 화면을 한 번 누르기 전에는 소리를 내지 못하게 한다: 누를 때마다 깨운다 (휴대폰에서 전화 등으로 멈춘 뒤에도)
 for (const type of ['pointerdown', 'keydown', 'touchend'] as const) window.addEventListener(type, () => sound.unlock(), { capture: true, passive: true });
 // 버튼 누르는 소리 (강화 선택지는 따로 낸다. 카드가 막 떠서 새로고침을 받지 않는 동안에는 새로고침 버튼도 소리를 내지 않는다)
@@ -755,82 +796,80 @@ function showSlots(weapons: number, passives: number): void {
     span.title = n >= max ? `${label} 칸이 가득 찼어요. 가진 것만 강화할 수 있어요` : '';
     return span;
   };
-  el.offerSlots.replaceChildren(part('무기', weapons, WEAPON_SLOTS), ' · ', part('패시브', passives, PASSIVE_SLOTS));
+  // 모노레포를 고르면 무기 칸이 줄어든다 (더 가지고 있었으면 그대로 두므로 4/3 이 될 수 있다)
+  el.offerSlots.replaceChildren(part('무기', weapons, weaponSlotsOf({ adr: myAdr })), ' · ', part('패시브', passives, PASSIVE_SLOTS));
 }
 
-/** 고르는 창 하나에 필요한 것. 레벨업과 결정(ADR)이 같은 창을 쓴다 (0.4초 오터치 방지, 새로고침, 제한 시간이 모두 같다) */
-interface OfferWindow {
-  /** 새로고침할 때 돌려보내는 열쇠 (서버가 보낸 값) */
-  key: number;
-  title: string;
-  sub: string;
-  /** 결정이면 카드가 문서 모양이고, 무기·패시브 칸 안내가 없다 */
-  adr: boolean;
-  /** 카드들 (누르기는 여기서 붙인다)과, 강화 카드면 그 id (진화 안내) */
-  cards: HTMLButtonElement[];
-  ids: UpgradeId[];
-  timeout: number;
-  rerolls: number;
-  rerollable: boolean;
+/** 카드 하나를 고른다 (눌렀거나, 숫자 키) */
+function pickCard(i: number, adr: boolean): void {
+  const btn = offerBtns[i];
+  if (!btn || rerollWait || stampTimer || performance.now() < offersReadyAt) return;
+  sound.play(adr ? 'adrStamp' : 'pick');
+  if (adr) haptics.play('adrStamp');
+  net.sendPick(i);
+  const done = (): void => {
+    hideLevelup();
+    if (mode === 'solo') resumeUntil = performance.now() + RESUME_GRACE_MS;
+  };
+  if (!adr) return done();
+  // 결정은 '승인됨' 도장을 잠깐 보여 주고 닫는다. 고른 것은 이미 보냈다: 그사이 연결이 끊겨도 잃지 않는다
+  stampCard(btn);
+  stampTimer = window.setTimeout(done, STAMP_MS);
 }
-
-/** 레벨업의 카드 한 장 */
-function offerCard(o: Offer): HTMLButtonElement {
-  const def = UPGRADES[o.id];
-  const btn = node('button', `offer offer--${def.kind}`);
-  btn.type = 'button';
-  const name = node('span', 'offer__name', def.name);
-  // 새 것은 무기인지 패시브인지(어느 칸을 쓰는지), 가진 것은 몇 단계가 되는지
-  const tag = o.level <= 1 ? `NEW ${def.kind === 'weapon' ? '무기' : '패시브'}` : `Lv.${o.level}/${def.max}`;
-  name.append(' ', node('em', o.level >= def.max ? 'offer__max' : '', tag));
-  btn.append(node('span', 'offer__icon', def.icon), name, node('span', 'offer__desc', upgradeText(o.id, o.level)));
-  return btn;
-}
-
-const levelupWindow = (m: Extract<ServerMsg, { t: 'levelup' }>): OfferWindow => ({
-  key: m.level, title: '🎉 PR Merged!', sub: '리뷰어가 보상을 하나 승인해줬다', adr: false,
-  cards: m.offers.map(offerCard), ids: m.offers.map((o) => o.id), timeout: m.timeout, rerolls: m.rerolls, rerollable: m.rerollable,
-});
-
-const adrWindow = (m: AdrMsg): OfferWindow => ({
-  key: m.key, ...adrHead(m.n), adr: true,
-  cards: m.choices.map(adrCard), ids: [], timeout: m.timeout, rerolls: m.rerolls, rerollable: m.rerollable,
-});
 
 function showOffers(o: OfferWindow): void {
   input.release();
   offerKey = Number.isInteger(o.key) ? o.key : 0;
   const refocus = rerollWait === 'key';
+  const opening = el.levelup.classList.contains('hidden');
+  clearStamp();
   rerollWait = false;
   guardOffers();
   // 멈춰 있는 동안 온 선택지는 멈춘 때부터 센다 (다시 움직일 때 멈춘 시간만큼 미루므로, 서버처럼 다시 움직인 때부터 timeout 이 된다)
   offerDeadline = (pausedSince > 0 ? pausedSince : performance.now()) + o.timeout * 1000;
   el.levelup.classList.toggle('levelup--adr', o.adr);
   if (el.levelupTitle.textContent !== o.title) el.levelupTitle.textContent = o.title;
+  el.levelupBadge.textContent = o.badge;
+  el.levelupBadge.classList.toggle('hidden', !o.badge);
   if (el.levelupSub.textContent !== o.sub) el.levelupSub.textContent = o.sub;
   // 선택지는 보통 3개, 배포 기도로 4개가 되기도 하고, 거의 다 최대 단계면 그보다 적다. 개수에 맞춰 배치한다
   el.offers.dataset.n = String(o.cards.length);
-  o.cards.forEach((btn, i) => {
-    btn.addEventListener('click', () => {
-      if (rerollWait || performance.now() < offersReadyAt) return;
-      sound.play(o.adr ? 'adrStamp' : 'pick');
-      net.sendPick(i);
-      hideLevelup();
-      if (mode === 'solo') resumeUntil = performance.now() + RESUME_GRACE_MS;
-    });
-  });
+  offerBtns = o.cards;
+  o.cards.forEach((btn, i) => btn.addEventListener('click', () => pickCard(i, o.adr)));
   el.offers.replaceChildren(...o.cards);
-  offerCards = o.ids.map((id, i) => ({ id, btn: o.cards[i]! }));
+  offerCards = o.offers.map((offer, i) => ({ offer, btn: o.cards[i]! }));
   refreshOfferHints();
   showReroll(o.rerolls, o.rerollable);
   el.levelup.classList.remove('hidden');
-  // 키보드로 새로고침했으면 초점을 되돌린다 (누르는 동안 버튼이 꺼져서 초점을 잃었다). 그사이 메뉴를 열었으면 메뉴의 초점을 뺏지 않는다
-  if (refocus && !menuOpen && phase === 'playing') (el.reroll.disabled ? (el.offers.firstElementChild as HTMLElement | null) : el.reroll)?.focus();
+  if (menuOpen || phase !== 'playing' || settingsScreen.isOpen) return; // 메뉴를 열어 두었으면 메뉴의 초점을 뺏지 않는다
+  // 버튼으로 새로고침했으면 그 버튼으로 초점을 되돌린다 (누르는 동안 버튼이 꺼져서 초점을 잃었다). 그 밖에는 카드가 아니라 창에:
+  // 누르고 있던 Enter 가 첫 카드를 고르지 않게
+  if (refocus && !el.reroll.disabled) el.reroll.focus();
+  else if (opening || !el.levelupPanel.contains(document.activeElement)) el.levelupPanel.focus({ preventScroll: true });
+}
+
+function clearStamp(): void {
+  window.clearTimeout(stampTimer);
+  stampTimer = 0;
+}
+
+/** 고르는 창에서 누른 키 (focus-nav.ts). 쓰는 키면 true */
+function offerKeydown(e: KeyboardEvent): boolean {
+  const act = offerKeyOf(e.code, offerBtns.length, offerBtns.indexOf(document.activeElement as HTMLButtonElement), columnsOf(offerBtns));
+  if (!act) return false;
+  // 방향키가 카드 목록을 스크롤하지 않게. 막 떠서 아직 누름을 받지 않는 동안의 키도 여기서 버린다
+  e.preventDefault();
+  if (!freshKey(e) || rerollWait || stampTimer || performance.now() < offersReadyAt) return true;
+  if (act.do === 'pick') pickCard(act.at, el.levelup.classList.contains('levelup--adr'));
+  else if (act.do === 'focus') offerBtns[act.at]?.focus();
+  else reroll('hot');
+  return true;
 }
 
 /** 선택창을 닫는다. 새로고침의 답을 기다리던 중이었으면 그것도 잊는다 (답 없이 닫혔다: 시간이 끝났거나, 판이 끝났거나, 다시 연결했다) */
 function hideLevelup(): void {
   el.levelup.classList.add('hidden');
+  clearStamp();
   rerollWait = false;
   el.offers.classList.remove('offers--wait');
 }
@@ -847,13 +886,18 @@ function showReroll(rerolls: number, rerollable: boolean): void {
 el.reroll.addEventListener('click', (e) => {
   // e.detail > 1: 두 번 누르기의 두 번째 클릭
   if (e.detail > 1 || performance.now() < offersReadyAt) return;
-  if (rerollWait || el.reroll.disabled || el.levelup.classList.contains('hidden')) return;
   // 키보드(Enter·Space)로 누른 클릭은 detail 이 0 이다
-  rerollWait = e.detail === 0 ? 'key' : 'pointer';
+  reroll(e.detail === 0 ? 'key' : 'pointer');
+});
+function reroll(by: 'key' | 'pointer' | 'hot'): void {
+  if (rerollWait || stampTimer || el.reroll.disabled || el.levelup.classList.contains('hidden')) return;
+  rerollWait = by;
+  // 초점을 창으로 옮겨 둔다: 초점이 있던 버튼이 꺼지고 카드가 바뀌면 초점이 창 밖으로 나간다
+  if (by !== 'pointer') el.levelupPanel.focus({ preventScroll: true });
   el.reroll.disabled = true;
   el.offers.classList.add('offers--wait');
   net.sendReroll(offerKey);
-});
+}
 
 // Enter·Space 를 누르고 있으면 브라우저가 누르기를 되풀이한다: 새로고침 버튼에서 누른 채로 있으면 새로 온 카드까지 새로고침하거나
 // 첫 카드를 골라 버린다. 되풀이된 것은 받지 않는다 (떼었다 다시 누르면 된다)
@@ -861,15 +905,10 @@ el.levelup.addEventListener('keydown', (e) => {
   if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
 });
 
-/** 선택지 카드의 진화 안내 (이 무기·패시브를 재료로 쓰는 진화가 있고 아직 하지 않았으면. 패시브는 두 줄일 수 있다) */
+/** 선택지 카드의 진화 안내와 금빛 테두리를 지금 내 강화 단계로 (offer-card.ts) */
 function refreshOfferHints(): void {
-  for (const { id, btn } of offerCards) {
-    const hints = evolveHints(id, myUp, true);
-    const lines = [...btn.querySelectorAll<HTMLElement>('.offer__evo')];
-    if (lines.length === hints.length && lines.every((line, i) => line.textContent === hints[i])) continue;
-    for (const line of lines) line.remove();
-    btn.append(...hints.map((hint) => node('span', 'offer__evo', hint)));
-  }
+  // 첫 판의 처음 두 번(2, 3 레벨)은 이름과 효과만: 진화는 가진 것이 셋쯤 된 뒤에 말한다
+  for (const { offer, btn } of offerCards) paintOffer(btn, offer, myUp, !firstRun || offerKey > 3);
 }
 
 /* ───────────── 일시정지 / 메뉴 ─────────────
@@ -881,6 +920,7 @@ function hideMenu(): void {
   if (menuOpen) guardOffers();
   menuOpen = false;
   el.pause.classList.add('hidden');
+  settingsScreen.close(); // 메뉴 위에 떠 있던 것 (서버가 스스로 재개했을 때 움직이는 판을 가리지 않게)
   el.levelup.inert = el.chestScreen.inert = false;
 }
 
@@ -1367,7 +1407,7 @@ async function invite(): Promise<void> {
 
 /**
  * 결과 창을 띄운다. over 의 restart: 쓰러진 것이 아니라 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판.
- * cleared: 30분을 버틴 판 (내가 도중에 들어왔어도). won·report 는 1.2.0 (5갈래: 제목과 공유 글에 won 을 쓴다)
+ * cleared: 30분을 버틴 판 (내가 도중에 들어왔어도). won: 전면 장애까지 이겼다. report: 장애 회고 (모양은 report.ts 가 확인한다)
  */
 function showResult(over: Extract<ServerMsg, { t: 'over' }>): void {
   const { result: r, place, unranked } = over;
@@ -1384,20 +1424,56 @@ function showResult(over: Extract<ServerMsg, { t: 'over' }>): void {
   el.result.replaceChildren(...rows.flatMap(([k, v]) => [node('dt', '', k), node('dd', '', v)]));
   const placed = showPlace(r, place, unranked);
   // 30분을 버텼으면 성공 화면 (다음 판에서 쓰러지면 원래대로)
-  const head = resultHead(r.time, unranked === 'watched', runCleared, restart ? { kept: keptOnRestart(placed, unranked) } : undefined);
+  const won = over.won === true;
+  const watched = unranked === 'watched';
+  const head = resultHead(r.time, watched, runCleared, restart ? { kept: keptOnRestart(placed, unranked) } : undefined, won);
   el.overTitle.textContent = head.title;
   el.overTitle.classList.toggle('panel__title--danger', !head.cleared && !head.restarted);
   el.overTitle.classList.toggle('panel__title--warn', head.restarted);
   el.overSub.textContent = head.sub;
   sound.play(head.cleared ? 'clear' : 'over');
-  el.retry.textContent = mode === 'coop' ? '↻ 한 판 더 (대기실로)' : '↻ git revert && retry';
+  el.retry.replaceChildren(...(mode === 'coop' ? ['↻ 한 판 더 ', node('small', '', '대기실로')] : ['↻ ', node('span', 'btn__cmd', 'git revert && retry '), node('small', '', '다시 하기')]));
   // showPlace 는 위에서 불렀다 (제목이 '기록했는지'를 먼저 알아야 한다)
-  showShare(r, place, unranked);
+  showShare(r, won, place, unranked);
   showRoomGone(restart && mode === 'coop');
   showNewAchievements();
-  reportScreen.show({ report: parseReport(over.report), result: r, stage: roomStage, coop: mode === 'coop', cleared: head.cleared, won: over.won === true, watched: unranked === 'watched', up: myUp, adr: myAdr, goal: unranked !== 'watched' && runFacts ? (nextGoal(progress, runFacts)?.text ?? null) : null });
+  reportScreen.show({ report: parseReport(over.report), result: r, cleared: head.cleared, won, watched, up: myUp, adr: myAdr, goal: watched ? null : goalLine(r, unranked) });
   setPhase('over');
 }
+
+/** 다음 목표 한 줄. 새 기록이면 이 브라우저에 적는다 (best.ts). 도중에 들어온 판의 시간은 들어온 뒤부터라 견주지 않는다 */
+function goalLine(r: RunResult, unranked?: UnrankedReason): Goal | null {
+  const board = boardFor(mode, roomStage);
+  const run = { time: r.time, kills: r.kills, level: r.level };
+  const counted = unranked !== 'late';
+  const { best, save } = counted ? noteBest(store.get(BEST_KEY), board, run) : { best: null, save: null };
+  if (save) store.set(BEST_KEY, save);
+  return goalOf({ board, run, best, record: save !== null, counted, achievement: runFacts ? (nextGoal(progress, runFacts)?.text ?? null) : null });
+}
+
+/**
+ * 결과 창이 막 떴을 때: 초점을 '다시 하기'에 두어 키보드로 바로 한 판 더 할 수 있게 하되, 잠깐은 아무 버튼도 받지 않는다.
+ * 쓰러지는 순간에는 조이스틱을 잡고 있거나 키를 두드리고 있다: 그 손이 결과를 보기도 전에 버튼을 누르지 않게 (선택창의 guardOffers 와 같다)
+ */
+function guardResult(): void {
+  offersReadyAt = performance.now() + OFFER_GUARD_MS;
+  for (const id of pressing) pressedBefore.add(id);
+  el.overBody.scrollTop = 0;
+  (el.retry.classList.contains('hidden') ? el.home : el.retry).focus({ preventScroll: true });
+}
+el.over.addEventListener(
+  'click',
+  (e) => {
+    if (performance.now() >= offersReadyAt) return;
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  { capture: true },
+);
+// 누르고 있던 Enter 의 되풀이로 다음 판이 시작되지 않게
+el.over.addEventListener('keydown', (e) => {
+  if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+});
 
 /* ───────────── 판이 끝나는 장면 (1.2.0) ─────────────
  * 결과를 받은 순간부터 결과 창이 뜨기까지 (end-scene.ts). 장면이 없으면 예전처럼 바로 뜬다.
@@ -1407,7 +1483,7 @@ let ending: { scene: EndScene; show: () => void; later: (() => void)[] } | null 
 
 /** facts 가 null 이면 장면 없이 (배포로 끝난 판, 다시 붙어서 받은 결과, 관전만 한 판) */
 function endRun(facts: EndFacts | null, show: () => void): void {
-  const scene = facts && endSceneFor(facts, { canvas: el.canvas, overlay: $('end-scene'), renderer, sound, calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches });
+  const scene = facts && endSceneFor(facts, { canvas: el.canvas, overlay: $('end-scene'), renderer, sound, calm: calmNow() });
   if (!scene) return show();
   hideLevelup();
   hideMenu();
@@ -1489,12 +1565,12 @@ function sayShare(text: string): void {
   if (text !== '결과 공유') shareTimer = window.setTimeout(() => sayShare('결과 공유'), 2500);
 }
 
-function showShare(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): void {
+function showShare(r: RunResult, won: boolean, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason): void {
   // 관전만 한 판은 내 결과가 아니다
   el.share.classList.toggle('hidden', unranked === 'watched');
   // 순위는 화면에 보여 준 것만 (모양을 확인한 것. showPlace)
   const rank = place && resultBoard ? { kind: boardKind(resultBoard), rank: place.rank } : null;
-  shareBody = shareText({ stage: roomStage, char: runCharacter(), time: r.time, kills: r.kills, level: r.level, place: rank });
+  shareBody = shareText({ stage: roomStage, char: runCharacter(), time: r.time, kills: r.kills, level: r.level, place: rank, won });
   sayShare('결과 공유');
 }
 
@@ -1909,6 +1985,7 @@ function showReconnect(on: boolean): void {
     notes.close();
     codexScreen.close();
     achvScreen.close();
+    settingsScreen.close();
   }
   for (const b of behindReconnect) b.inert = on;
   if (!on) return;
@@ -2091,10 +2168,24 @@ el.minimapBtn.addEventListener('click', toggleMinimap);
 el.quit.addEventListener('click', quitToTitle);
 el.reconnectQuit.addEventListener('click', quitToTitle);
 
+// 상자 창과 고르는 창의 키 (되풀이 입력도 여기서 막아야 해서 아래의 단축키보다 먼저 본다)
+window.addEventListener('keydown', (e) => {
+  if (phase !== 'playing' || menuOpen || reconnecting || ending || settingsScreen.isOpen) return;
+  if (chest.key(e) || el.levelup.classList.contains('hidden')) return;
+  offerKeydown(e);
+});
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.repeat) return;
   // 다시 연결하는 동안에는 단축키를 받지 않는다 (뒤 화면을 건드리지 않는다)
   if (reconnecting) return;
+  // 설정이 열려 있으면 그 안의 키만 (Esc 로 닫는 것은 settings-screen.ts 가 먼저 받는다. 초점이 창 밖에 있을 때만 여기까지 온다)
+  if (settingsScreen.isOpen) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      settingsScreen.close();
+    }
+    return;
+  }
   // 새 소식이 열려 있으면 Esc 는 그것만 닫는다
   if (notes.isOpen) {
     if (e.code === 'Escape') {
@@ -2180,9 +2271,6 @@ el.name.value = store.get('name') ?? '';
 el.version.textContent = `v${APP_VERSION}`;
 el.version.setAttribute('aria-label', `버전 ${APP_VERSION} · 새 소식 보기`);
 el.version.addEventListener('click', () => notes.open(RELEASES.slice(0, 3)));
-const unseen = unseenReleases(store.get('seenVersion'));
-if (unseen.length > 0 && store.set('seenVersion', APP_VERSION)) notes.open(unseen);
-
 // 초대 링크(?room=CODE)로 들어온 경우: 코드를 채워 두고 닉네임만 넣으면 되게 한다.
 // 읽은 뒤에는 주소에서 room 만 지운다. 남겨 두면 새로고침할 때마다 "초대 링크로 새로 들어왔다"고 보고, 이 탭에서 하던 다른 판을 버린다.
 const link = takeInvite(location.href);
@@ -2201,8 +2289,12 @@ const pendingInvite = invited ?? normalizeRoomCode(tab.get(INVITE_STORE));
 if (pendingInvite) {
   el.code.value = pendingInvite;
   paintInvited({ solo: el.solo, join: el.join }, pendingInvite);
-  setStatus(`초대받은 방 ${pendingInvite} — 닉네임을 넣고 참가를 누르세요.`, true);
+  setStatus(`초대받은 방 ${pendingInvite} · 닉네임은 비워 둬도 돼요`, true);
 }
+// 처음 온 사람에게는 고친 것의 목록을 띄우지 않고, 초대받은 사람에게는 다음에 올 때 띄운다 (first-visit.ts)
+const unseen = unseenReleases(store.get('seenVersion'));
+const news = newsOnVisit({ seen: store.get('seenVersion'), fresh: progress.a.size === 0 && codex.u.size === 0 && codex.e.size === 0, invited: pendingInvite !== null, unseen: unseen.length });
+if ((news === 'open' || news === 'mark') && store.set('seenVersion', APP_VERSION) && news === 'open') notes.open(unseen);
 
 // 새로고침했거나 휴대폰 브라우저가 탭을 다시 불러온 경우: 하던 자리가 남아 있으면 이어서 한다.
 // 다른 방의 초대 링크로 들어온 것이면 그 방이 먼저다. 새 버전의 새 소식이 떠 있으면(= 서버가 새로 시작됐다) 시도하지 않는다.
@@ -2300,7 +2392,8 @@ function frame(now: number): void {
   }
   // 끝나는 장면이 도는 동안에는 이름표·막대·숫자를 그리지 않는다 (장면의 띠와 겹치지 않게)
   if (phase === 'playing' && !ending) {
-    chest.frame(now);
+    // 메뉴를 열어 두었거나 연결이 끊겨 있으면 서버도 상자의 시간을 세지 않는다: 릴도 멈춰 둔다
+    chest.frame(now, menuOpen || pausedSince > 0);
     bossCard.frame(now, covered);
     finaleView.frame(now);
   }

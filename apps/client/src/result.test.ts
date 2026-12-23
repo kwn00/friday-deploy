@@ -66,3 +66,20 @@ test('결과 화면: 서버가 다시 시작돼서 끝난 판은 실패가 아�
   // 순위표 밖은 저장되지 않았을 수도 있고, 이유가 없으면 모르는 것이다
   for (const why of ['short', 'watched', 'late', 'outside', undefined, null, 1, 'toString']) assert.equal(keptOnRestart(false, why), false, String(why));
 });
+
+test('결과 화면: 전면 장애를 이기고 끝난 판은 무중단 배포다 (1.2.0)', () => {
+  const won = resultHead(STAGE_TIME, false, true, undefined, true);
+  assert.deepEqual([won.cleared, won.restarted, won.title, won.sub], [true, false, 'Zero downtime', '무중단 배포! 월요일엔 커피부터 마셔요']);
+  assert.match(resultHead(700, false, true, undefined, true).sub, /함께 무중단 배포.*들어온\s뒤부터/);
+  assert.match(resultHead(700, true, true, undefined, true).sub, /^동료가/);
+  assert.equal(resultHead(STAGE_TIME, false, true).title, 'Deploy succeeded', '못 이기고 버틴 판은 그대로');
+});
+
+test('결과 화면: 막 떴을 때의 누르기와 누르고 있던 Enter 로 다음 판이 시작되지 않는다 (main.ts 에 이어 붙인 자리. 1.2.0)', () => {
+  const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
+  const guard = main.slice(main.indexOf('function guardResult('), main.indexOf('함께 하던 방이 서버와 함께 사라졌으면 돌아갈 대기실이 없다'));
+  assert.match(guard, /offersReadyAt = performance\.now\(\) \+ OFFER_GUARD_MS/);
+  assert.match(guard, /performance\.now\(\) >= offersReadyAt\) return;\s+e\.preventDefault\(\);/);
+  assert.match(guard, /e\.repeat && \(e\.key === 'Enter' \|\| e\.key === ' '\)\) e\.preventDefault\(\)/);
+  assert.match(main, /if \(next === 'over'\) guardResult\(\);/);
+});

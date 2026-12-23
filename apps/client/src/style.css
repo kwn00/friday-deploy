@@ -970,16 +970,6 @@ body {
   color: var(--muted);
   word-break: keep-all;
 }
-/* 결정(ADR, 1.2.0)의 카드: 강화 칸 안내는 뜻이 없어 숨긴다. 문서 모양은 5갈래가 다듬는다 */
-.levelup--adr .panel--levelup .slots {
-  display: none;
-}
-/* 대가 한 줄: 아이콘 칸이 아니라 글자 칸에 (.offer__evo 와 같다) */
-.offer__cost {
-  grid-column: -2 / -1;
-  color: var(--muted);
-}
-
 /* 새로고침을 보내고 새 카드를 기다리는 동안: 지금 카드는 누를 수 없다 (main.ts 의 rerollWait) */
 .offers--wait .offer {
   opacity: 0.5;
@@ -2477,7 +2467,7 @@ body {
 /* ───────────── 일시정지 메뉴: 가진 아이템 ─────────────
  * 계속하기(가장 중요한 동작)는 제목 바로 아래에 두어 어느 화면에서도 스크롤 없이 보인다.
  * 패널은 화면 높이를 넘지 않고, 가진 아이템 목록만 패널 안에서 따로 스크롤된다 (순위표와 같은 방식).
- * 세로 화면: 제목 · 계속하기 · 목록 · 미니맵/효과음/음악 한 줄 · 그만두기 를 위에서 아래로.
+ * 세로 화면: 제목 · 계속하기 · 목록 · 미니맵/설정 한 줄 · 그만두기 를 위에서 아래로.
  * 넓은 화면(≥ 768px)과 낮은 가로 화면: 왼쪽에 계속하기와 버튼, 오른쪽에 목록.
  * 무기·패시브의 바탕색은 게임 화면의 칩(chip--weapon / chip--passive)과 같은 색이다 (패시브는 작은 글자가 잘 읽히게 더 옅게 깐다). */
 .panel.panel--pause {
@@ -2512,10 +2502,10 @@ body {
 .pause__hint {
   margin: 0;
 }
-/* 미니맵 · 효과음 · 음악은 한 줄에 (좁으면 낱말 사이에서 두 줄로), 그만두기는 따로 한 줄 (잘못 누르지 않게) */
+/* 미니맵 · 설정은 한 줄에, 그만두기는 따로 한 줄 (잘못 누르지 않게) */
 .pause__tools {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 .pause__tools .btn {
@@ -2756,7 +2746,7 @@ body {
   }
 }
 
-/* 낮은 가로 화면(가로 폰): 세로가 모자라니 제목 둘레를 줄이고, 왼쪽에 계속하기와 버튼(2×2), 오른쪽에 목록.
+/* 낮은 가로 화면(가로 폰): 세로가 모자라니 제목 둘레를 줄이고, 왼쪽에 계속하기와 버튼, 오른쪽에 목록.
  * 요즘 폰은 가로로 돌리면 폭이 768px 을 넘으므로, 넓은 화면용 규칙보다 뒤에 두어야 이 규칙이 이긴다. */
 @media (orientation: landscape) and (max-height: 480px) {
   .panel.panel--pause {
@@ -2806,9 +2796,6 @@ body {
     min-height: 44px;
     padding: 6px 4px;
     font-size: 12px;
-  }
-  .pause__tools .pause__quit {
-    grid-column: auto;
   }
   .pause__hint {
     grid-area: hint;
