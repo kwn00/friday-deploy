@@ -430,6 +430,7 @@ export class Renderer {
   /** 체력이 위태로운지(음악과 같은 기준), 그 빛이 켜진 정도 (0~1) */
   private low = false;
   private lowK = 0;
+  private lowBaked: { key: string; edges: { art: Sprite; x: number; y: number }[] } = { key: '', edges: [] };
   /** 혼자 하는 판에서 내 이름표의 진하기 */
   private nameK = 1;
 
@@ -1453,22 +1454,34 @@ export class Renderer {
     this.lowK = Math.max(0, Math.min(1, this.lowK + (this.low ? dt : -dt) / 0.3));
     if (this.lowK === 0) return;
     const { ctx, pxW, pxH } = this;
-    const w = LOW_EDGE * this.scale;
     const still = this.calm || !this.look.flash;
     ctx.globalAlpha = this.lowK * (still ? 0.75 : 0.7 + 0.3 * Math.sin((now / LOW_BREATH) * Math.PI * 2));
-    const side = (x0: number, y0: number, x1: number, y1: number, x: number, y: number, W: number, H: number): void => {
-      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    for (const { art, x, y } of this.lowEdges()) ctx.drawImage(art, x, y);
+    ctx.globalAlpha = 1;
+  }
+
+  /** 분홍 가장자리 네 변의 그림. 매 프레임 그라데이션을 만들면 그래픽 가속이 없는 기기에서 느리다: 화면 크기나 배율이 바뀔 때만 다시 굽는다 */
+  private lowEdges(): readonly { art: Sprite; x: number; y: number }[] {
+    const { pxW, pxH } = this;
+    const w = LOW_EDGE * this.scale;
+    const key = `${pxW},${pxH},${w}`;
+    if (this.lowBaked.key === key) return this.lowBaked.edges;
+    /** (dx, dy): 화면 끝에서 안쪽으로 가는 방향 */
+    const edge = (dx: number, dy: number): { art: Sprite; x: number; y: number } => {
+      const art = document.createElement('canvas');
+      art.width = dx ? w : pxW;
+      art.height = dy ? w : pxH;
+      const c = art.getContext('2d')!;
+      const g = c.createLinearGradient(dx < 0 ? w : 0, dy < 0 ? w : 0, dx > 0 ? w : 0, dy > 0 ? w : 0);
       g.addColorStop(0, `rgba(243,139,168,${LOW_ALPHA})`);
       g.addColorStop(0.4, `rgba(243,139,168,${LOW_ALPHA * 0.35})`);
       g.addColorStop(1, 'rgba(243,139,168,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(x, y, W, H);
+      c.fillStyle = g;
+      c.fillRect(0, 0, art.width, art.height);
+      return { art, x: dx < 0 ? pxW - w : 0, y: dy < 0 ? pxH - w : 0 };
     };
-    side(0, 0, 0, w, 0, 0, pxW, w);
-    side(0, pxH, 0, pxH - w, 0, pxH - w, pxW, w);
-    side(0, 0, w, 0, 0, 0, w, pxH);
-    side(pxW, 0, pxW - w, 0, pxW - w, 0, w, pxH);
-    ctx.globalAlpha = 1;
+    this.lowBaked = { key, edges: [edge(0, 1), edge(0, -1), edge(1, 0), edge(-1, 0)] };
+    return this.lowBaked.edges;
   }
 
   /** 화면 안에 놓인 원인: 보스와 버그 떼에 덮이지 않게 모든 것 위에 크게 그리고, 이름과 아래를 가리키는 화살표를 붙인다 (X, Y: 원인의 가운데, 기기 픽셀) */
