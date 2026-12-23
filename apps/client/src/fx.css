@@ -171,7 +171,7 @@
 }
 
 .fx__strip {
-  bottom: calc(var(--safe-b) + 96px);
+  bottom: calc(var(--safe-b) + 108px);
 }
 
 /* ───────── 보스 체력 막대 ───────── */
@@ -374,8 +374,23 @@
     top: 14%;
   }
 }
+/* 좁은 세로 화면: 장비 목록 두 줄(위에서 125px 까지) 아래로 */
+@media (max-width: 480px) and (min-height: 461px) {
+  .fx__card {
+    top: max(15%, calc(var(--safe-t) + 132px));
+  }
+  .fx__count {
+    top: max(16%, calc(var(--safe-t) + 132px));
+  }
+  .fx__banner {
+    top: max(20%, calc(var(--safe-t) + 132px));
+  }
+}
 /* 낮은 가로 화면: 위에서부터 붙인다 */
 @media (max-height: 460px) {
+  .fx__strip {
+    bottom: calc(var(--safe-b) + 96px);
+  }
   .fx__card {
     top: 14%;
   }

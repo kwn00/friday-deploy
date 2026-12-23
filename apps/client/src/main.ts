@@ -153,6 +153,8 @@ const el = {
   levelupSub: $('levelup-sub'),
   toast: $('toast-text'),
   guide: $('guide-text'),
+  bossCard: $('boss-card'),
+  banner: $('hud-banner'),
   version: $('btn-version'),
   offers: $('offers'),
   offerTimer: $('offer-timer'),
@@ -223,12 +225,12 @@ const ring = (id: SfxId, pitch?: number): void => {
   sound.play(id, pitch);
   haptics.play(id);
 };
-const finaleView = new FinaleView({ count: $('finale-count'), banner: $('hud-banner'), toast: say, play: ring, renderer });
+const finaleView = new FinaleView({ count: $('finale-count'), banner: el.banner, toast: say, play: ring, renderer });
 const tickets = new TicketView({ toast: say, play: ring });
 const raises = new RaiseView({ toast: say, nameOf: (pid) => roster.find((p) => p.id === pid)?.name });
 const evolves = new EvolveView();
 for (const layer of [finaleView, tickets, raises, evolves]) renderer.addLayer(layer);
-const bossCard = new BossCard({ edge: $('boss-edge'), card: $('boss-card'), bar: $('boss-bar'), banner: $('hud-banner'), toast: say, play: ring });
+const bossCard = new BossCard({ edge: $('boss-edge'), card: el.bossCard, bar: $('boss-bar'), banner: el.banner, toast: say, play: ring });
 const chest = new ChestScreen({
   root: el.chestScreen,
   strip: $('chest-strip'),
@@ -562,7 +564,9 @@ function startGuide(): void {
   el.guide.classList.add('hidden');
 }
 function stepGuide(real: number): void {
-  const running = phase === 'playing' && myAlive && !menuOpen && pausedSince === 0 && el.levelup.classList.contains('hidden') && !chest.isOpen && !ending;
+  // 보스 이름표와 띠는 같은 자리에 잠깐 뜬다: 겹치지 않게 그동안은 비켜 있고, 읽을 시간도 세지 않는다
+  const headline = !el.bossCard.classList.contains('hidden') || !el.banner.classList.contains('hidden');
+  const running = phase === 'playing' && myAlive && !menuOpen && pausedSince === 0 && el.levelup.classList.contains('hidden') && !chest.isOpen && !ending && !headline;
   if (!guide.done && phase === 'playing') {
     const moving = !menuOpen && (input.dx !== 0 || input.dy !== 0);
     if (guide.update({ dt: running ? real : 0, moving, level: myLevel, xp: myXp })) store.set(GUIDE_DONE_KEY, '1');
@@ -1817,6 +1821,8 @@ function onMessage(msg: ServerMsg): void {
       const live = phase === 'playing' && !reconnecting;
       // 혼자 하던 판이 자리를 비운 사이에 끝났다면, 이어받는 대신 결과만 온다
       if (reconnecting) stopReconnect();
+      // 이긴 판은 30:00 의 장면이 따로 오지 않는다 (그 틱에 끝난다): 시계만 맞춘다
+      if (msg.won === true) el.time.textContent = mmss(STAGE_TIME);
       // 그때는 사람 목록보다 결과가 먼저 온다: 업적과 공유하는 글이 내가 고른 스테이지가 아니라 그 판의 스테이지를 쓰게
       roomStage = rosterStage(msg.stage) ?? roomStage;
       noteAchievements({

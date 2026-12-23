@@ -603,6 +603,12 @@
   box-shadow: var(--bevel), var(--drop);
   translate: 0 calc(var(--toast-lift, 0px) * -1);
 }
+/* 데스크톱에서는 알림과 같은 만큼 올린다 (fx.css) */
+@media (min-width: 1024px) {
+  #chest-strip {
+    translate: 0 calc(var(--toast-lift, 0px) * -2.2);
+  }
+}
 .reel--strip {
   gap: 4px;
   margin: 0;
