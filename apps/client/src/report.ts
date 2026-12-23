@@ -142,13 +142,21 @@ export interface Cause {
   tip: string;
 }
 
-/** 무엇에 쓰러졌는지. 쓰러지지 않았거나(이긴 판, 배포로 끝난 판) 모르면 null. time: 판의 시간(초) */
-export function causeOf(killer: Postmortem['killer'], time: number): Cause | null {
+/**
+ * 내가 쓰러진 때 (게임 시간, 초). 혼자 하는 판과 마지막에 쓰러진 사람은 판이 끝난 때와 같다. 함께 하는 판에서 먼저 쓰러진 사람은 화면이 본 때(fell)이고,
+ * 쓰러진 뒤에 새로고침해서 보지 못했으면 null: 판이 끝난 때를 쓰러진 때라고 적지 않는다
+ */
+export function fellAt(solo: boolean, fell: number | null, time: number): number | null {
+  return solo || (fell !== null && Math.abs(fell - time) < 1.5) ? time : fell;
+}
+
+/** 무엇에 쓰러졌는지. 쓰러지지 않았거나(이긴 판, 배포로 끝난 판) 모르면 null. time: 쓰러진 때(초). 모르면 null: 시각은 빼고 적는다 */
+export function causeOf(killer: Postmortem['killer'], time: number | null): Cause | null {
   if (!killer) return null;
   const how: Attack = killer[1] === 0 ? 'touch' : HAZARD_KINDS[killer[1] - 1]!;
   const enemy = killer[0] < 0 ? null : ENEMY_IDS[killer[0]]!;
   const what = enemy === null ? '장애 알림' : how === 'touch' ? join(ENEMIES[enemy].name, '에 닿음') : `${join(ENEMIES[enemy].name, '의')} ${NAMED[enemy]?.[how] ?? ATTACK_NAME[how]}`;
-  return { head: `원인: ${what} · ${spanText(time)}`, why: enemy === null ? ALERT_WHY : ENEMY_WHY[enemy], tip: enemy === 'monday' ? MONDAY_TIP : DODGE[how] };
+  return { head: `원인: ${what}${time === null ? '' : ` · ${spanText(time)}`}`, why: enemy === null ? ALERT_WHY : ENEMY_WHY[enemy], tip: enemy === 'monday' ? MONDAY_TIP : DODGE[how] };
 }
 
 /* ───────────── 무기별 피해 ───────────── */
@@ -254,7 +262,7 @@ export function verdictOf(r: Partial<Postmortem>, up: Partial<Record<UpgradeId, 
   if (r.taken === 0 && o.time >= 60) return '한 대도 맞지 않았어요: 무결점 배포';
   const rows = dealtRows(r.dealt ?? [], r.evo, DEALT_IDS.length);
   // 무기가 하나뿐인 판은 한 무기가 다 하는 것이 당연하다
-  if (rows.length >= 2 && rows[0]!.share >= 0.6) return `한 무기가 ${Math.floor(rows[0]!.share * 10) * 10}% 넘게 일했어요: 버스 팩터 1`;
+  if (rows.length >= 2 && rows[0]!.share >= 0.6) return `한 무기가 ${Math.floor(rows[0]!.share * 10) * 10}% 넘게 일했어요: 버스 팩터\u00a01`;
   // 1분도 안 된 판은 받은 피해가 거의 모두 마지막 10초의 것이다
   if (r.killer && o.time >= 60 && taken > 0 && (r.lastTen ?? 0) >= taken / 2) return '받은 피해의 절반이 마지막 10초에: 갑작스러운 장애';
   const raw = (Object.keys(up) as UpgradeId[]).filter((id) => Object.hasOwn(UPGRADES, id) && isWeapon(id) && !evolutionOf(id) && up[id] === 1).length;

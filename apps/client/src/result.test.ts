@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { STAGE_TIME } from '@friday-deploy/shared';
-import { keptOnRestart, resultHead } from './result';
+import { keptOnRestart, resultHead, resultRows } from './result';
 
 test('결과 화면: 30분을 버티면 성공, 그 전에 쓰러지면 실패로 보인다', () => {
   assert.equal(resultHead(STAGE_TIME - 1, false, false).cleared, false);
@@ -82,4 +82,10 @@ test('결과 화면: 막 떴을 때의 누르기와 누르고 있던 Enter 로 �
   assert.match(guard, /performance\.now\(\) >= offersReadyAt\) return;\s+e\.preventDefault\(\);/);
   assert.match(guard, /e\.repeat && \(e\.key === 'Enter' \|\| e\.key === ' '\)\) e\.preventDefault\(\)/);
   assert.match(main, /if \(next === 'over'\) guardResult\(\);/);
+});
+
+test('결과의 세 숫자: 쉬운 이름과 쉼표로 적는다. 관전만 한 사람에게 버틴 시간이라고 하지 않는다', () => {
+  assert.deepEqual(resultRows({ time: 1800.9, kills: 19107, level: 75 }, false), [['버틴 시간', '30:00'], ['잡은 버그', '19,107'], ['레벨', '75']]);
+  assert.deepEqual(resultRows({ time: 61, kills: 0, level: 1 }, true)[0], ['지켜본 시간', '01:01']);
+  assert.deepEqual(resultRows({ time: Number.NaN, kills: undefined as unknown as number, level: -1 }, false).map((r) => r[1]), ['00:00', '0', '0']);
 });

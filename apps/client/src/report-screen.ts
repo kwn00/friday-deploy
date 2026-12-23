@@ -18,8 +18,10 @@ export interface ReportInput {
   /** 판이 끝날 때의 내 강화와 고른 결정 (회고를 받지 못했어도 보여 줄 수 있게) */
   up: Partial<Record<UpgradeId, number>>;
   adr: readonly AdrId[];
-  /** 다음 목표 한 줄 (best.ts 의 goalOf). 없으면 null */
-  goal: Goal | null;
+  /** 새 기록과 다음 목표 (best.ts 의 goalsOf). 없으면 빈 배열 */
+  goals: readonly Goal[];
+  /** 내가 쓰러진 때 (초. report.ts 의 fellAt). 모르면 null */
+  fell: number | null;
 }
 
 export class ReportScreen {
@@ -33,8 +35,8 @@ export class ReportScreen {
   show(o: ReportInput): void {
     const r = o.report ?? {};
     const top: HTMLElement[] = [];
-    if (o.goal) top.push(node('p', `goal goal--${o.goal.kind}`, o.goal.text));
-    const cause = o.watched ? null : causeOf(r.killer, o.result.time);
+    for (const g of o.goals) top.push(node('p', `goal goal--${g.kind}`, g.text));
+    const cause = o.watched ? null : causeOf(r.killer, o.fell);
     if (cause) {
       const box = node('div', 'cause');
       box.append(node('p', 'cause__head', cause.head), node('p', 'cause__why', cause.why), node('p', 'cause__tip', `👉 ${cause.tip}`));

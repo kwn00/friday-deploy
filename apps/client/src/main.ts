@@ -40,7 +40,7 @@ import { Sound } from './audio';
 import { magnetPeerText, magnetText, noticeRank, refillText } from './alerts';
 import { Toasts, type ToastFn, type ToastKind, type ToastOptions } from './toasts';
 import { STAMP_MS, stampCard } from './adr-screen';
-import { BEST_KEY, goalOf, noteBest, type Goal } from './best';
+import { BEST_KEY, goalsOf, noteBest, type Goal } from './best';
 import { BossCard } from './boss-card';
 import { chestText } from './chest';
 import { ChestScreen } from './chest-screen';
@@ -56,7 +56,7 @@ import { moodOf } from './music-mood';
 import { ownName, randomName } from './names';
 import { RaiseView } from './raise-draw';
 import type { SfxId } from './sounds';
-import { parseReport } from './report';
+import { fellAt, parseReport } from './report';
 import { ReportScreen } from './report-screen';
 import { SettingsScreen } from './settings-screen';
 import { TicketView } from './ticket-draw';
@@ -66,7 +66,7 @@ import { newsOnVisit } from './first-visit';
 import { OFFER_GUARD_MS, freshKey, guardUntil, offerKeyOf } from './focus-nav';
 import { Input } from './input';
 import { sendInvite, takeInvite, type InviteData } from './invite';
-import { keptOnRestart, resultHead } from './result';
+import { keptOnRestart, resultHead, resultRows } from './result';
 import { shareText } from './result-share';
 import { Leaderboard } from './leaderboard';
 import { loadoutOf, type LoadoutItem } from './loadout';
@@ -553,6 +553,9 @@ let myXp = 0;
 let myAlive = true;
 /** 내가 쓰러진 장면의 틱 (일어나면 다시 바뀐다). 판이 끝난 까닭이 방금 쓰러진 나인지 가리는 데 쓴다 */
 let fellTick = -1;
+/** 그때의 게임 시간(초)과, 내가 살아 있는 것을 마지막으로 본 때. 쓰러진 뒤에 새로고침했거나 끊긴 사이에 쓰러졌으면 언제인지 모르는 것이다 (null) */
+let fellTime: number | null = null;
+let aliveTime = -Infinity;
 /** 붉은 자리(예고 공격)를 처음 만났을 때 한 번만. 1.1.1 까지 하던 사람에게도 처음 보는 것이라 첫 판 안내와 따로 센다 */
 let dangerTip = new DangerTip(true);
 function startGuide(): void {
@@ -565,6 +568,8 @@ function startGuide(): void {
   myXp = 0;
   myAlive = true;
   fellTick = -1;
+  fellTime = null;
+  aliveTime = -Infinity;
   el.guide.classList.add('hidden');
 }
 function stepGuide(real: number): void {
@@ -590,7 +595,11 @@ function updateHud(s: Snapshot): void {
   const me = s.me;
   myLevel = me.level;
   myXp = me.xp;
-  if (myAlive && !me.alive) fellTick = s.tick;
+  if (myAlive && !me.alive) {
+    fellTick = s.tick;
+    fellTime = s.time - aliveTime < 2 ? s.time : null;
+  }
+  if (me.alive) aliveTime = s.time;
   myAlive = me.alive;
   el.hpFill.style.width = `${Math.max(0, (me.hp / me.maxHp) * 100)}%`;
   el.hpText.textContent = `HP ${me.hp}/${me.maxHp}`;
@@ -1447,12 +1456,7 @@ function showResult(over: Extract<ServerMsg, { t: 'over' }>, played = false): vo
   gotResult = true;
   // 혼자 하는 판은 끝나면 방도 닫힌다: 이어받을 자리가 없다. 서버가 다시 시작되면 함께 하던 방도 사라진다
   if (mode === 'solo' || restart) forgetSeat();
-  const rows: [string, string][] = [
-    ['uptime', mmss(r.time)],
-    ['resolved bugs', String(r.kills)],
-    ['level', String(r.level)],
-  ];
-  el.result.replaceChildren(...rows.flatMap(([k, v]) => [node('dt', '', k), node('dd', '', v)]));
+  el.result.replaceChildren(...resultRows(r, unranked === 'watched').flatMap(([k, v]) => [node('dt', '', k), node('dd', '', v)]));
   const placed = showPlace(r, place, unranked);
   // 30분을 버텼으면 성공 화면 (다음 판에서 쓰러지면 원래대로)
   const won = over.won === true;
@@ -1469,18 +1473,18 @@ function showResult(over: Extract<ServerMsg, { t: 'over' }>, played = false): vo
   showShare(r, won, place, unranked);
   showRoomGone(restart && mode === 'coop');
   showNewAchievements();
-  reportScreen.show({ report: parseReport(over.report), result: r, cleared: head.cleared, won, watched, up: myUp, adr: myAdr, goal: watched ? null : goalLine(r, unranked) });
+  reportScreen.show({ report: parseReport(over.report), result: r, cleared: head.cleared, won, watched, up: myUp, adr: myAdr, goals: watched ? [] : goalLines(r, won, unranked), fell: fellAt(mode === 'solo', fellTime, r.time) });
   setPhase('over');
 }
 
-/** 다음 목표 한 줄. 새 기록이면 이 브라우저에 적는다 (best.ts). 도중에 들어온 판의 시간은 들어온 뒤부터라 견주지 않는다 */
-function goalLine(r: RunResult, unranked?: UnrankedReason): Goal | null {
+/** 새 기록과 다음 목표. 새 기록이면 이 브라우저에 적는다 (best.ts). 도중에 들어온 판의 시간은 들어온 뒤부터라 견주지 않는다 */
+function goalLines(r: RunResult, won: boolean, unranked?: UnrankedReason): Goal[] {
   const board = boardFor(mode, roomStage);
   const run = { time: r.time, kills: r.kills, level: r.level };
   const counted = unranked !== 'late';
   const { best, save } = counted ? noteBest(store.get(BEST_KEY), board, run) : { best: null, save: null };
   if (save) store.set(BEST_KEY, save);
-  return goalOf({ board, run, best, record: save !== null, counted, achievement: runFacts ? (nextGoal(progress, runFacts)?.text ?? null) : null });
+  return goalsOf({ board, run, best, record: save !== null, counted, near: runFacts && nextGoal(progress, runFacts), done: progress.a, won });
 }
 
 /**
@@ -1620,7 +1624,7 @@ function showNewAchievements(): void {
   const { unlocks, others } = achievementSummary(runAchievements, rewardName);
   el.resultAchv.classList.toggle('hidden', runAchievements.length === 0);
   el.resultAchv.replaceChildren(
-    node('p', 'newachv__title', '🎖️ 새 업적'),
+    node('p', 'newachv__title', `🎖️ 새 업적${runAchievements.length > 1 ? ` ${runAchievements.length}개` : ''}`),
     ...unlocks.map((line) => node('p', 'newachv__unlock', line)),
     ...(others ? [node('p', '', others)] : []),
   );

@@ -314,14 +314,21 @@ export function recordRun(p: Progress, f: RunFacts, codex: Codex): AchievementId
 /** 남은 것이 목표의 이만큼 안일 때만 다음 목표로 보여 준다: 멀리 남은 것을 적으면 '거의 다 왔다'가 아니다 */
 const NEAR_GOAL = 0.3;
 
+/** 결과 화면의 다음 목표 후보. far: 남은 것이 목표에서 차지하는 몫 (0~1). 작을수록 가깝다 */
+export interface NextGoal {
+  id: AchievementId;
+  text: string;
+  far: number;
+}
+
 /**
  * 아직 이루지 못한 업적 가운데 이번 판이 가장 가까이 간 것 (progress 가 있고, 남은 것이 30% 안일 때만). 없으면 null.
  * text: 결과 화면에 그대로 적을 한 줄. 무엇이 열리는 업적이면 열리는 것의 이름으로 적는다 ('레거시 지하실까지 2분 24초!').
  * main.ts 의 showResult 가 부른다 (이번 판의 업적을 모두 적은 뒤)
  */
-export function nextGoal(p: Progress, f: RunFacts): { id: AchievementId; text: string } | null {
+export function nextGoal(p: Progress, f: RunFacts): NextGoal | null {
   if (f.watched) return null;
-  let best: { id: AchievementId; text: string } | null = null;
+  let best: NextGoal | null = null;
   let nearest = NEAR_GOAL;
   for (const id of ACHIEVEMENT_IDS) {
     const def: AchievementDef = ACHIEVEMENTS[id];
@@ -332,7 +339,7 @@ export function nextGoal(p: Progress, f: RunFacts): { id: AchievementId; text: s
     if (!(left > 0) || left / goal > nearest + (best ? -1e-9 : 1e-9)) continue;
     nearest = left / goal;
     const name = def.unlocks?.stage ? STAGES[def.unlocks.stage].name : def.unlocks?.char ? CHARACTERS[def.unlocks.char].name : def.name;
-    best = { id, text: `${name}까지 ${def.unit(left)}!` };
+    best = { id, text: `${name}까지 ${def.unit(left)}!`, far: nearest };
   }
   return best;
 }
@@ -365,10 +372,13 @@ export function achievementText(id: AchievementId, unlockName?: string): string 
 const titleOf = (id: AchievementId): string => `${ACHIEVEMENTS[id].icon} ${ACHIEVEMENTS[id].name}`;
 const openedText = (unlockName: string): string => `${unlockName}${josa(unlockName)} 열렸어요`;
 
+/** 열린 것이 없는 새 업적을 이름으로 적는 수. 이보다 많으면 몇 개인지만 (모두는 업적 창에 있다) */
+const NAMED_OTHERS = 2;
+
 /**
- * 결과 화면에 적을 새 업적. unlocks: 무엇이 열린 업적은 하나에 한 줄씩, others: 나머지는 한 줄에 모아서 (없으면 빈 문자열).
- * 예: "🌙 첫 퇴근 · 🧓 시니어 개발자가 열렸어요". 첫 긴 판에서는 업적이 여럿 한꺼번에 나온다: 모두 한 줄씩 적으면 작은 화면에서
- * 버튼이 멀리 밀려난다. 좁은 화면에서는 이름이나 열린 것의 중간이 아니라 · 와 쉼표 뒤에서만 줄이 바뀐다
+ * 결과 화면에 적을 새 업적. unlocks: 무엇이 열린 업적은 하나에 한 줄씩 (열린 것부터), others: 나머지는 한 줄에 모아서 (없으면 빈 문자열).
+ * 예: "🧓 시니어 개발자가 열렸어요 · 첫 퇴근", "그 밖의 업적 8개". 첫 긴 판에서는 업적이 열 개 넘게 한꺼번에 나온다: 모두 적으면
+ * 그 아래의 무기별 피해와 총평이 밀려난다. 좁은 화면에서는 이름이나 열린 것의 중간이 아니라 · 와 쉼표 뒤에서만 줄이 바뀐다
  */
 export function achievementSummary(
   ids: readonly AchievementId[],
@@ -378,10 +388,11 @@ export function achievementSummary(
   const others: string[] = [];
   for (const id of ids) {
     const u = (ACHIEVEMENTS[id] as AchievementDef).unlocks;
-    if (u) unlocks.push(`${keep(titleOf(id))} · ${keep(openedText(rewardName(u)))}`);
+    if (u) unlocks.push(`${keep(openedText(rewardName(u)))} · ${keep(ACHIEVEMENTS[id].name)}`);
     else others.push(keep(titleOf(id)));
   }
-  return { unlocks, others: others.join(', ') };
+  const folded = `${unlocks.length > 0 ? '그 밖의 ' : ''}업적 ${others.length}개`;
+  return { unlocks, others: others.length > NAMED_OTHERS ? folded : others.join(', ') };
 }
 
 /** 받침에 따라 "이" 또는 "가" */

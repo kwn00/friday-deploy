@@ -1279,6 +1279,19 @@
     grid-template-columns: minmax(0, 256px) minmax(0, 1fr);
     column-gap: 12px;
   }
+  /* 새 기록과 다음 목표가 함께 떠도 피하는 법까지 스크롤 없이 보이게 (짧은 세로 화면과 같다) */
+  .cause__why {
+    display: none;
+  }
+  .why {
+    gap: 2px;
+  }
+  .panel--over .panel__sub,
+  .panel--over .result,
+  .panel--over .place,
+  .panel--over .hint--result {
+    margin-bottom: 4px;
+  }
 }
 
 /* 그보다 좁으면(480×320) 오른쪽 열에 이름이 들어갈 자리가 없다: 피해는 비율로만 */

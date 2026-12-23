@@ -363,7 +363,7 @@ test('화면: 결과 창은 위쪽만 스크롤되고 버튼은 늘 아래에 �
   assert.ok(px(rules(TINY_PORTRAIT, WINDOWS).get('.panel--over .btn')?.['min-height'], '.panel--over .btn') >= 44);
 });
 
-test('화면: 320×568 의 결과에 제목 · 목표 · 원인 · 무기 막대 세 개 · 다시 하기가 스크롤 없이 들어간다 (1.2.0)', () => {
+test('화면: 320×568 의 결과에 제목 · 새 기록 · 목표 · 원인 · 무기 막대 세 개 · 다시 하기가 스크롤 없이 들어간다 (1.2.0)', () => {
   const top = rules(undefined, WINDOWS);
   const tiny = rules(TINY_PORTRAIT, WINDOWS);
   const get = (sel: string, prop: string): string | undefined => tiny.get(sel)?.[prop] ?? top.get(sel)?.[prop];
@@ -374,7 +374,7 @@ test('화면: 320×568 의 결과에 제목 · 목표 · 원인 · 무기 막대
     h('.panel--over .panel__title', 'line-height') + (2 + 2 * h('.panel--over .panel__sub', 'line-height') + h('.panel--over .panel__sub', 'margin-bottom')) + // 제목, 두 줄짜리 부제
     (4 + 2 * 4 + 2 * text + gap) + // 시간 · 버그 · 레벨
     (2 * h('.panel--over .hint--result', 'line-height') + gap) + // 순위가 없는 까닭 두 줄
-    (text + h('.why', 'gap') + 2 * 4 + 3 * h('.cause', 'line-height') + gap) + // 목표, 원인과 두 줄짜리 피하는 법
+    (2 * (text + h('.why', 'gap')) + 2 * 4 + 3 * h('.cause', 'line-height') + gap) + // 새 기록, 다음 목표, 원인과 두 줄짜리 피하는 법
     (4 + 2 * 6 + 2 * text + 3 + gap) + // 새 업적 두 줄
     (h('.report__title', 'line-height') + 4) + 3 * (h('.dealt__row', 'line-height') + 2) + 2 * h('.dealt__list', 'gap');
   // 화면과 패널의 둘레, 버튼 두 줄 (다시 하기, 나머지 한 줄)

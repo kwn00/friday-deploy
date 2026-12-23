@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ADR_IDS, DEALT_IDS, ENEMIES, ENEMY_IDS, HAZARD_KINDS, WEAPON_IDS, type DealtId, type EnemyId, type HazardKind, type Postmortem, type WeaponId } from '@friday-deploy/shared';
-import { DODGE, ENEMY_WHY, causeOf, dealtRows, paceBars, parseReport, percent, shortNumber, verdictOf } from './report';
+import { DODGE, ENEMY_WHY, causeOf, dealtRows, fellAt, paceBars, parseReport, percent, shortNumber, verdictOf } from './report';
 
 const d = (id: DealtId): number => DEALT_IDS.indexOf(id);
 const w = (id: WeaponId): number => WEAPON_IDS.indexOf(id);
@@ -43,6 +43,8 @@ test('회고: 원인은 적과 공격마다 문구가 있고, 이름 뒤의 조�
   assert.equal(causeOf([-1, HAZARD_KINDS.indexOf('blast') + 1], 900)!.head, '원인: 장애 알림 · 15분');
   assert.match(causeOf(by('monday', 'touch'), 1810)!.tip, /전면 장애/);
   assert.equal(causeOf(undefined, 100), null);
+  // 언제인지 모르면 시각은 빼고 원인만
+  assert.equal(causeOf(by('god_class', 'touch'), null)!.head, '원인: God Class 에 닿음');
   for (const id of ENEMY_IDS) {
     assert.ok(ENEMY_WHY[id].length >= 6 && ENEMY_WHY[id].length <= 24, `${id}: ${ENEMY_WHY[id]}`);
     for (const how of ['touch', ...HAZARD_KINDS] as const) assert.ok(causeOf(by(id, how), 5)!.head.includes(ENEMIES[id].name));
@@ -94,7 +96,7 @@ test('회고: 총평은 눈에 띄는 것 하나를, 사실과 맞게 말한다'
   assert.match(v({ outage: [1680, 1747] }, {}, { won: true, time: 1800 })!, /1분 7초/);
   assert.match(v({ taken: 0 })!, /한 대도/);
   assert.equal(v({ taken: 0 }, {}, { won: false, time: 5 }), null, '시작하자마자 나간 판은 자랑이 아니다');
-  assert.equal(v({ dealt: [[d('regex'), 62], [d('hotfix'), 38]], taken: 5 }), '한 무기가 60% 넘게 일했어요: 버스 팩터 1');
+  assert.equal(v({ dealt: [[d('regex'), 62], [d('hotfix'), 38]], taken: 5 }), '한 무기가 60% 넘게 일했어요: 버스 팩터\u00a01');
   assert.match(v({ dealt: [[d('regex'), 96], [d('hotfix'), 4]], taken: 5 })!, /90%/);
   assert.equal(v({ dealt: [[d('regex'), 5]], taken: 5 }, {}, { won: false, time: 100 }), null, '무기가 하나뿐이면 당연하다');
   assert.match(v({ killer: by('bug', 'touch'), taken: 100, lastTen: 50 })!, /절반이 마지막 10초/);
@@ -104,4 +106,12 @@ test('회고: 총평은 눈에 띄는 것 하나를, 사실과 맞게 말한다'
   assert.equal(v({}, { regex: 1, hotfix: 1, console_log: 3, coffee: 1, debugger: 1 }), '고치지 않은 무기 2개: 기술 부채');
   assert.match(v({ evo: [], taken: 9 })!, /진화 없이/);
   assert.equal(v({}), null, '회고가 없으면 아무 말도 하지 않는다');
+});
+
+test('쓰러진 때: 함께 하는 판에서 먼저 쓰러진 사람은 본 때, 보지 못했으면 모른다. 혼자이거나 마지막에 쓰러졌으면 판이 끝난 때', () => {
+  assert.equal(fellAt(true, null, 300), 300);
+  assert.equal(fellAt(true, 299.9, 300), 300);
+  assert.equal(fellAt(false, 185.95, 745), 185.95);
+  assert.equal(fellAt(false, null, 745), null, '쓰러진 뒤에 새로고침했다');
+  assert.equal(fellAt(false, 744.95, 745), 745, '위의 버틴 시간과 1초 어긋나 보이지 않게');
 });
