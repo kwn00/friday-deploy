@@ -9,7 +9,7 @@ import { brotliDecompressSync } from 'node:zlib';
 import { fontChars, gameText } from '../tools/game-text';
 
 const read = (path: string): Buffer => readFileSync(new URL(path, import.meta.url));
-const CSS = read('./style.css').toString().replace(/\/\*[\s\S]*?\*\//g, '');
+const CSS = (read('./style.css').toString() + read('./windows.css').toString()).replace(/\/\*[\s\S]*?\*\//g, '');
 const REGULAR = read('./fonts/friday-pixel.woff2');
 const BOLD = read('./fonts/friday-pixel-bold.woff2');
 

@@ -20,3 +20,8 @@ test('결과 공유: 30분을 버틴 판은 클리어가 드러난다', () => {
 test('결과 공유: 서버의 값이 이상해도 글이 깨지지 않는다', () => {
   assert.equal(shareText({ ...RUN, time: Number.NaN, kills: -1, level: undefined as unknown as number }), 'FRIDAY DEPLOY · 금요일 사무실 00:00 · 신입 개발자 · 버그 0마리 · Lv.0');
 });
+
+test("결과 공유: 전면 장애를 이긴 판은 '무중단 배포' 가 붙는다 (1.2.0)", () => {
+  assert.match(shareText({ ...RUN, time: STAGE_TIME, won: true }), /30분 클리어! 30:00 · 🚨 무중단 배포 · 신입/);
+  for (const won of [false, undefined]) assert.doesNotMatch(shareText({ ...RUN, time: STAGE_TIME, won }), /무중단/);
+});
