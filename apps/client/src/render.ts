@@ -202,8 +202,8 @@ interface EdgeItem extends EdgeTarget {
   fading: boolean;
 }
 
-/** 경험치 색 단계(0 파랑, 1 초록, 2 빨강)의 반짝임 색 */
-const GEM_COLOR = ['#89b4fa', '#a6e3a1', '#e64553'] as const;
+/** 경험치 색 단계(0 파랑, 1 초록, 2 금빛)의 반짝임 색 */
+const GEM_COLOR = ['#89b4fa', '#a6e3a1', '#f9e2af'] as const;
 /** 적 종류 번호 → 보스인지 (매 프레임 수백 마리를 보므로 미리 표로 만들어 둔다) */
 const IS_BOSS: readonly boolean[] = ENEMY_IDS.map((id) => ENEMIES[id].boss === true);
 const OUTAGE_NO = ENEMY_IDS.indexOf('outage');
@@ -858,7 +858,7 @@ export class Renderer {
       else this.drawAura(sx(ax), sy(ay), p[10] * S, now);
     }
 
-    // 경험치: 끌려오는 동안 서버가 위치를 옮기므로 다른 것들처럼 두 스냅샷 사이를 보간한다. 색은 담긴 양의 단계 (파랑 < 초록 < 빨강)
+    // 경험치: 끌려오는 동안 서버가 위치를 옮기므로 다른 것들처럼 두 스냅샷 사이를 보간한다. 색은 담긴 양의 단계 (파랑 < 초록 < 금빛)
     // 그림자는 바닥에 머물고 보석만 위아래로 떠다닌다
     for (const g of curr.g) {
       const q = was.g.get(g[0]);

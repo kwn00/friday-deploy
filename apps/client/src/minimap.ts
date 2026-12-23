@@ -2,8 +2,8 @@ import { ENEMIES, ENEMY_IDS, FIELD_ITEM_KINDS, VIEW_RADIUS, type Snapshot } from
 import { EDGE_RANK } from './edge';
 import type { Mark } from './layers';
 
-/** 경험치 점의 색: 색 단계(0 파랑, 1 초록, 2 빨강)별 */
-const GEM_DOT = ['rgba(137,180,250,0.45)', 'rgba(166,227,161,0.45)', 'rgba(230,69,83,0.8)'] as const;
+/** 경험치 점의 색: 색 단계(0 파랑, 1 초록, 2 금빛)별 */
+const GEM_DOT = ['rgba(137,180,250,0.45)', 'rgba(166,227,161,0.45)', 'rgba(249,226,175,0.8)'] as const;
 /** 적 종류 번호 → 보스인지 */
 const IS_BOSS: readonly boolean[] = ENEMY_IDS.map((id) => ENEMIES[id].boss === true);
 const MONDAY = ENEMY_IDS.indexOf('monday');

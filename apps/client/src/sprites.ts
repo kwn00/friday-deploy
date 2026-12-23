@@ -106,6 +106,8 @@ export function digitRows(d: number, ch: string): string[] {
   }
   return rows;
 }
+/** 빼기 표시 (숫자와 같은 5×7 칸) */
+const MINUS = ['.....', '.....', 'kkkkk', 'krrrk', 'kkkkk', '.....', '.....'];
 /** 숫자 사이 간격 (논리 픽셀) */
 export const DIGIT_ADVANCE = 4;
 
@@ -179,7 +181,7 @@ export interface SpriteSet {
   reviewerGlow: Sprite;
   /** 방해 금지 모드의 초승달 */
   moon: Sprite;
-  /** 경험치: 색 단계(0 파랑, 1 초록, 2 빨강)별 */
+  /** 경험치: 색 단계(0 파랑, 1 초록, 2 금빛)별 */
   gems: [Sprite, Sprite, Sprite];
   /** 투사체·소환물 (SHOT_KINDS 의 종류별) */
   shots: Record<ShotKind, Sprite>;
@@ -198,6 +200,10 @@ export interface SpriteSet {
   /** 피해 숫자 0~9: 보통(흰색)과 치명타(노랑, 조금 크게 키운다) */
   digits: Sprite[];
   critDigits: Sprite[];
+  /** 내가 깎인 양 (분홍. 치명타처럼 크게): 숫자 0~9 다음에 빼기 표시 */
+  hurtDigits: Sprite[];
+  /** 결전의 원인: 다른 아이템보다 크게 */
+  causeBig: Sprite;
   /** 맞힌 자리의 작은 별 (두 장면) */
   spark: [Sprite, Sprite];
 }
@@ -216,7 +222,7 @@ export const EVO_GLOW: Record<ShotKind, string> = {
   owl: '#b4befe',
   cat: '#f5c2e7',
   drill: '#a6e3a1',
-  breakpoint: '#e64553',
+  breakpoint: '#89b4fa',
   socket: '#94e2d5',
   watch: '#94e2d5',
 };
@@ -253,6 +259,8 @@ export function loadSprites(dev: (c: CharacterId) => readonly (readonly string[]
     shotGlow: mapSprites(SHOT_KINDS, (k) => glow(shots[k], EVO_GLOW[k])),
     digits: DIGIT_FONT.map((_, d) => bake(digitRows(d, 'w'), false)),
     critDigits: DIGIT_FONT.map((_, d) => bake(digitRows(d, 'y'), false)),
+    hurtDigits: [...DIGIT_FONT.map((_, d) => bake(digitRows(d, 'r'), false)), bake(MINUS, false)],
+    causeBig: bake(ITEM_ART.cause),
     spark: [bake(SPARK[0]!, false), bake(SPARK[1]!, false)],
   };
 }
@@ -298,6 +306,8 @@ export function scaleSprites(set: SpriteSet, k: number): SpriteSet {
     digits: set.digits.map(up),
     // 치명타 숫자는 한 단계 크게 (보통 숫자의 1.5배쯤. 픽셀이 또렷하게 정수 배율로)
     critDigits: set.critDigits.map((s) => upscale(s, k + Math.max(1, k >> 1))),
+    hurtDigits: set.hurtDigits.map((s) => upscale(s, k + Math.max(1, k >> 1))),
+    causeBig: upscale(set.causeBig, k + Math.max(1, k >> 1)),
     spark: [up(set.spark[0]), up(set.spark[1])],
   };
 }

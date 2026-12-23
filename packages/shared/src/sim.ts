@@ -1666,7 +1666,7 @@ const dmgShown = (d: number | undefined): number => Math.max(1, Math.min(99999, 
 
 /** 보물상자를 열 수 있는 거리 (몸이 닿을 때) */
 const CHEST_REACH = 14;
-/** 경험치 색 단계 (뱀서): 2 이하 파랑, 9 이하 초록, 그 위는 빨강 */
+/** 경험치 색 단계 (뱀서): 2 이하 파랑, 9 이하 초록, 그 위는 금빛 */
 export const gemTier = (v: number): 0 | 1 | 2 => (v <= 2 ? 0 : v <= 9 ? 1 : 2);
 
 /**
