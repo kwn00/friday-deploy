@@ -1250,6 +1250,16 @@
   }
 }
 
+/* 그보다 좁으면(480×320) 오른쪽 열에 이름이 들어갈 자리가 없다: 피해는 비율로만 */
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 559px) {
+  .dealt__row {
+    grid-template-columns: 20px minmax(0, 1fr) 34px;
+  }
+  .dealt__num {
+    display: none;
+  }
+}
+
 /* ───────────── 동작 줄이기 ─────────────
  * 돌지도 튀지도 번쩍이지도 않고 다 된 모습으로 바로 (시간표도 줄어든다: chest-reel.ts) */
 @media (prefers-reduced-motion: reduce) {

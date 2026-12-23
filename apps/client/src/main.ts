@@ -835,7 +835,10 @@ function showOffers(o: OfferWindow): void {
   // 선택지는 보통 3개, 배포 기도로 4개가 되기도 하고, 거의 다 최대 단계면 그보다 적다. 개수에 맞춰 배치한다
   el.offers.dataset.n = String(o.cards.length);
   offerBtns = o.cards;
-  o.cards.forEach((btn, i) => btn.addEventListener('click', () => pickCard(i, o.adr)));
+  o.cards.forEach((btn, i) => {
+    btn.setAttribute('aria-keyshortcuts', String(i + 1));
+    btn.addEventListener('click', () => pickCard(i, o.adr));
+  });
   el.offers.replaceChildren(...o.cards);
   offerCards = o.offers.map((offer, i) => ({ offer, btn: o.cards[i]! }));
   refreshOfferHints();
