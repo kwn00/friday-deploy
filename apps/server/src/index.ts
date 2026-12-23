@@ -68,7 +68,7 @@ const rooms = new RoomManager((report) => {
 });
 const sessionLimiter = new IpLimiter(10, 0.5);
 /**
- * 정적 파일 요청. 첫 방문은 한 번에 9개(화면 3, 아이콘·매니페스트 3, 서비스 워커와 새 버전 확인 등), 다시 오면 5개쯤이고 거의 304 다.
+ * 정적 파일 요청. 첫 방문은 한 번에 11개(화면 3, 글꼴 2, 아이콘·매니페스트 3, 서비스 워커와 새 버전 확인 등), 다시 오면 5개쯤이고 거의 304 다.
  * 한 공유기 뒤의 스무 명 남짓이 한꺼번에 열어도 걸리지 않을 만큼 두고, 같은 주소에서 반복 요청으로 전송량 한도를 태우는 것을 늦춘다.
  */
 const staticLimiter = new IpLimiter(240, 4);
@@ -107,6 +107,7 @@ const MIME: Record<string, string> = {
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8', // 글꼴의 라이선스 (/fonts/OFL.txt)
 };
 
 function json(res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}): void {

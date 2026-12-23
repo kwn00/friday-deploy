@@ -10,6 +10,8 @@
  * - 우리 화면이 아닌 것(잠든 서버의 임시 화면, 429, 5xx)은 저장하지 않는다
  * - 저장할 줄 모르던 버전(1.0.1)으로 되돌린 화면도 저장하지 않는다 (canKeep)
  * - 옛 버전의 파일은 지운다: 늘 한 벌, 막 바뀐 직후에만 두 벌
+ * - 글꼴은 있으면 좋은 것일 뿐이다: 맨 나중에 담고, 받지 못해도 첫 화면은 저장된다. 첫 화면(html)은 글꼴을 가리키지 않으므로
+ *   assetsOf 에도 들어가지 않는다 (들어가면 글꼴 하나가 없다고 서비스 워커가 저장본 전체를 쓰지 않는다)
  *
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 언제 부를지는 app.ts 가 정한다.
  */
@@ -33,6 +35,11 @@ export interface PageIO {
 /** 첫 화면이 쓰는 /assets/ 파일들 */
 export function assetsOf(html: string): string[] {
   return [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"?#]+)"/g)].map((m) => m[1]!))];
+}
+
+/** CSS 가 쓰는 글꼴들. 빌드하면 이름에 해시가 붙는다 */
+export function fontsOf(css: string): string[] {
+  return [...new Set([...css.matchAll(/url\(["']?(\/assets\/[^)"'?#]+\.woff2)["']?\)/g)].map((m) => m[1]!))];
 }
 
 /** 빌드한 우리 첫 화면인지. 게임 이름처럼 바뀔 수 있는 글자로 가리지 않는다 (바꾼 날 새 화면을 남의 것으로 볼 수 있다) */
@@ -97,9 +104,16 @@ async function keep(io: PageIO, res: Response, html: string, list: readonly stri
   if (html !== before) await store.put('/', res);
   // 막 바뀌었으면 바로 앞 버전의 파일은 한 번 더 둔다: 다른 탭이 옛 첫 화면을 받아 놓고 아직 JS 를 읽는 중일 수 있다 (다음 확인 때 지운다)
   const wanted = new Set(['/', ...list, ...(html === before ? [] : assetsOf(before))]);
+  for (const a of [...wanted]) if (a.endsWith('.css')) for (const f of fontsOf((await (await store.match(a, { ignoreVary: true }))?.text()) ?? '')) wanted.add(f);
   for (const { url } of await store.keys()) {
     const path = new URL(url).pathname;
     if (!wanted.has(path)) await store.delete(path);
+  }
+  // 글꼴: 화면이 이미 받아 둔 것이라 다시 내려받지 않는다 (이름의 해시가 같으면 브라우저가 가진 것을 준다)
+  for (const f of wanted) {
+    if (!f.endsWith('.woff2') || (await store.match(f, { ignoreVary: true }))) continue;
+    const file = await io.fetch(f);
+    if (file.ok && isType(file, 'font/')) await store.put(f, file);
   }
 }
 

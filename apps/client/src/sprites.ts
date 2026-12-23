@@ -295,23 +295,27 @@ export function scaleSprites(set: SpriteSet, k: number): SpriteSet {
   };
 }
 
-/** 화면(HUD, 메뉴)과 같은 글꼴 순서 (style.css 의 --font) */
-const UI_FONT = "'Galmuri11', 'DungGeunMo', 'NeoDunggeunmo', ui-monospace, 'SF Mono', Menlo, Consolas, 'D2Coding', monospace";
-/** 닉네임 글자 크기 (논리 픽셀) */
+/** 화면(HUD, 메뉴)과 같은 글꼴 순서 (style.css 의 --font. 같은지는 font.test.ts 가 본다) */
+const UI_FONT = "'Friday Pixel', 'Galmuri11', 'DungGeunMo', 'NeoDunggeunmo', ui-monospace, 'SF Mono', Menlo, Consolas, 'D2Coding', monospace";
+/** 닉네임 글자 크기 (논리 픽셀). 실제로는 이것에 가장 가까운 12 의 배수로 그린다 */
 const LABEL_SIZE = 7;
+/** 픽셀 글꼴의 격자: 글자 크기가 이것의 배수(기기 픽셀)일 때만 또렷하다 */
+const FONT_GRID = 12;
 
 /**
  * 머리 위 닉네임용 글자 스프라이트.
- * 다른 스프라이트처럼 저해상도로 그려서 키우지 않고, 화면 해상도로 바로 그린다 (HUD 글자와 같은 방식).
- * 한글처럼 획이 많은 글자는 8~10픽셀 격자에서 뭉개져 읽기 어렵고, 기기마다 글꼴이 달라 결과도 들쭉날쭉하기 때문이다.
- * 어두운 테두리를 둘러 적이나 배경 글자 위에서도 읽힌다.
+ * 다른 스프라이트처럼 저해상도로 그려서 키우지 않고, 화면 해상도로 바로 그린다 (HUD 글자와 같은 방식):
+ * 한글은 12픽셀 격자가 있어야 읽히는데, 논리 픽셀로 12 면 캐릭터보다 커진다.
+ * 굵은 글자로 쓰지 않는다: 굵은 글꼴에는 게임 문구의 글자만 있어서 이름 한가운데의 글자가 다른 글꼴로 나온다.
+ * 어두운 테두리를 둘러 적이나 배경 글자 위에서도 읽힌다. 테두리도 글꼴의 픽셀에 맞게 여덟 쪽으로 밀어 찍는다.
  * 닉네임은 서버가 정리한 문자열이고 캔버스에 그리기만 하므로 마크업으로 해석될 일이 없다.
  * @param scale 논리 픽셀 하나가 차지하는 기기 픽셀 수 (돌려주는 스프라이트는 이미 그 크기다. 더 키우지 않는다)
  */
 export function labelSprite(text: string, color: string, scale: number): Sprite {
-  const size = LABEL_SIZE * scale;
-  const edge = Math.max(2, Math.round(scale * 0.75));
-  const font = `bold ${size}px ${UI_FONT}`;
+  const dot = Math.max(1, Math.ceil((LABEL_SIZE * scale) / FONT_GRID - 0.5));
+  const size = FONT_GRID * dot;
+  const edge = Math.max(2, dot);
+  const font = `${size}px ${UI_FONT}`;
   const c = document.createElement('canvas');
   const probe = c.getContext('2d')!;
   probe.font = font;
@@ -320,10 +324,8 @@ export function labelSprite(text: string, color: string, scale: number): Sprite 
   const ctx = c.getContext('2d')!;
   ctx.font = font;
   ctx.textBaseline = 'alphabetic';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = edge * 2;
-  ctx.strokeStyle = '#11111b';
-  ctx.strokeText(text, edge, edge + size);
+  ctx.fillStyle = '#11111b';
+  for (let dx = 0; dx <= edge * 2; dx += dot) for (let dy = 0; dy <= edge * 2; dy += dot) ctx.fillText(text, dx, size + dy);
   ctx.fillStyle = color;
   ctx.fillText(text, edge, edge + size);
   return c;

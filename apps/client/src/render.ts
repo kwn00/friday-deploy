@@ -346,6 +346,8 @@ export class Renderer {
     this.resize();
     window.addEventListener('resize', () => this.resize());
     window.visualViewport?.addEventListener('resize', () => this.resize());
+    // 글꼴이 오기 전에 그린 이름표는 기기의 글꼴이다: 글꼴이 오면 다시 그린다
+    document.fonts.addEventListener('loadingdone', () => this.nameSprites.clear());
   }
 
   /** 화면에 보이는 영역의 크기 (논리 픽셀 = 월드 단위) */
