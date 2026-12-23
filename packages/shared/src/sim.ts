@@ -79,12 +79,12 @@ import {
 import { DEFAULT_STARTER, isStarter, type StarterId } from './content';
 import { DEFAULT_CHARACTER, isCharacter, type CharacterId } from './characters';
 import { ADR_NUMBERS, adrGem, adrHurt, askAdr, canRerollAdr, isYoloBoss, newAdrState, rerollAdr, takeAdr, tickAdr, weaponSlotsOf, type AdrId, type AdrState } from './adr';
-import { CAUSE_REACH, FINALE, FINALE_TIME, causeReady, endWon, finaleWave, newFinale, takeCause, tickFinale, type FinaleState } from './finale';
+import { CAUSE_REACH, FINALE, FINALE_TIME, causeReady, endWon, finaleWave, inWinScene, newFinale, takeCause, tickFinale, type FinaleState } from './finale';
 import { HAZARD_KINDS, brainFor, dropHazards, hitInvuln, interrupt, newThreatClock, pickInvuln, runHazards, spawnThreats, think, tickAlerts, type Brain, type Hazard, type ThreatClock } from './hazards';
 import { raiseGauge, tickRaise } from './raise';
 import { newLog, noteEvo, noteHurt, strike, type Blow, type DealtId, type RunLog } from './report';
 import { newTicketClock, tickTicket, type Ticket, type TicketClock } from './ticket';
-import { Grid, auraRadius, duckState, hatchWatch, insertKey, petPosition, runWeapons, shieldWeapon, updateShots, updateZones } from './combat';
+import { Grid, auraRadius, duckState, hatchWatch, insertKey, newGem, petPosition, runWeapons, shieldWeapon, updateShots, updateZones } from './combat';
 import { curseOf, effectiveStats, extraOfferChanceOf, growthOf, healAmountOf, hitDamage, luckOf, lv, maxHpOf, moveSpeedOf, pickupOf, recoveryOf } from './stats';
 import type { Offer, Snapshot, TicketMsg } from './protocol';
 import { derivedSecret, sfc32, type Rand, type Seed } from './rng';
@@ -980,9 +980,11 @@ export function standUp(world: World, p: Player): void {
  * - 칸이 다 차지 않았으면 먼저 두 번, 확률 1 + 0.3x - 1/운 (x: 짝수 레벨 2, 홀수 레벨 1) 으로 가진 것 하나씩을 넣는다
  * - 나머지는 rarity 를 무게로 겹치지 않게 뽑는다. 3개, 확률 1 - 1/운 으로 4개
  * - 올릴 것이 하나도 없으면(강화를 모두 마쳤다) 선택지 대신 야근 수당(피해량 +2%)을 주고 체력을 가득 채운다 (뱀서는 금화나 닭고기를 준다. 우리 규칙)
- * 모두 비밀 난수로 정한다: 보이는 스폰을 관찰해도 다음 선택지를 알 수 없게
+ * 모두 비밀 난수로 정한다: 보이는 스폰을 관찰해도 다음 선택지를 알 수 없게.
+ * 전면 장애를 이긴 장면이 보이는 동안에는 모아 두었다가, 끝난 틱에 advance 가 다시 부른다 (finale.ts 의 inWinScene)
  */
 function checkLevelUp(world: World, p: Player): void {
+  if (inWinScene(world)) return;
   while (p.offers === null && p.xp >= p.xpNext - 1e-9) {
     p.xp = Math.max(0, p.xp - p.xpNext);
     p.level++;
@@ -1114,12 +1116,16 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
     x = anchor.x + Math.cos(a) * d;
     y = anchor.y + Math.sin(a) * d;
   }
+  const hp =
+    def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? (yolo ? ADR_NUMBERS.yolo.bossHp : 1) : mobGrowth(world));
+  // 없는 칸도 undefined 로 적어 둔다: 적마다 가진 칸이 다르면(보스의 상자, 생각하는 적, 한 번 맞은 적) 틱마다 수천 번 읽는 자리가 느려진다 (서버 CPU)
   const e: Enemy = {
     id: world.nextId++,
     type,
     x,
     y,
-    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? (yolo ? ADR_NUMBERS.yolo.bossHp : 1) : mobGrowth(world)),
+    hp,
+    maxHp: hp,
     spd: world.waveCurse,
     frozen: 0,
     kbTaken: def.kb,
@@ -1129,12 +1135,16 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
     vx: 0,
     vy: 0,
     life: 0,
+    chest: undefined,
+    yolo: yolo ? true : undefined,
+    brain: brainFor(world, type),
+    phase: undefined,
+    immune: undefined,
+    lock: undefined,
     hit: false,
+    dmgTick: 0,
+    critTick: false,
   };
-  e.maxHp = e.hp;
-  if (yolo) e.yolo = true;
-  const brain = brainFor(world, type);
-  if (brain) e.brain = brain;
   world.enemies.push(e);
   return e;
 }
@@ -1301,7 +1311,7 @@ function startGift(world: World, alive: readonly Player[]): void {
     for (let i = 0; i < GIFT.gems; i++) {
       const along = GIFT.from + i * GIFT.step;
       const off = i % 2 === 0 ? -GIFT.zigzag : GIFT.zigzag;
-      world.gems.push({ id: world.nextId++, x: p.x + ux * along - uy * off, y: p.y + uy * along + ux * off, v: 1 });
+      world.gems.push(newGem(world, p.x + ux * along - uy * off, p.y + uy * along + ux * off, 1));
     }
   });
 }
@@ -1617,6 +1627,8 @@ function advance(world: World, dt: number): void {
     p.xp += gained * growthOf(p);
     checkLevelUp(world, p);
   }
+  // 이긴 장면 동안 미룬 레벨업 (그 뒤로 경험치를 더 줍지 않아도 뜨게). 이미 올릴 것이 없으면 아무 일도 없다
+  if (world.solo && world.outageDown !== null) for (const p of pullers) if (p.alive) checkLevelUp(world, p);
 
   // 필드 아이템: 획득 범위 안에 들어온 사람 중 가장 가까운(그리고 그것을 주울 수 있는) 사람이 갖는다
   if (world.items.length > 0) {
@@ -1672,9 +1684,8 @@ function segmentDist(px: number, py: number, ax: number, ay: number, bx: number,
 }
 
 /** 소환물의 통신 번호 (스냅샷마다 찾지 않게) */
-const CANARY = SHOT_KINDS.indexOf('canary');
-const OWL = SHOT_KINDS.indexOf('owl');
-const WATCH = SHOT_KINDS.indexOf('watch');
+const PETS = ['monitoring', 'canary', 'night_owl'] as const;
+const PET_NO = { monitoring: SHOT_KINDS.indexOf('watch'), canary: SHOT_KINDS.indexOf('canary'), night_owl: SHOT_KINDS.indexOf('owl') };
 /** 적과 투사체 종류의 통신 번호. 스냅샷마다 적 수백 마리의 번호를 목록에서 찾지 않게 미리 만들어 둔다 (서버 CPU) */
 const ENEMY_NO = new Map<EnemyId, number>(ENEMY_IDS.map((id, i) => [id, i]));
 const SHOT_NO = new Map<ShotKind, number>(SHOT_KINDS.map((kind, i) => [kind, i]));
@@ -1690,21 +1701,79 @@ const CHEST_REACH = 14;
 /** 경험치 색 단계 (뱀서): 2 이하 파랑, 9 이하 초록, 그 위는 금빛 */
 export const gemTier = (v: number): 0 | 1 | 2 => (v <= 2 ? 0 : v <= 9 ? 1 : 2);
 
+type Row<K extends 'p' | 'e' | 's' | 'g'> = Snapshot[K][number];
+
+/**
+ * 같은 순간의 스냅샷을 여러 사람에게 만들 때 함께 쓰는 줄들. 화면에 보이는 것은 대부분 서로 같은데 사람마다 새로 만들면 넷이 할 때 네 배의 일이 된다.
+ * 줄은 받는 사람과 상관없는 값만 담고, 만든 뒤에는 아무도 고치지 않는다. 월드가 조금이라도 바뀌면(다음 틱, 고르기) 새로 만들어야 한다.
+ * e, s, g 는 world 의 같은 자리의 것이고, 누군가에게 보일 때 처음 만든다. pets 는 산 사람의 소환물이다 (투사체처럼 보낸다)
+ */
+export interface SnapshotRows {
+  p: Row<'p'>[];
+  pets: Row<'s'>[];
+  e: (Row<'e'> | undefined)[];
+  s: (Row<'s'> | undefined)[];
+  g: (Row<'g'> | undefined)[];
+}
+
+export function snapshotRows(world: World): SnapshotRows {
+  const rows: SnapshotRows = { p: [], pets: [], e: [], s: [], g: [] };
+  for (const p of world.players.values()) {
+    // 몸이 없는 사람(관전으로 합류)은 보내지 않는다: 그릴 것이 없다
+    if (p.body) rows.p.push(playerRow(world, p));
+    // 카나리아·부엉이·감시 새: 서버에서는 위치만 계산하는 것이라 world.shots 에 없다
+    // (24시간 모니터링은 감시 새 한 마리만 보낸다. 재료였던 두 새는 진화하면 없어진다)
+    if (!p.alive) continue;
+    for (const w of PETS) {
+      const id = p.pets[w];
+      if (id === undefined || lv(p, w) === 0) continue;
+      const [x, y] = petPosition(world, p, w);
+      rows.pets.push([id, PET_NO[w], x, y, w === 'monitoring' ? 1 : 0]);
+    }
+  }
+  return rows;
+}
+
+function playerRow(world: World, p: Player): Row<'p'> {
+  const ducks = duckState(p);
+  return [
+    p.id,
+    r1(p.x),
+    r1(p.y),
+    p.face,
+    p.alive ? 1 : 0,
+    Math.round((p.hp / maxHpOf(p)) * 100),
+    ducks.n,
+    p.alive && p.shield > 0 ? 1 : 0,
+    ducks.radius,
+    Math.round(ducks.speed * 10),
+    auraRadius(p),
+    p.alive ? p.charges : 0,
+    p.alive && p.iframe > 0 ? 1 : 0,
+    raiseGauge(world, p),
+  ];
+}
+
+// 적·투사체·경험치의 자리는 반올림하지 않고 그대로 둔다: 부호화할 때(codec.ts) 1/4 픽셀 격자로 한 번만 반올림한다
+const enemyRow = (e: Enemy): Row<'e'> => [e.id, ENEMY_NO.get(e.type)!, e.x, e.y, e.hit ? 1 : 0, e.frozen > 0 ? 1 : 0, e.hit ? dmgShown(e.dmgTick) : 0, e.hit && e.critTick ? 1 : 0];
+const shotRow = (s: Shot): Row<'s'> => [s.id, SHOT_NO.get(s.kind)!, s.x, s.y, evolutionOf(s.w) ? 1 : 0];
+const gemRow = (g: Gem): Row<'g'> => [g.id, g.x, g.y, gemTier(g.v)];
+
 /**
  * 플레이어 한 명 시점의 스냅샷. 관심 영역(VIEW_RADIUS) 밖의 정보는 포함하지 않는다.
  * zonesAfter: 이 틱 뒤에 생긴 바닥 영역만 싣는다. 방은 연결마다 마지막으로 보낸 틱을 넘겨, 영역이 한 번씩만 가게 한다.
  * 주지 않으면 이번 틱에 새로 생긴 것만 (월드가 멈춰 틱이 그대로면 아무것도).
  * hazardsSeen: 이미 보낸 위험 구역의 id. 영역과 달리 틱으로 거르지 않는다: 걸어 들어와 가까워진 사람도 그때 받아야 한다.
- * 주지 않으면 가까운 것 모두. 여기에 더하는 것은 보낸 뒤에 방이 한다 (room.ts)
+ * 주지 않으면 가까운 것 모두. 여기에 더하는 것은 보낸 뒤에 방이 한다 (room.ts).
+ * rows: 같은 순간에 여러 사람에게 만들 때 함께 쓰는 줄들 (snapshotRows). 주지 않으면 새로 만든다
  */
-export function buildSnapshot(world: World, pid: number, zonesAfter?: number, hazardsSeen?: ReadonlySet<number>): Snapshot | null {
+export function buildSnapshot(world: World, pid: number, zonesAfter?: number, hazardsSeen?: ReadonlySet<number>, rows: SnapshotRows = snapshotRows(world)): Snapshot | null {
   const me = world.players.get(pid);
   if (!me) return null;
   const v2 = VIEW_RADIUS * VIEW_RADIUS;
   // 관심 영역의 중심: 살아 있으면 캐릭터, 관전 중이면 관전 시점
   const cx = me.alive ? me.x : me.camX;
   const cy = me.alive ? me.y : me.camY;
-  const near = (x: number, y: number): boolean => (x - cx) ** 2 + (y - cy) ** 2 <= v2;
   const snap: Snapshot = {
     t: 'snap',
     tick: world.tick,
@@ -1730,7 +1799,8 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number, ha
       up: me.up,
       adr: me.adr,
     },
-    p: [],
+    // 같은 방의 플레이어는 멀리 있어도 보낸다 (아군 위치는 숨길 정보가 아니고, 미니맵에서 서로를 찾을 수 있어야 한다)
+    p: rows.p,
     e: [],
     s: [],
     z: [],
@@ -1742,55 +1812,21 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number, ha
     h: [],
     i: [],
   };
-  // 같은 방의 플레이어는 멀리 있어도 보낸다 (아군 위치는 숨길 정보가 아니고, 미니맵에서 서로를 찾을 수 있어야 한다)
-  // 몸이 없는 사람(관전으로 합류)은 보내지 않는다: 그릴 것이 없다
-  for (const p of world.players.values()) {
-    if (!p.body) continue;
-    const ducks = duckState(p);
-    snap.p.push([
-      p.id,
-      r1(p.x),
-      r1(p.y),
-      p.face,
-      p.alive ? 1 : 0,
-      Math.round((p.hp / maxHpOf(p)) * 100),
-      ducks.n,
-      p.alive && p.shield > 0 ? 1 : 0,
-      ducks.radius,
-      Math.round(ducks.speed * 10),
-      auraRadius(p),
-      p.alive ? p.charges : 0,
-      p.alive && p.iframe > 0 ? 1 : 0,
-      raiseGauge(world, p),
-    ]);
-  }
   const ev2 = ENEMY_VIEW_RADIUS * ENEMY_VIEW_RADIUS;
-  // 적·투사체·경험치의 자리는 반올림하지 않고 그대로 둔다: 부호화할 때(codec.ts) 1/4 픽셀 격자로 한 번만 반올림한다
-  for (const e of world.enemies) {
+  for (let i = 0; i < world.enemies.length; i++) {
+    const e = world.enemies[i]!;
     const d2 = (e.x - cx) ** 2 + (e.y - cy) ** 2;
     // 전면 장애는 멀리 있어도 모두에게 보낸다 (한 마리뿐이다): 걸음이 느려 금방 멀어지는데, 그때마다 체력 막대가 사라지거나 쓰러진 것으로 보이지 않게
     if (d2 > (EN[e.type].boss ? v2 : ev2) && e.type !== 'outage') continue;
-    snap.e.push([e.id, ENEMY_NO.get(e.type)!, e.x, e.y, e.hit ? 1 : 0, e.frozen > 0 ? 1 : 0, e.hit ? dmgShown(e.dmgTick) : 0, e.hit && e.critTick ? 1 : 0]);
+    snap.e.push((rows.e[i] ??= enemyRow(e)));
     // 보스 체력바: 남은 비율만 (올림: 조금이라도 남았으면 1 이상). 쓰러뜨릴 수 없는 월요일 아침은 뺀다 (전면 장애는 쓰러뜨릴 수 있다)
     if (EN[e.type].boss && (!EN[e.type].killRes || e.type === 'outage')) snap.b.push([e.id, Math.max(1, Math.min(100, Math.ceil((e.hp / (e.maxHp ?? e.hp)) * 100)))]);
   }
-  for (const s of world.shots) if (near(s.x, s.y)) snap.s.push([s.id, SHOT_NO.get(s.kind)!, s.x, s.y, evolutionOf(s.w) ? 1 : 0]);
-  // 카나리아·부엉이·감시 새: 서버에서는 위치만 계산하는 것이라 목록에 없다. 보이는 사람에게 투사체처럼 보낸다
-  // (24시간 모니터링은 감시 새 한 마리만 보낸다. 재료였던 두 새는 진화하면 없어진다)
-  for (const p of world.players.values()) {
-    if (!p.alive) continue;
-    const watch = p.pets.monitoring;
-    if (watch !== undefined && lv(p, 'monitoring') > 0) {
-      const [x, y] = petPosition(world, p, 'monitoring');
-      if (near(x, y)) snap.s.push([watch, WATCH, x, y, 1]);
-    }
-    for (const w of ['canary', 'night_owl'] as const) {
-      const id = p.pets[w];
-      if (id === undefined || lv(p, w) === 0) continue;
-      const [x, y] = petPosition(world, p, w);
-      if (near(x, y)) snap.s.push([id, w === 'canary' ? CANARY : OWL, x, y, 0]);
-    }
+  for (let i = 0; i < world.shots.length; i++) {
+    const s = world.shots[i]!;
+    if ((s.x - cx) ** 2 + (s.y - cy) ** 2 <= v2) snap.s.push((rows.s[i] ??= shotRow(s)));
   }
+  for (const pet of rows.pets) if ((pet[2] - cx) ** 2 + (pet[3] - cy) ** 2 <= v2) snap.s.push(pet);
   // 바닥 영역: 아직 보내지 않은 것 중 조금이라도 보이는 것 (크기만큼 넓게 본다). 한 번만, 남는 시간과 함께 보낸다
   const after = zonesAfter ?? (world.stepped ? world.tick - 1 : world.tick);
   for (const z of world.zones) {
@@ -1816,14 +1852,14 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number, ha
   // 경험치는 화면 바로 바깥(ENEMY_VIEW_RADIUS)까지만 보낸다: 땅에 400 개까지 쌓인다.
   // 일반 적과 같은 범위라, 화면이 스냅샷 중심보다 앞서 갈 때(움직이는 중) 화면 가장자리 몇 픽셀에서 늦게 보일 수 있다
   const tiers: [Snapshot['g'], Snapshot['g'], Snapshot['g']] = [snap.g, [], []];
-  for (const g of world.gems) {
+  for (let i = 0; i < world.gems.length; i++) {
+    const g = world.gems[i]!;
     if ((g.x - cx) ** 2 + (g.y - cy) ** 2 > ev2) continue;
-    const tier = gemTier(g.v);
-    tiers[tier].push([g.id, g.x, g.y, tier]);
+    tiers[gemTier(g.v)].push((rows.g[i] ??= gemRow(g)));
   }
   for (const g of tiers[1]) snap.g.push(g);
   for (const g of tiers[2]) snap.g.push(g);
-  for (const h of world.heals) if (near(h.x, h.y)) snap.h.push([h.id, Math.round(h.x), Math.round(h.y)]);
+  for (const h of world.heals) if ((h.x - cx) ** 2 + (h.y - cy) ** 2 <= v2) snap.h.push([h.id, Math.round(h.x), Math.round(h.y)]);
   // 필드 아이템은 거리와 상관없이 모두에게 보낸다: 찾아가라고 놓는 것이라 숨길 정보가 아니다 (최대 MAX_FIELD_ITEMS + MAX_MAGNETS 개).
   // 보물상자는 미니맵 범위의 두 배 안의 것만 (보스는 가까이서 쓰러지므로 대개 그 안이다. 최대 MAX_CHESTS 개)
   const c2 = (VIEW_RADIUS * 2) ** 2;

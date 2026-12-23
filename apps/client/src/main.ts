@@ -606,7 +606,7 @@ function updateHud(s: Snapshot): void {
   el.hpFill.style.width = `${Math.max(0, (me.hp / me.maxHp) * 100)}%`;
   el.hpText.textContent = `HP ${me.hp}/${me.maxHp}`;
   el.xpFill.style.width = `${Math.min(100, (me.xp / me.xpNext) * 100)}%`;
-  el.lvText.textContent = `Lv.${me.level} · coverage ${Math.floor((me.xp / me.xpNext) * 100)}%`;
+  el.lvText.textContent = `Lv.${me.level} · coverage ${Math.min(100, Math.floor((me.xp / me.xpNext) * 100))}%`;
   el.time.textContent = mmss(s.time);
   el.kills.textContent = `🐛 ${me.kills}`;
   // 관전 안내와 알림은 같은 자리에 뜬다. 쓰러지면 아이템 알림은 치운다 (주울 수도 없다).

@@ -12,13 +12,16 @@ import {
   STAGES,
   STAGE_IDS,
   STAGE_TIME,
+  WIN_SCENE_SECONDS,
   SnapshotDecoder,
   SnapshotEncoder,
   addHazard,
   addPlayer,
   buildSnapshot,
+  closeChest,
   createWorld,
   curseOf,
+  pickOffer,
   setInput,
   spawnEnemy,
   step,
@@ -307,4 +310,78 @@ test('전면 장애는 밀리지도 얼지도 않고, 지우는 무기(git clean
     }
     assert.ok(boss.hp > boss.maxHp! * 0.9, id);
   }
+});
+
+/** 레벨업을 앞둔 채로 전면 장애를 쓰러뜨린 판. at 을 주면 그 시각(초)으로 옮긴 뒤에 쓰러뜨린다. 경험치는 첫 레벨업을 하고도 남을 만큼 발밑에 둔다 */
+function winWith(seed: number, solo: boolean, at?: number): { w: World; p: Player } {
+  const { w, p, boss } = begin(seed, 1, (w) => (w.solo = solo));
+  if (at !== undefined) {
+    w.tick = Math.round(at / DT);
+    w.time = w.tick * DT;
+    w.wave = Math.floor(w.time / 60);
+  }
+  p.up = { console_log: 1 };
+  p.level = 3;
+  p.xp = 0;
+  p.xpNext = 35;
+  boss.phase = 2;
+  boss.hp = 1;
+  boss.immune = undefined;
+  boss.x = p.x + 400; // 상자는 멀리: 상자 창과 섞이지 않게
+  damage(w, boss, 10, p);
+  w.gems = [{ id: w.nextId++, x: p.x + 5, y: p.y, v: 100 }];
+  assert.equal(w.outageDown, w.time);
+  return { w, p };
+}
+
+test('이긴 장면: 혼자 하는 판은 3초 동안 레벨업 창을 미뤘다가, 더 줍지 않아도 모두 이어서 띄운다. 함께 하는 판은 미루지 않는다', () => {
+  const { w, p } = winWith(20, true);
+  let held = 0;
+  run(w, WIN_SCENE_SECONDS - DT, () => void (p.offers === null && held++));
+  assert.equal(held, Math.round(WIN_SCENE_SECONDS / DT) - 1, '장면 동안에는 창이 없고 월드도 멈추지 않는다');
+  assert.deepEqual([p.level, p.offers, p.xp], [3, null, 100], '경험치는 그대로 모아 둔다');
+  assert.deepEqual(w.events.filter((ev) => ev.type === 'offers'), []);
+  run(w, DT);
+  assert.ok(Math.abs(w.time - w.outageDown! - WIN_SCENE_SECONDS) < 1e-6);
+  assert.deepEqual([p.level, p.offerKind, p.offers === null], [4, 'up', false], '3초가 지난 틱에 뜬다');
+  assert.ok(pickOffer(w, p.id, 0));
+  assert.equal(p.level, 5, '남은 레벨도 이어서');
+
+  const coop = winWith(20, false);
+  run(coop.w, DT);
+  assert.ok(coop.p.offers !== null, '함께 하는 판');
+});
+
+test('이긴 장면이 30:00 에 걸리면 마지막 틱에 띄워, 모은 레벨이 결과에서 빠지지 않는다. 창을 고르고 나면 이긴 채로 끝난다', () => {
+  const { w, p } = winWith(21, true, STAGE_TIME - 1);
+  run(w, 1 - 2 * DT);
+  assert.equal(p.offers, null);
+  run(w, DT);
+  assert.ok(p.offers !== null && !w.over && Math.abs(w.time - (STAGE_TIME - DT)) < 1e-6);
+  while (p.offers !== null) assert.ok(pickOffer(w, p.id, 0));
+  assert.equal(p.level, 5);
+  run(w, DT);
+  assert.deepEqual([w.won, w.over, w.time], [true, true, STAGE_TIME]);
+});
+
+test('이긴 장면 동안 쓰러지면 창은 뜨지 않는다. 그동안 주운 상자의 창이 떠 있으면 월드가 멈춰 있어 겹치지 않는다', () => {
+  const dead = winWith(22, true);
+  run(dead.w, 1);
+  dead.p.hp = 0;
+  dead.p.alive = false;
+  for (let i = 0; i < 100; i++) step(dead.w, DT);
+  assert.deepEqual([dead.p.offers, dead.p.level, dead.w.over], [null, 3, true]);
+
+  const { w, p } = winWith(23, true);
+  run(w, 1);
+  p.up = { console_log: 1 };
+  w.items = [{ id: w.nextId++, kind: 'chest', x: p.x, y: p.y, ttl: Infinity, chest: [1, 0, 0, 0] }];
+  run(w, DT);
+  assert.ok(p.opening > 0 && p.offers === null);
+  const tick = w.tick;
+  run(w, 2);
+  assert.deepEqual([w.tick, p.offers], [tick, null], '창을 보는 동안에는 3초도 흐르지 않는다');
+  assert.ok(closeChest(w, p.id));
+  for (let i = 0; i < 60 && p.offers === null; i++) run(w, DT);
+  assert.ok(p.offers !== null && Math.abs(w.time - w.outageDown! - WIN_SCENE_SECONDS) < 1e-6);
 });

@@ -23,18 +23,35 @@ const CELL = 48;
  * 판 내내 칸을 더 넓게 볼 까닭이 없다. 격자에 전면 장애가 들어 있을 때만 그만큼 넓힌다 (Grid)
  */
 const MAX_ENEMY_R = Math.max(...ENEMY_IDS.filter((id) => id !== 'outage').map((id) => EN[id].r));
-const cellKey = (cx: number, cy: number): number => (cx + 32768) * 65536 + (cy + 32768);
+/** 칸 (cx, cy) 의 이름: 16비트씩 붙인 정수 */
+const cellKey = (cx: number, cy: number): number => (cx << 16) | (cy & 0xffff);
+/** 칸을 담는 표의 한 변. 이만큼(1,536px) 떨어진 칸은 같은 자리를 나눠 쓴다 (이름을 견줘 가른다) */
+const SLOTS = 32;
+const slotOf = (cx: number, cy: number): number => (cx & (SLOTS - 1)) * SLOTS + (cy & (SLOTS - 1));
 
+/**
+ * 한 틱의 적을 칸마다 이어 둔 목록. 틱마다 두 번까지 새로 만들고 수백 번 찾으므로, Map 과 칸마다의 배열 대신 정수 배열 셋으로 잇는다 (서버 CPU).
+ * 적의 번호는 enemies 의 자리 + 1 이고 0 은 끝이다. 한 칸 안에서는 enemies 의 차례대로 나온다
+ */
 export class Grid {
-  private cells = new Map<number, Enemy[]>();
+  /** 표의 자리마다 첫 적, 적마다 같은 자리의 다음 적, 적마다 든 칸의 이름 */
+  private readonly head = new Int32Array(SLOTS * SLOTS);
+  private readonly next: Int32Array;
+  private readonly cell: Int32Array;
   private maxR = MAX_ENEMY_R;
-  constructor(enemies: Enemy[]) {
-    for (const e of enemies) {
+  constructor(private readonly enemies: readonly Enemy[]) {
+    this.next = new Int32Array(enemies.length + 1);
+    this.cell = new Int32Array(enemies.length + 1);
+    // 앞에 끼워 넣으므로 뒤의 적부터
+    for (let i = enemies.length; i > 0; i--) {
+      const e = enemies[i - 1]!;
       if (e.type === 'outage') this.maxR = EN.outage.r;
-      const k = cellKey(Math.floor(e.x / CELL), Math.floor(e.y / CELL));
-      const list = this.cells.get(k);
-      if (list) list.push(e);
-      else this.cells.set(k, [e]);
+      const cx = Math.floor(e.x / CELL);
+      const cy = Math.floor(e.y / CELL);
+      const slot = slotOf(cx, cy);
+      this.cell[i] = cellKey(cx, cy);
+      this.next[i] = this.head[slot]!;
+      this.head[slot] = i;
     }
   }
   /** (x, y) 에서 r 안쪽에 몸이 걸치는 살아 있는 적마다 fn. fn 이 true 를 돌려주면 멈춘다 */
@@ -47,9 +64,10 @@ export class Grid {
     const y1 = Math.floor((y + reach) / CELL);
     for (let cx = x0; cx <= x1; cx++) {
       for (let cy = y0; cy <= y1; cy++) {
-        const list = this.cells.get(cellKey(cx, cy));
-        if (!list) continue;
-        for (const e of list) {
+        const cell = cellKey(cx, cy);
+        for (let i = this.head[slotOf(cx, cy)]!; i > 0; i = this.next[i]!) {
+          if (this.cell[i] !== cell) continue;
+          const e = this.enemies[i - 1]!;
           if (e.hp <= 0) continue;
           const rr = r + EN[e.type].r;
           if ((e.x - x) ** 2 + (e.y - y) ** 2 > rr * rr) continue;
@@ -70,9 +88,8 @@ export class Grid {
     const y1 = Math.floor((y + reach) / CELL);
     for (let cx = x0; cx <= x1; cx++) {
       for (let cy = y0; cy <= y1; cy++) {
-        const list = this.cells.get(cellKey(cx, cy));
-        if (!list) continue;
-        for (const e of list) fn(e);
+        const cell = cellKey(cx, cy);
+        for (let i = this.head[slotOf(cx, cy)]!; i > 0; i = this.next[i]!) if (this.cell[i] === cell) fn(this.enemies[i - 1]!);
       }
     }
   }
@@ -209,6 +226,9 @@ export function damage(world: World, e: Enemy, dmg: number, by: Player | undefin
   }
 }
 
+/** 땅에 놓인 경험치 하나. 끌려올 때 쓰는 칸도 처음부터 둔다 (sim.ts 의 spawnEnemy 와 같은 까닭: 모두 같은 모양이어야 훑는 것이 빠르다) */
+export const newGem = (world: World, x: number, y: number, v: number): Gem => ({ id: world.nextId++, x, y, v, to: undefined, sp: undefined, hold: undefined });
+
 /**
  * 경험치를 떨어뜨린다. 땅에는 MAX_GEMS 개까지만 둔다 (스냅샷과 서버 계산이 커지지 않게).
  * 가득 차 있으면, 살아 있는 모두에게서 가장 멀리 있는 경험치 하나를 없애고 그 값을 새로 떨어지는 경험치에 더한다.
@@ -226,7 +246,7 @@ function dropGem(world: World, x: number, y: number, v: number): void {
       return;
     }
   }
-  world.gems.push({ id: world.nextId++, x, y, v });
+  world.gems.push(newGem(world, x, y, v));
 }
 
 /**
@@ -299,7 +319,23 @@ export function addZone(world: World, z: Omit<Zone, 'id' | 'born' | 'w'> & { w?:
   // 이번 틱에 끝난 것(남은 시간 0: 날려 보낸 커밋 등)은 세지 않는다 (틱 끝에 빠진다)
   for (const other of world.zones) if (other.ttl > 0 && other.dmg > 0 === hurts) n++;
   if (n >= (hurts ? MAX_ZONES : MAX_FLASHES)) return null;
-  const zone: Zone = { id: world.nextId++, born: world.tick, w: z.w ?? 'console_log', ...z };
+  const zone: Zone = {
+    id: world.nextId++,
+    kind: z.kind,
+    w: z.w ?? 'console_log',
+    owner: z.owner,
+    x: z.x,
+    y: z.y,
+    r: z.r,
+    aux: z.aux,
+    ttl: z.ttl,
+    dmg: z.dmg,
+    every: z.every,
+    born: world.tick,
+    hit: z.hit,
+    band: z.band,
+    src: z.src,
+  };
   world.zones.push(zone);
   return zone;
 }
@@ -372,6 +408,8 @@ function fire(world: World, p: Player, s: ShotSpec): Shot | null {
     rehit: s.rehit ?? 0,
     hit: new Set(),
     turn: 0,
+    gen: undefined,
+    split: undefined,
   };
   world.shots.push(shot);
   return shot;
@@ -675,7 +713,8 @@ const rehitOf = (w: WeaponId): number => (UPGRADES[w] as WeaponDef).rehit ?? 0.5
 /**
  * 한 플레이어의 무기를 한 틱 돌린다.
  * 쿨다운이 끝난 무기는 쏜다. 겨눌 적이 없어 못 쏜 무기는 쿨다운을 다시 걸지 않고 다음 틱에 다시 본다.
- * 쿨다운이 틱 중간에 끝났으면 넘친 몫을 다음 쿨다운으로 넘겨, 평균 간격이 쿨다운과 같다 (spill)
+ * 쿨다운이 틱 중간에 끝났으면 넘친 몫을 다음 쿨다운으로 넘겨, 평균 간격이 쿨다운과 같다 (spill).
+ * 능력치(effectiveStats)는 쓸 때 구한다: 대개는 쿨다운만 도는 틱이라 쓰지 않는다 (서버 CPU)
  */
 export function runWeapons(world: World, grid: Grid, p: Player, dt: number): void {
   paceCooldowns(p);
@@ -685,10 +724,10 @@ export function runWeapons(world: World, grid: Grid, p: Player, dt: number): voi
 
   for (const w of WEAPON_IDS) {
     if (lv(p, w) === 0) continue;
-    const st = effectiveStats(p, w);
 
     // 쿨다운과 상관없이 계속 붙어 있는 것들
     if (w === 'firewall' || w === 'do_not_disturb') {
+      const st = effectiveStats(p, w);
       // 쿨다운 = 같은 적을 다시 태우는 간격 (뱀서 Garlic). 밀어내지는 않고 약하게 만든다.
       // 다른 쿨다운처럼 틱 중간에 끝난 몫을 넘긴다 (dt 를 넘긴다)
       grid.near(p.x, p.y, st.area, (e) => {
@@ -705,16 +744,16 @@ export function runWeapons(world: World, grid: Grid, p: Player, dt: number): voi
       continue;
     }
     if (w === 'rubber_duck' || w === 'code_review') {
-      runDucks(world, grid, p, w, st, dt);
+      runDucks(world, grid, p, w, effectiveStats(p, w), dt);
       continue;
     }
     if (w === 'canary' || w === 'night_owl') {
       if (p.pets[w] === undefined) p.pets[w] = world.nextId++;
-      runBirds(world, grid, p, w, st, dt);
+      runBirds(world, grid, p, w, effectiveStats(p, w), dt);
       continue;
     }
     if (w === 'monitoring') {
-      runMonitoring(world, grid, p, st, dt);
+      runMonitoring(world, grid, p, effectiveStats(p, w), dt);
       continue;
     }
     // 2단계 인증: 이번 틱에 방패가 한 대를 막았으면 내 둘레(범위 48, 듀얼 모니터는 받지 않는다)의 버그를 때리고 밀쳐 낸다 (0.4.0).
@@ -723,13 +762,14 @@ export function runWeapons(world: World, grid: Grid, p: Player, dt: number): voi
     const shields = w === 'two_factor' || w === 'security_key';
     if (shields && p.parry) {
       p.parry = false;
+      const st = effectiveStats(p, w);
       blast(world, grid, p, w, p.x, p.y, st.area, st.dmg);
     }
     if (shields && p.charges > 0) continue;
     // 커밋 히스토리: 쿨다운은 날리기만 막는다. 발자국은 쿨다운 중에도 남긴다 (0.4.0. 예전에는 날린 뒤 6초 동안 발자국이 끊겨 멈출수록 약했다)
     // 잔디 심기는 날리지 않는다: 심은 자리에서 계속 자란다
     if (w === 'commit_history' || w === 'grass') {
-      runTrail(world, grid, p, w, st, dt, moving, stopped);
+      runTrail(world, grid, p, w, effectiveStats(p, w), dt, moving, stopped);
       continue;
     }
 
@@ -739,6 +779,7 @@ export function runWeapons(world: World, grid: Grid, p: Player, dt: number): voi
       p.cd[w] = cd;
       continue;
     }
+    const st = effectiveStats(p, w);
     // 이번 틱에 쿨다운이 끝나 쐈으면 넘친 몫을 다음 쿨다운에서 뺀다 (평균 간격이 st.cd). 쏠 것이 없으면 0 에 머물러 기다리고,
     // 기다리다 쏘면 다음은 온전한 st.cd 다 (몰아 쏘지 않는다).
     // 2단계 인증은 넘기지 않는다: 다시 채운 뒤에는 방패를 다 쓸 때까지 쿨다운이 멈춰 있어, 다음 쿨다운이 이어서 시작하지 않는다

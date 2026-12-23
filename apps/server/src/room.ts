@@ -29,6 +29,7 @@ import {
   rerollOffers,
   removePlayer,
   setInput,
+  snapshotRows,
   step,
   ticketNow,
   upgradesOf,
@@ -40,6 +41,7 @@ import {
   type RosterPlayer,
   type RunResult,
   type ServerMsg,
+  type SnapshotRows,
   type Player,
   type World,
 } from '@friday-deploy/shared';
@@ -662,9 +664,11 @@ export class Room {
     // (새 선택지가 나온 틱에는 바로 보낸다: 고른 것이 강화 칸에 곧바로 보이게)
     const still = !this.world.stepped && this.world.events.length === 0;
     if (this.flushEvents()) return;
+    // 이 고리 안에서는 월드가 바뀌지 않는다: 줄을 한 번만 만들어 사람마다 나눠 쓴다
+    let rows: SnapshotRows | undefined;
     for (const conn of this.conns.values()) {
       if (still && conn.still >= 0 && ++conn.still < STILL_TICKS) continue;
-      this.sendSnapshot(conn);
+      this.sendSnapshot(conn, (rows ??= snapshotRows(this.world)));
     }
   }
 
@@ -702,10 +706,11 @@ export class Room {
     return false;
   }
 
-  private sendSnapshot(conn: Conn): void {
+  /** rows: 여러 사람에게 같은 순간의 것을 보낼 때 나눠 쓰는 줄들 (sim.ts 의 snapshotRows) */
+  private sendSnapshot(conn: Conn, rows?: SnapshotRows): void {
     if (conn.ws.bufferedAmount > MAX_BUFFERED) return;
     if (conn.ws.readyState !== conn.ws.OPEN) return;
-    const snap = buildSnapshot(this.world, conn.pid, conn.zoneTick, conn.hazSeen);
+    const snap = buildSnapshot(this.world, conn.pid, conn.zoneTick, conn.hazSeen, rows);
     if (!snap) return;
     if (this.userPaused) snap.paused = true;
     snap.ack = Math.max(0, conn.lastSeq);
