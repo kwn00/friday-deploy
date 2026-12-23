@@ -8,6 +8,8 @@ export interface BannerOptions {
   ms?: number;
   /** 더 큰 띠 (30:00) */
   big?: boolean;
+  /** 좋은 소식(초록)이 아니라 경고 (전면 장애의 단계) */
+  alarm?: boolean;
   /** 이 시각(ms)에 뜬다: 보이는 장면은 받은 장면보다 조금 뒤다 */
   at?: number;
 }
@@ -16,6 +18,7 @@ interface Item {
   text: string;
   sub: string;
   big: boolean;
+  alarm: boolean;
   at: number;
   until: number;
 }
@@ -33,7 +36,7 @@ export class Banner {
     if (this.item?.big && !o.big && now < this.item.until) return;
     const at = o.at ?? now;
     this.hide();
-    this.item = { text, sub: o.sub ?? '', big: o.big === true, at, until: at + (o.ms ?? SHOW_MS) };
+    this.item = { text, sub: o.sub ?? '', big: o.big === true, alarm: o.alarm === true, at, until: at + (o.ms ?? SHOW_MS) };
   }
 
   frame(now: number): void {
@@ -51,6 +54,7 @@ export class Banner {
       this.el.append(sub);
     }
     this.el.classList.toggle('fx__banner--big', it.big);
+    this.el.classList.toggle('fx__banner--alarm', it.alarm);
     this.el.classList.remove('hidden');
   }
 

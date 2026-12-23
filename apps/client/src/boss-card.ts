@@ -119,7 +119,7 @@ export class BossCard {
     if (this.bosses.get(id)!.type !== 'outage') return;
     const phase = phaseOf(pct);
     if (phase > this.phase) {
-      this.banner.show(`🚨 ${phase + 1}단계 · ${PHASE_NAME[phase]}`, now, { ms: 1500, at: now + SHOW_LATE });
+      this.banner.show(`🚨 ${phase + 1}단계 · ${PHASE_NAME[phase]}`, now, { ms: 1500, at: now + SHOW_LATE, alarm: true });
       this.host.play('outagePhase');
     }
     this.phase = phase;

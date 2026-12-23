@@ -48,7 +48,7 @@
 
 /* ───────── 보스 이름표 ───────── */
 .fx__card {
-  top: 22%;
+  top: 15%;
   padding: 8px 18px 10px;
   background: linear-gradient(90deg, transparent, rgba(var(--shade-rgb), 0.86) 18%, rgba(var(--shade-rgb), 0.86) 82%, transparent);
   border-block: 2px solid var(--red);
@@ -124,7 +124,7 @@
 
 /* ───────── 띠 ───────── */
 .fx__banner {
-  top: 34%;
+  top: 20%;
   padding: 6px 16px 8px;
   background: rgba(var(--shade-rgb), 0.82);
   border: var(--px) solid var(--green);
@@ -142,6 +142,13 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--text);
+}
+/* 경고: 전면 장애의 단계가 바뀜 */
+.fx__banner--alarm {
+  border-color: var(--orange);
+}
+.fx__banner--alarm strong {
+  color: var(--orange);
 }
 .fx__banner--big {
   width: 100%;
@@ -218,6 +225,16 @@
   display: block;
 }
 
+/* 데스크톱: 왼쪽 아래의 장비 목록 위로 올린다 (style.css 의 1024px 배치). 알림도 그만큼 더 */
+@media (min-width: 1024px) {
+  .fx__bar {
+    bottom: calc(var(--safe-b) + 40px);
+  }
+  .hud__note--toast {
+    translate: 0 calc(var(--toast-lift, 0px) * -2.2);
+  }
+}
+
 /* ───────── 판이 끝나는 장면: 화면 전체 ───────── */
 .scene {
   position: fixed;
@@ -227,6 +244,18 @@
 }
 .scene p {
   margin: 0;
+}
+
+/* 장면이 도는 동안(문서 뿌리의 in-scene) 알림과 안내, 세던 숫자는 치운다. 이긴 장면에서는 미니맵과 장비 목록도 */
+.in-scene .hud__note,
+.in-scene .hud__guide,
+.in-scene .fx__count {
+  visibility: hidden;
+}
+.in-scene--win .hud__map,
+.in-scene--win .hud__loadout {
+  opacity: 0;
+  transition: opacity 0.4s;
 }
 
 /* 쓰러짐: 캔버스는 CSS 로 확대되고 흑백이 된다 (death-scene.ts). 그 위에 동그라미와 스택 추적 */
@@ -339,6 +368,12 @@
     line-height: 56px;
   }
 }
+/* 세로로 짧은 화면: 기록이 가운데의 내 캐릭터를 덮지 않게 위로 */
+@media (max-height: 820px) {
+  .win__box {
+    top: 14%;
+  }
+}
 /* 낮은 가로 화면: 위에서부터 붙인다 */
 @media (max-height: 460px) {
   .fx__card {
@@ -348,10 +383,21 @@
     top: 8%;
   }
   .fx__banner {
-    top: 24%;
+    top: 14%;
   }
+  /* 제목은 위의 막대들 아래에, 기록은 왼쪽 아래 구석에 */
   .win__box {
-    top: 8%;
+    top: 66px;
+  }
+  .win__title {
+    font-size: 36px;
+    line-height: 40px;
+  }
+  .win__log {
+    position: fixed;
+    left: calc(var(--safe-l) + 12px);
+    bottom: calc(var(--safe-b) + 12px);
+    margin: 0;
   }
   .death__trace {
     top: auto;

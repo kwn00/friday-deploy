@@ -27,6 +27,7 @@ export function deathScene(f: EndFacts, stage: SceneStage): EndScene | null {
   overlay.replaceChildren(white, ring, box);
   overlay.classList.add('scene--death');
   overlay.classList.remove('hidden');
+  document.documentElement.classList.add('in-scene');
   sound.playMusic(null);
   const culprit = monday ? null : culpritOf(f.last, f.killer);
   ring.style.display = 'none';
@@ -50,6 +51,7 @@ export function deathScene(f: EndFacts, stage: SceneStage): EndScene | null {
       }
       if (k.lines !== shown) {
         shown = k.lines;
+        box.style.visibility = shown > 0 ? 'visible' : 'hidden';
         lines.forEach((l, i) => (l.style.visibility = i < shown ? 'visible' : 'hidden'));
       }
       return k.done;
@@ -61,6 +63,7 @@ export function deathScene(f: EndFacts, stage: SceneStage): EndScene | null {
       overlay.replaceChildren();
       overlay.classList.remove('scene--death');
       overlay.classList.add('hidden');
+      document.documentElement.classList.remove('in-scene');
     },
   };
 }

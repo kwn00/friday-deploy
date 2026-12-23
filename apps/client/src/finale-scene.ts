@@ -74,6 +74,19 @@ export class FinaleView implements WorldLayer {
       v.ctx.fillRect(0, 0, v.ctx.canvas.width, v.ctx.canvas.height);
       v.ctx.globalAlpha = 1;
     }
+    // 30:00 뒤 월요일 아침이 오기까지: 화면 아래에서 아침빛이 올라왔다가 사그라든다
+    const left = this.partyUntil - v.now;
+    if (left > 0) {
+      const { width, height } = v.ctx.canvas;
+      const sky = v.ctx.createLinearGradient(0, height, 0, height * 0.15);
+      sky.addColorStop(0, '#fab387');
+      sky.addColorStop(0.45, 'rgba(249,226,175,0.45)');
+      sky.addColorStop(1, 'rgba(249,226,175,0)');
+      v.ctx.globalAlpha = 0.6 * Math.min(1, left / 1500, (PARTY_MS - left) / 900);
+      v.ctx.fillStyle = sky;
+      v.ctx.fillRect(0, 0, width, height);
+      v.ctx.globalAlpha = 1;
+    }
     const was = this.shown;
     this.shown = v.curr;
     if (was && was !== v.curr && crossed(was.time, v.curr.time, STAGE_TIME)) this.deploy(was, v);
@@ -122,6 +135,7 @@ export function winScene(f: EndFacts, stage: SceneStage): EndScene | null {
   overlay.replaceChildren(light, sun, box);
   overlay.classList.add('scene--win');
   overlay.classList.remove('hidden');
+  document.documentElement.classList.add('in-scene', 'in-scene--win');
   renderer.purge(f.last.e, f.last.view[0], f.last.view[1], f.now);
   renderer.whiteout(f.now);
   renderer.shake(DEPLOY_SHAKE, f.now);
@@ -139,6 +153,7 @@ export function winScene(f: EndFacts, stage: SceneStage): EndScene | null {
       title.style.transform = `scale(${k.scale.toFixed(3)})`;
       if (k.lines !== shown) {
         shown = k.lines;
+        log.style.visibility = shown > 0 ? 'visible' : 'hidden';
         lines.forEach((l, i) => (l.style.visibility = i < shown ? 'visible' : 'hidden'));
       }
       return k.done;
@@ -149,6 +164,7 @@ export function winScene(f: EndFacts, stage: SceneStage): EndScene | null {
       overlay.replaceChildren();
       overlay.classList.remove('scene--win');
       overlay.classList.add('hidden');
+      document.documentElement.classList.remove('in-scene', 'in-scene--win');
     },
   };
 }

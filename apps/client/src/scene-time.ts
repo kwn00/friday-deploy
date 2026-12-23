@@ -76,7 +76,7 @@ export function winFrame(t: number, calm: boolean): WinFrame {
     sun: easeOut(over(t, 500, 2600)),
     title: t >= 260,
     // 크게 나왔다가 제 크기로 떨어진다 (도장을 찍듯이)
-    scale: 1 + 1.4 * (1 - easeOut(pop)),
+    scale: 1 + 0.5 * (1 - easeOut(pop)),
     lines: WIN_LOG.filter((at) => t >= at).length,
     done: t >= WIN_MS,
   };

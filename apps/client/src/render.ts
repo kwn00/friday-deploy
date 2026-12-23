@@ -153,6 +153,8 @@ interface Doomed {
 }
 /** 화면 위로 내리는 것(눈 등)의 최대 개수 (큰 화면에서도 이 이상 늘리지 않는다) */
 const MAX_FLAKES = 160;
+/** 이긴 순간의 종이 가루 (화면 넓이 1만 논리 픽셀당 개수) */
+const PARTY_DENSITY = 9;
 
 /** 내리는 것 하나 (화면 좌표, 논리 픽셀) */
 interface Flake {
@@ -775,6 +777,7 @@ export class Renderer {
       if (last) this.whiteout(now + wait);
     }
     this.shake(last ? [6, 700] : SHAKE_BOSS, now);
+    if (this.calm) return;
     // 이번에 새로 놓인 상자 가운데 보스가 있던 자리의 것
     const had = new Set(prev.i.map((it) => it[0]));
     for (const it of next.i) {
@@ -1043,7 +1046,8 @@ export class Renderer {
       ctx.drawImage(shadow, px - (shadow.width >> 1), py + 7 * S - (shadow.height >> 1));
       // 피해를 받지 않는 동안에는 깜빡인다: 되살아난 직후(p[7])는 느리게, 맞은 직후(p[12])는 빠르게.
       // 동작 줄이기 설정에서는 반투명으로만
-      if (p[7]) ctx.globalAlpha = this.calm ? 0.6 : Math.floor(now / 90) % 2 ? 0.35 : 0.9;
+      if (this.party) ctx.globalAlpha = 1;
+      else if (p[7]) ctx.globalAlpha = this.calm ? 0.6 : Math.floor(now / 90) % 2 ? 0.35 : 0.9;
       else if (p[12]) ctx.globalAlpha = this.calm ? 0.6 : Math.floor(now / 50) % 2 ? 0.2 : 1;
       const body = this.spr.dev[this.charOf(p[0])][face < 0 ? 'l' : 'r'][frame]!;
       // 이긴 순간에는 모두 제자리에서 뛴다 (사람마다 박자를 어긋나게)
@@ -1134,7 +1138,9 @@ export class Renderer {
     this.drawZones(zoneCtx, false);
 
     // 관전 중인 나: 시점 자리에 반투명한 유령으로 그린다 (내 화면에만 보인다. 다른 사람에게는 보내지 않는다)
-    if (!curr.me.alive) {
+    const tomb = spotOf(curr.me.id);
+    // 막 쓰러져 시점이 아직 내 묘비 위에 있으면 그리지 않는다 (묘비와 겹쳐 뭉개진다)
+    if (!curr.me.alive && !(tomb && Math.hypot(tomb[0] - cx, tomb[1] - cy) < 14)) {
       const drift = curr.view[0] - prev.view[0];
       if (Math.abs(drift) > 0.05) this.ghostFace = drift < 0 ? 'l' : 'r';
       const moving = Math.abs(drift) + Math.abs(curr.view[1] - prev.view[1]) > 0.2;
@@ -1282,7 +1288,8 @@ export class Renderer {
         const grow = this.calm ? 1 : 1 + 0.4 * (k / 0.3);
         const w = Math.round(p.ghost.width * grow);
         const h = Math.round(p.ghost.height * grow);
-        ctx.globalAlpha = 1 - k / 0.3;
+        // 떼로 쓰러지면 이 흰 모양도 붉은 자리를 덮는다: 예고 공격이 떠 있는 동안에는 무기 영역처럼 옅게
+        ctx.globalAlpha = (1 - k / 0.3) * (p.boss ? 1 : this.dim);
         ctx.drawImage(p.ghost, X - (w >> 1), Y - (h >> 1), w, h);
       }
       // 고리
@@ -1445,7 +1452,8 @@ export class Renderer {
    * 카메라가 움직이면 절반만큼 따라 밀려서(시차) 멀리 있는 것처럼 보인다. "동작 줄이기"가 켜져 있으면 그리지 않는다.
    */
   private drawWeather(camX: number, camY: number, dt: number): void {
-    const w = this.party ? THEMES.newyear.weather : this.theme.weather;
+    // 이긴 순간에는 새해 테마의 종이 가루를 평소보다 훨씬 많이
+    const w = this.party && THEMES.newyear.weather ? { ...THEMES.newyear.weather, density: PARTY_DENSITY } : this.theme.weather;
     if (!w || this.calm) return;
     const { ctx, pxW, pxH } = this;
     const S = this.scale;
@@ -2093,12 +2101,12 @@ export class Renderer {
       return;
     }
     if (id === 'outage') {
-      // 전면 장애: 경보등의 빛줄기 둘이 바닥을 돌며 훑는다 (장식이다: 맞는 것은 붉은 테두리 안뿐이라 더 어둡고 흐린 색으로)
+      // 전면 장애: 경보등의 빛줄기 둘이 바닥을 돌며 훑는다. 장식이라 붉은색이 아니라 옅은 주황이다: 붉으면 맞는 자리(도는 광선)로 보인다
       const spin = this.calm ? 0.6 : now / 620;
-      ctx.fillStyle = '#e64553';
+      ctx.fillStyle = '#fab387';
       for (let i = 0; i < 2; i++) {
         const a = spin + i * Math.PI;
-        for (const [half, alpha] of [[0.34, 0.07], [0.2, 0.08]] as const) {
+        for (const [half, alpha] of [[0.3, 0.05], [0.17, 0.06]] as const) {
           ctx.globalAlpha = alpha;
           ctx.beginPath();
           ctx.moveTo(X, Y);
@@ -2107,6 +2115,7 @@ export class Renderer {
           ctx.fill();
         }
       }
+      ctx.fillStyle = '#e64553';
       ctx.globalAlpha = 0.1 + (this.calm ? 0.04 : 0.05 * Math.sin(now / 150));
       this.circle(X, Y, r * 1.9 * S);
       ctx.fill();
