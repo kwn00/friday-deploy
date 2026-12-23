@@ -2289,7 +2289,7 @@ const pendingInvite = invited ?? normalizeRoomCode(tab.get(INVITE_STORE));
 if (pendingInvite) {
   el.code.value = pendingInvite;
   paintInvited({ solo: el.solo, join: el.join }, pendingInvite);
-  setStatus(`초대받은 방 ${pendingInvite} · 닉네임은 비워 둬도 돼요`, true);
+  setStatus(`초대받은 방 ${pendingInvite} · 닉네임은 비워도 돼요`, true);
 }
 // 처음 온 사람에게는 고친 것의 목록을 띄우지 않고, 초대받은 사람에게는 다음에 올 때 띄운다 (first-visit.ts)
 const unseen = unseenReleases(store.get('seenVersion'));
