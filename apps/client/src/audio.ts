@@ -119,8 +119,9 @@ export class Sound implements ThemeTarget {
     this.musicBus.connect(comp);
     this.noise = noiseBuffer(ctx);
     this.ctx = ctx;
-    // 지난 오디오에서 울리던 소리의 기록과 곡의 위치는 새 오디오에서 의미가 없다
+    // 지난 오디오에서 울리던 소리의 기록과 곡의 위치, 다음 심장 소리의 시각은 새 오디오에서 의미가 없다 (시계가 0 부터 다시 간다)
     this.playing.clear();
+    this.heartAt = 0;
     this.songId = null;
     if (!this.timer) this.timer = window.setInterval(() => this.schedule(), 25);
   }

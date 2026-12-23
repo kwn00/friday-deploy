@@ -127,3 +127,42 @@ test('알림: 한꺼번에 많이 와도 줄은 길어지지 않고, 한참 멈�
   u.push('업적 2', 'item', { pinned: true }, 0);
   assert.equal(u.at(60_000), null);
 });
+
+test('알림: 상자 창이 가리는 동안은 시계가 서고, 창이 닫히면 처음부터 다 보여 준다. 그사이에 온 알림도 차례를 지킨다 (1.2.0)', () => {
+  const t = new Toasts();
+  t.push('다음 상자에서 진화', 'item', { pinned: true, key: 'ready:debugger' }, 0);
+  t.hold(true, 500);
+  t.hold(true, 900); // 거듭 불러도 처음 가린 때부터
+  t.drop('ready:debugger', 500);
+  assert.equal(t.at(600), null, '상자를 열었으니 지난 말이다');
+  t.push('첫 진화', 'item', { pinned: true }, 2000);
+  t.push('야근 전사', 'item', { pinned: true }, 2500);
+  t.push('피자', 'item', {}, 2600);
+  assert.equal(t.at(9000)!.text, '첫 진화', '창 뒤에서 지나가지 않는다');
+  t.hold(false, 20_000);
+  assert.deepEqual(t.at(20_000), { text: '첫 진화', kind: 'item', left: TOAST_QUEUED_MS });
+  assert.equal(t.at(20_000 + TOAST_QUEUED_MS)!.text, '야근 전사', '오래 가려져 있었어도 늦은 소식으로 버리지 않는다');
+  assert.equal(t.at(20_000 + 2 * TOAST_QUEUED_MS + 100)?.text, undefined, '보통 알림은 3초 넘게 기다렸으니 버린다');
+  t.hold(false, 30_000);
+  t.push('다음', 'item', {}, 30_000);
+  assert.equal(t.at(30_000)!.left, TOAST_MS, '걷힌 뒤에는 보통대로');
+});
+
+test('알림: 가려지기 전에 떠 있던 알림은 남은 시간만큼만 더 보인다', () => {
+  const t = new Toasts();
+  t.push('보물상자가 떨어졌어요', 'item', {}, 0);
+  t.hold(true, 1000);
+  t.hold(false, 5000);
+  assert.equal(t.at(5000)!.left, TOAST_MS - 1000);
+  assert.equal(t.at(4000 + TOAST_MS), null);
+  // 거의 다 본 알림은 창이 닫힌 뒤에 깜빡이지 않는다
+  t.push('자석', 'item', {}, 9000);
+  t.hold(true, 9000 + TOAST_MS - 100);
+  t.hold(false, 20_000);
+  assert.equal(t.at(20_000), null);
+  t.push('동료', 'peer', { key: 'peer1' }, 20_000);
+  t.push('다른 것', 'item', { pinned: true, key: 'ready:a' }, 20_000);
+  t.drop('ready:b', 20_000);
+  t.drop('peer1', 20_000);
+  assert.equal(t.at(20_000)!.text, '다른 것', '치운 자리는 바로 다음 것이 받는다');
+});

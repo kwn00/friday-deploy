@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { freshKey, offerKeyOf } from './focus-nav';
+import { OFFER_GUARD_MS, freshKey, guardUntil, offerKeyOf } from './focus-nav';
 
 const at = (code: string, count: number, focused: number, columns: number): number | null => {
   const k = offerKeyOf(code, count, focused, columns);
@@ -34,4 +34,24 @@ test('키보드로 고르기: 되풀이 입력과 브라우저 단축키는 받�
   const key = { repeat: false, ctrlKey: false, metaKey: false, altKey: false };
   assert.equal(freshKey(key), true);
   for (const k of ['repeat', 'ctrlKey', 'metaKey', 'altKey'] as const) assert.equal(freshKey({ ...key, [k]: true }), false, k);
+});
+
+test('누르기 막기: 막는 동안 이어 누르면 그만큼 더 막고, 1초(결정은 1.5초)를 넘기지 않는다. 막지 않는 때의 누르기는 아무것도 바꾸지 않는다', () => {
+  /** 창이 0 에 뜨고 gap 마다 누를 때, 처음으로 받아들여지는 누르기의 때 */
+  const picked = (gap: number, adr: boolean): number => {
+    let ready = OFFER_GUARD_MS;
+    for (let t = gap; ; t += gap) {
+      if (t >= ready) return t;
+      ready = guardUntil(0, ready, t, adr);
+    }
+  };
+  for (const gap of [130, 170, 220, 300]) {
+    assert.ok(picked(gap, false) >= 1000 && picked(gap, false) < 1000 + gap, `레벨업 ${gap}: ${picked(gap, false)}`);
+    assert.ok(picked(gap, true) >= 1500 && picked(gap, true) < 1500 + gap, `결정 ${gap}: ${picked(gap, true)}`);
+  }
+  // 한 번 잘못 누른 것은 짧게만 늘고, 손을 뗐다가 고르는 사람은 기다리지 않는다
+  assert.equal(guardUntil(0, 400, 20, false), 400);
+  assert.equal(guardUntil(0, 400, 200, false), 550);
+  assert.equal(guardUntil(0, 400, 401, false), 400);
+  assert.equal(guardUntil(0, 400, 5000, true), 400);
 });

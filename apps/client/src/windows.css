@@ -83,6 +83,11 @@
   .offer:hover::before {
     background: var(--yellow);
   }
+  /* 결정 카드는 아이콘이 왼쪽 위에 있다: 가리지 않게 오른쪽 위로 */
+  .offer--adr::before {
+    right: 0;
+    left: auto;
+  }
 }
 
 /* 진화할 준비가 된 무기 칸: 금빛으로 뛴다 */

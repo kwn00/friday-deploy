@@ -89,6 +89,52 @@ test('쓰러진 나의 안내: 살리는 사람과 찬 만큼. 다 차기 전에
   assert.deepEqual([0, 1, 4, 7].map(gaugePct), [0, 10, 50, 90]);
 });
 
+test('살리던 동료가 카드를 고르는 동안: 곁에 있어도 게이지가 줄면 살리는 중이라고 하지 않는다. 다 고르거나 다른 동료가 오면 바로 풀린다', () => {
+  const { w, ps, snap } = world(3);
+  const [a, b, c] = ps as [Player, Player, Player];
+  c.x = 2000;
+  fell(b);
+  const watch = new RaiseWatch();
+  const line = (): string => {
+    const s = snap(b);
+    watch.update(s);
+    return spectateLine(s, names, watch.stuck(b.id));
+  };
+  const run = (seconds: number): string[] => {
+    const seen: string[] = [];
+    for (let t = 0; t < seconds - 1e-6; t += DT) {
+      tick(w);
+      const now = line();
+      if (seen.at(-1) !== now) seen.push(now);
+    }
+    return seen;
+  };
+  line();
+  assert.ok(run(1.2).every((s) => /살리는 중/.test(s)));
+  // 고르는 사람은 세지 않는다 (게이지 한 칸이 줄 때까지는 모른다)
+  a.offers = ['regex'];
+  const choosing = run(2);
+  assert.match(choosing[0]!, /살리는 중/);
+  assert.ok(choosing.slice(1).length > 0 && choosing.slice(1).every((s) => /^지우 님이 카드 고르는 중( \d+%)?$/.test(s)), choosing.join(' / '));
+  assert.equal(watch.stuck(b.id), true);
+  // 다른 동료가 곁에 오면 그 순간부터 살리는 중이다
+  c.x = b.x + 60;
+  assert.match(run(DT)[0]!, /살리는 중/);
+  c.x = 2000;
+  assert.match(run(1).at(-1)!, /카드 고르는 중/);
+  // 다 골랐다: 한 칸 오르면 풀린다
+  a.offers = null;
+  assert.match(run(0.7).at(-1)!, /지우 님이 살리는 중/);
+  // 곁을 떠나서 준 것은 고르는 것이 아니고, 돌아오면 바로 살리는 중이다
+  a.x = 1000;
+  assert.match(run(1).at(-1)!, /동료가 곁에 오면/);
+  a.x = b.x + 60;
+  assert.match(run(DT)[0]!, /살리는 중/);
+  b.alive = true;
+  line();
+  assert.equal(watch.stuck(b.id), false);
+});
+
 test('살릴 수 있는 때: 서 있는 사람이 있고 30분 전일 때만 (혼자 쓰러진 화면에 살리기 표시가 남지 않는다)', () => {
   const { w, ps, snap } = world(2);
   const [a, b] = ps as [Player, Player];

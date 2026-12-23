@@ -63,7 +63,7 @@ import { TicketView } from './ticket-draw';
 import { newlyReady, readyMaterials, readyText } from './evolve';
 import { EvolveView } from './evolve-draw';
 import { newsOnVisit } from './first-visit';
-import { freshKey, offerKeyOf } from './focus-nav';
+import { OFFER_GUARD_MS, freshKey, guardUntil, offerKeyOf } from './focus-nav';
 import { Input } from './input';
 import { sendInvite, takeInvite, type InviteData } from './invite';
 import { keptOnRestart, resultHead } from './result';
@@ -226,7 +226,8 @@ const ring = (id: SfxId, pitch?: number): void => {
   haptics.play(id);
 };
 const finaleView = new FinaleView({ count: $('finale-count'), banner: el.banner, toast: say, play: ring, renderer });
-const tickets = new TicketView({ toast: say, play: ring });
+// 쓰러져 있으면 티켓 알림과 화살표가 없다: 소리와 진동만 나면 나를 부르는 소리로 들린다
+const tickets = new TicketView({ toast: say, play: (id: SfxId, pitch?: number) => void (myAlive && ring(id, pitch)) });
 const raises = new RaiseView({ toast: say, nameOf: (pid) => roster.find((p) => p.id === pid)?.name });
 const evolves = new EvolveView();
 for (const layer of [finaleView, tickets, raises, evolves]) renderer.addLayer(layer);
@@ -298,12 +299,14 @@ let offerKey = 0;
  * 화면을 누르던 손가락이 카드를 골라 버리지 않게. 그동안은 카드를 흐리게 둔다 (style.css 의 .levelup--guard)
  */
 let offersReadyAt = 0;
-const OFFER_GUARD_MS = 400;
+/** 막기 시작한 때. 막는 동안 또 누르면 받는 때가 조금씩 미뤄지는데 (focus-nav.ts 의 guardUntil), 여기서부터 세어 끝이 있다 */
+let guardedAt = 0;
 /** 지금 화면을 누르고 있는 손가락들과, 그 가운데 카드가 뜨기 전부터 누르고 있던 것 */
 const pressing = new Set<number>();
 const pressedBefore = new Set<number>();
 function guardOffers(): void {
-  offersReadyAt = performance.now() + OFFER_GUARD_MS;
+  guardedAt = performance.now();
+  offersReadyAt = guardedAt + OFFER_GUARD_MS;
   for (const id of pressing) pressedBefore.add(id);
   el.levelup.classList.add('levelup--guard');
 }
@@ -313,6 +316,7 @@ window.addEventListener(
   (e) => {
     pressing.add(e.pointerId);
     pressedBefore.delete(e.pointerId);
+    offersReadyAt = guardUntil(guardedAt, offersReadyAt, performance.now(), offerKey >= 1000 && !el.levelup.classList.contains('hidden'));
   },
   { capture: true, passive: true },
 );
@@ -624,7 +628,7 @@ function updateHud(s: Snapshot): void {
     if (menuOpen) renderPauseItems();
     // 보물상자를 열면 진화할 무기 (재료가 모두 갖춰졌다. 1개짜리 상자는 진화 하나만 하므로 여럿이면 차례로)
     const ready = readyMaterials(me.up);
-    if (phase === 'playing' && me.alive) for (const id of newlyReady(me.up, toldReady)) toast(readyText(id), 'item', { pinned: true });
+    if (phase === 'playing' && me.alive) for (const id of newlyReady(me.up, toldReady)) toast(readyText(id), 'item', { pinned: true, key: `ready:${id}` });
     // 무기 칸, 패시브 칸을 따로 묶는다 (각각 최대 6개). 좁은 화면에서는 묶음마다 줄을 바꿔 무기와 패시브가 섞이지 않게 한다
     const chip = (id: UpgradeId, level: number): HTMLElement => {
       const def = UPGRADES[id];
@@ -671,11 +675,24 @@ function toast(text: string, kind: ToastKind = 'item', opts: ToastOptions = {}):
 /** 지금 차례인 알림을 그리고, 바뀔 때 다시 그린다 */
 function drawToast(): void {
   window.clearTimeout(toastTimer);
-  const cur = toasts.at(performance.now());
+  // 창에 가려진 동안에는 치워 두고 시계도 세운다 (holdToasts)
+  const cur = toastsHeld ? null : toasts.at(performance.now());
   el.toast.classList.toggle('hidden', cur === null);
   if (!cur) return;
   if (el.toast.textContent !== cur.text) el.toast.textContent = cur.text;
   toastTimer = window.setTimeout(drawToast, Math.ceil(cur.left) + 1);
+}
+
+/**
+ * 혼자 하는 판에서 창(상자, 레벨업, 결정, 메뉴)이 떠 있으면 알림은 어두운 배경 뒤에서 읽히지 않고 지나간다: 창이 닫힌 뒤에 보여 준다 (첫 진화로 열린 캐릭터의 소식이
+ * 그렇게 사라졌다). 월드도 멈춰 있어서 늦은 말이 되지 않는다. 함께 하는 판은 창이 떠 있어도 판이 가므로 그대로 흐른다
+ */
+let toastsHeld = false;
+function holdToasts(on: boolean): void {
+  if (on === toastsHeld) return;
+  toastsHeld = on;
+  toasts.hold(on, performance.now());
+  drawToast();
 }
 
 /** 이번 판에서 이미 알린 필드 아이템들, 그리고 직전의 내 백업 수 (새 판이 시작되면 비운다) */
@@ -865,7 +882,8 @@ function clearStamp(): void {
 /** 고르는 창에서 누른 키 (focus-nav.ts). 쓰는 키면 true */
 function offerKeydown(e: KeyboardEvent): boolean {
   const act = offerKeyOf(e.code, offerBtns.length, offerBtns.indexOf(document.activeElement as HTMLButtonElement), columnsOf(offerBtns));
-  if (!act) return false;
+  // Ctrl+R, Cmd+1 같은 브라우저의 단축키는 막지 않고 넘긴다
+  if (!act || e.ctrlKey || e.metaKey || e.altKey) return false;
   // 방향키가 카드 목록을 스크롤하지 않게. 막 떠서 아직 누름을 받지 않는 동안의 키도 여기서 버린다
   e.preventDefault();
   if (!freshKey(e) || rerollWait || stampTimer || performance.now() < offersReadyAt) return true;
@@ -1470,7 +1488,8 @@ function goalLine(r: RunResult, unranked?: UnrankedReason): Goal | null {
  * 쓰러지는 순간에는 조이스틱을 잡고 있거나 키를 두드리고 있다: 그 손이 결과를 보기도 전에 버튼을 누르지 않게 (선택창의 guardOffers 와 같다)
  */
 function guardResult(): void {
-  offersReadyAt = performance.now() + OFFER_GUARD_MS;
+  guardedAt = performance.now();
+  offersReadyAt = guardedAt + OFFER_GUARD_MS;
   for (const id of pressing) pressedBefore.add(id);
   el.overBody.scrollTop = 0;
   (el.retry.classList.contains('hidden') ? el.home : el.retry).focus({ preventScroll: true });
@@ -1754,6 +1773,9 @@ function onMessage(msg: ServerMsg): void {
       // 상자 창(또는 띠)이 보여 주면 거기서 끝이고, 아니면 예전처럼 알림 한 줄: 그때는 멈춰 있을 월드를 바로 풀어 준다
       // 상자가 열렸으면 서버에서는 고르던 것이 끝났다: 이쪽 시계가 늦어 남아 있던 선택창은 치운다 (상자 창 아래에 겹치지 않게)
       hideLevelup();
+      // '다음 보물상자에서 …로 진화!' 는 그 상자를 열었으니 지난 말이다
+      for (const id of msg.items) if (evolutionOf(id)) toasts.drop(`ready:${id}`, performance.now());
+      drawToast();
       if (phase === 'playing' && !chest.show(msg, mode === 'solo', performance.now())) {
         if (mode === 'solo') net.sendOpened();
         // 진화는 덮이지 않게 (첫 진화는 바로 다음 스냅샷에서 업적 알림이 이어진다)
@@ -2242,6 +2264,8 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  // Ctrl+P(인쇄), Cmd+M(창 내리기) 같은 브라우저의 단축키는 게임의 키가 아니다
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'Escape' || e.code === 'KeyP') {
     if (phase !== 'playing') return;
     e.preventDefault();
@@ -2422,6 +2446,7 @@ function frame(now: number): void {
     bossCard.frame(now, covered);
     finaleView.frame(now);
   }
+  holdToasts(phase === 'playing' && mode === 'solo' && (chest.isOpen || menuOpen || !el.levelup.classList.contains('hidden')));
   if (ending?.scene.frame(now, dt)) finishEnding();
   if (!el.levelup.classList.contains('hidden')) {
     // 누름을 받기 시작하면 카드를 밝힌다
