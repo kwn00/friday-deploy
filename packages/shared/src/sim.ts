@@ -79,7 +79,7 @@ import {
 import { DEFAULT_STARTER, isStarter, type StarterId } from './content';
 import { DEFAULT_CHARACTER, isCharacter, type CharacterId } from './characters';
 import { ADR_NUMBERS, adrGem, adrHurt, askAdr, canRerollAdr, isYoloBoss, newAdrState, rerollAdr, takeAdr, tickAdr, weaponSlotsOf, type AdrId, type AdrState } from './adr';
-import { CAUSE_REACH, FINALE, FINALE_TIME, causeReady, endWon, finaleWave, newFinale, takeCause, tickFinale, type FinaleState } from './finale';
+import { CAUSE_REACH, FINALE, FINALE_TIME, causeReady, endWon, finaleWave, inWinScene, newFinale, takeCause, tickFinale, type FinaleState } from './finale';
 import { HAZARD_KINDS, brainFor, dropHazards, hitInvuln, interrupt, newThreatClock, pickInvuln, runHazards, spawnThreats, think, tickAlerts, type Brain, type Hazard, type ThreatClock } from './hazards';
 import { raiseGauge, tickRaise } from './raise';
 import { newLog, noteEvo, noteHurt, strike, type Blow, type DealtId, type RunLog } from './report';
@@ -980,9 +980,11 @@ export function standUp(world: World, p: Player): void {
  * - 칸이 다 차지 않았으면 먼저 두 번, 확률 1 + 0.3x - 1/운 (x: 짝수 레벨 2, 홀수 레벨 1) 으로 가진 것 하나씩을 넣는다
  * - 나머지는 rarity 를 무게로 겹치지 않게 뽑는다. 3개, 확률 1 - 1/운 으로 4개
  * - 올릴 것이 하나도 없으면(강화를 모두 마쳤다) 선택지 대신 야근 수당(피해량 +2%)을 주고 체력을 가득 채운다 (뱀서는 금화나 닭고기를 준다. 우리 규칙)
- * 모두 비밀 난수로 정한다: 보이는 스폰을 관찰해도 다음 선택지를 알 수 없게
+ * 모두 비밀 난수로 정한다: 보이는 스폰을 관찰해도 다음 선택지를 알 수 없게.
+ * 전면 장애를 이긴 장면이 보이는 동안에는 모아 두었다가, 끝난 틱에 advance 가 다시 부른다 (finale.ts 의 inWinScene)
  */
 function checkLevelUp(world: World, p: Player): void {
+  if (inWinScene(world)) return;
   while (p.offers === null && p.xp >= p.xpNext - 1e-9) {
     p.xp = Math.max(0, p.xp - p.xpNext);
     p.level++;
@@ -1617,6 +1619,8 @@ function advance(world: World, dt: number): void {
     p.xp += gained * growthOf(p);
     checkLevelUp(world, p);
   }
+  // 이긴 장면 동안 미룬 레벨업 (그 뒤로 경험치를 더 줍지 않아도 뜨게). 이미 올릴 것이 없으면 아무 일도 없다
+  if (world.solo && world.outageDown !== null) for (const p of pullers) if (p.alive) checkLevelUp(world, p);
 
   // 필드 아이템: 획득 범위 안에 들어온 사람 중 가장 가까운(그리고 그것을 주울 수 있는) 사람이 갖는다
   if (world.items.length > 0) {

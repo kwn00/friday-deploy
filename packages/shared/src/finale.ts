@@ -6,7 +6,7 @@
  * 이겼는지는 서버만 정한다: 화면이 이겼다고 말하는 메시지는 없다
  */
 import { dropChest } from './combat';
-import { TICK_RATE } from './constants';
+import { DT, TICK_RATE } from './constants';
 import { ENEMIES, STAGES, STAGE_TIME } from './content';
 import { dropHazards } from './hazards';
 import { pullGems, spawnEnemy, type Enemy, type Player, type World } from './sim';
@@ -54,6 +54,16 @@ const outageOf = (world: World): Enemy | undefined => world.enemies.find((e) => 
 
 /** 지금 웨이브가 싸우는 동안의 웨이브인지: 28:00 부터 전면 장애가 쓰러질 때까지 졸개를 덜 낸다 (sim.ts 의 spawnEnemies. 나타나는 틱에는 웨이브가 먼저 돈다) */
 export const finaleWave = (world: World): boolean => world.time >= FINALE_TIME && world.outageDown === null;
+
+/** 전면 장애가 부서지고 '롤백 성공' 띠가 뜨는 장면을 보여 주는 시간(초) */
+export const WIN_SCENE_SECONDS = 3;
+/**
+ * 지금이 그 장면인지. 혼자 하는 판은 그동안 레벨업 창을 띄우지 않는다: 쓰러지는 순간 땅의 경험치가 모두 끌려와 창이 장면을 덮는다.
+ * 함께 하는 판은 미루지 않는다 (고르는 동안에도 월드가 돌아, 미룬 만큼 늦게 세진다).
+ * 30:00 에 걸리면 마지막 틱에 풀어 준다: 모아 둔 레벨이 결과와 기록에서 빠지지 않게
+ */
+export const inWinScene = (world: World): boolean =>
+  world.solo && world.outageDown !== null && world.time < Math.min(world.outageDown + WIN_SCENE_SECONDS, STAGE_TIME - DT) - 1e-9;
 
 /** 등장(28:00), 단계 바꾸기, 원인 놓기. 웨이브의 스폰과 spawnThreats 뒤에 부른다 */
 export function tickFinale(world: World, alive: readonly Player[], dt: number): void {
