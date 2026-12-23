@@ -76,9 +76,9 @@ export class RaiseView implements WorldLayer {
       ctx.save();
       ctx.fillStyle = ctx.strokeStyle = GREEN;
       circle(ctx, X, Y, RAISE_RADIUS * S);
-      ctx.globalAlpha = on ? 0.14 : 0.06;
+      ctx.globalAlpha = on ? 0.16 : 0.09;
       ctx.fill();
-      ctx.globalAlpha = on ? 0.9 : 0.5;
+      ctx.globalAlpha = on ? 1 : 0.7;
       ctx.lineWidth = S;
       const unit = (Math.PI * 2 * RAISE_RADIUS * S) / 36;
       ctx.setLineDash([unit / 2, unit / 2]);
@@ -109,8 +109,9 @@ export class RaiseView implements WorldLayer {
       circle(ctx, X, Y, RING * S);
       ctx.stroke();
       ctx.strokeStyle = GREEN;
-      ctx.globalAlpha = 0.4;
-      ctx.lineWidth = S;
+      // 아무도 없을 때는 숨 쉬듯 밝아져 '여기로 와요' 라고 한다. 차는 동안에는 가라앉아 차오르는 고리가 돋보인다
+      ctx.globalAlpha = k > 0.01 ? 0.35 : v.calm ? 0.8 : 0.7 + 0.3 * Math.sin(v.now / 220);
+      ctx.lineWidth = (k > 0.01 ? 1 : 2) * S;
       circle(ctx, X, Y, RING * S);
       ctx.stroke();
       ctx.globalAlpha = 1;
