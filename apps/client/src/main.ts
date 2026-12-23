@@ -1244,8 +1244,8 @@ async function invite(): Promise<void> {
 
 /* ───────────── 결과 ───────────── */
 
-/** restart: 쓰러진 것이 아니라 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판 */
-function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason, restart = false): void {
+/** restart: 쓰러진 것이 아니라 서버가 다시 시작돼서(배포 등) 여기까지로 끝난 판. runCleared: 30분을 버틴 판 (내가 도중에 들어왔어도) */
+function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unranked?: UnrankedReason, restart = false, runCleared = false): void {
   gotResult = true;
   // 혼자 하는 판은 끝나면 방도 닫힌다: 이어받을 자리가 없다. 서버가 다시 시작되면 함께 하던 방도 사라진다
   if (mode === 'solo' || restart) forgetSeat();
@@ -1257,7 +1257,7 @@ function showResult(r: RunResult, place?: { board: BoardId; rank: number }, unra
   el.result.replaceChildren(...rows.flatMap(([k, v]) => [node('dt', '', k), node('dd', '', v)]));
   const placed = showPlace(r, place, unranked);
   // 30분을 버텼으면 성공 화면 (다음 판에서 쓰러지면 원래대로)
-  const head = resultHead(r.time, unranked === 'watched', restart ? { kept: keptOnRestart(placed, unranked) } : undefined);
+  const head = resultHead(r.time, unranked === 'watched', runCleared, restart ? { kept: keptOnRestart(placed, unranked) } : undefined);
   el.overTitle.textContent = head.title;
   el.overTitle.classList.toggle('panel__title--danger', !head.cleared && !head.restarted);
   el.overTitle.classList.toggle('panel__title--warn', head.restarted);
@@ -1328,7 +1328,7 @@ function showPlace(r: RunResult, place?: { board: BoardId; rank: number }, unran
   el.resultHint.classList.toggle('hidden', !hint);
   el.resultHint.textContent = hint;
   if (ok) {
-    el.place.textContent = `🏆 ${STAGES[boardStage(place.board)].name} · ${boardKind(place.board) === 'solo' ? '솔로' : '함께'} 순위표 ${place.rank}위`;
+    el.place.textContent = `🏆 ${STAGES[boardStage(place.board)].name} · ${boardKind(place.board) === 'solo' ? '혼자' : '함께'} 순위표 ${place.rank}위`;
     board.setMine({ board: place.board, rank: place.rank, name: r.name, time: r.time, kills: r.kills, level: r.level });
     return true;
   }
@@ -1491,6 +1491,8 @@ function onMessage(msg: ServerMsg): void {
       }
       // 혼자 하던 판이 자리를 비운 사이에 끝났다면, 이어받는 대신 결과만 온다
       if (reconnecting) stopReconnect();
+      // 그때는 사람 목록보다 결과가 먼저 온다: 업적과 공유하는 글이 내가 고른 스테이지가 아니라 그 판의 스테이지를 쓰게
+      roomStage = rosterStage(msg.stage) ?? roomStage;
       noteAchievements({
         time: msg.result.time,
         kills: msg.result.kills,
@@ -1498,9 +1500,10 @@ function onMessage(msg: ServerMsg): void {
         up: myUp,
         overtimePay: myOvertimePay,
         ended: true,
-        watched: msg.unranked === 'watched' || !runHadBody,
+        // 쓰러진 뒤 새로고침한 사람은 이 화면이 캐릭터를 본 적이 없다(runHadBody). 관전만 했는지는 서버가 언제나 알려 준다
+        watched: msg.unranked === 'watched',
       });
-      showResult(msg.result, msg.place, msg.unranked, msg.restart === true);
+      showResult(msg.result, msg.place, msg.unranked, msg.restart === true, msg.cleared === true);
       break;
     }
     case 'error':
