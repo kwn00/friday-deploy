@@ -62,15 +62,15 @@ export function readStage(raw: string | null | undefined, progress?: Progress): 
 /** 통신 번호 (hello.stage, stage 메시지) */
 export const stageIndex = (id: StageId): number => STAGE_IDS.indexOf(id);
 
-/** 고른 스테이지를 알려 주는 한 줄 (타일에 이름이 있으니 설명만): "더 많고 더 질긴 옛날 버그들" */
-export function stageLine(id: StageId): string {
-  return STAGES[id].blurb;
+/** 고른 스테이지를 알려 주는 한 줄 (타일에 이름이 있으니 설명만): "더 많고 더 질긴 옛날 버그들". best: 이 브라우저의 최고 기록 (best.ts 의 bestLine). 있으면 설명 대신 그것 */
+export function stageLine(id: StageId, best: string | null = null): string {
+  return best ? `🏁 ${best}` : STAGES[id].blurb;
 }
 
-/** 세로가 모자란 화면의 한 줄: 다른 고르기의 설명과 자리를 함께 쓰므로 이름까지 ("🕯️ 레거시 지하실 · 더 많고 더 질긴 옛날 버그들") */
-export function stageBrief(id: StageId): string {
+/** 세로가 모자란 화면의 한 줄: 다른 고르기의 설명과 자리를 함께 쓰므로 이름까지 ("🕯️ 레거시 지하실 · 더 많고 더 질긴 옛날 버그들"). best 는 stageLine 과 같다 */
+export function stageBrief(id: StageId, best: string | null = null): string {
   const def = STAGES[id];
-  return `${def.icon} ${def.name} · ${def.blurb}`;
+  return `${def.icon} ${def.name} · ${best ?? def.blurb}`;
 }
 
 /**

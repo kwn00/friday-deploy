@@ -51,6 +51,9 @@ function landCell(c: Cell): void {
   c.root.classList.add('reel__cell--on', evo ? 'reel__cell--evo' : `reel__cell--${UPGRADES[c.id].kind}`);
 }
 
+/** 결전 중에 연 상자의 창을 미루는 가장 긴 시간(ms). 보통은 바로 뒤따르는 스냅샷이 먼저 온다 */
+const HOLD_MS = 150;
+
 export class ChestScreen {
   private readonly panel = node('div', 'panel panel--chest');
   private readonly title = node('h2', 'panel__title chest__title');
@@ -72,6 +75,8 @@ export class ChestScreen {
   private lastNow = 0;
   /** 멈춘 장면을 본 적이 있는지 (상자를 연 틱의 스냅샷은 아직 멈추기 전이다) */
   private paused = false;
+  /** 띄우기를 잠깐 미룬 상자 (hold) */
+  private held: { msg: ChestMsg; known: ReadonlySet<UpgradeId>; until: number } | null = null;
   private evos: UpgradeId[] = [];
   /** 지금 창이 보여 주는 상자의 번호와, 화면 낭독기에 읽어 줄 글 */
   private no = 0;
@@ -105,11 +110,36 @@ export class ChestScreen {
     return this.play !== null;
   }
 
+  /** 띄우기를 미루고 있는지 (hold). 창은 아직 없지만 월드는 상자를 보는 동안 멈춘다: 캐릭터를 세워 둔다 (main.ts) */
+  get waiting(): boolean {
+    return this.held !== null;
+  }
+
+  /**
+   * 결전 중에 상자를 열었다: 다음 스냅샷까지 창을 미룬다. 전면 장애를 쓰러뜨린 틱의 상자는 그 스냅샷보다 먼저 오므로, 바로 띄우면
+   * '롤백 성공' 앞에서 창이 한 번 번쩍인다. 이겼는지는 main.ts 가 그 스냅샷을 보고 정한다 (이겼으면 띠로 show, 아니면 settle).
+   * 스냅샷이 늦으면 HOLD_MS 뒤에 창을 띄운다
+   */
+  hold(msg: ChestMsg, now: number): void {
+    this.reset();
+    this.held = { msg, known: this.knownOf(msg), until: now + HOLD_MS };
+  }
+
+  /** 미뤄 둔 상자가 있으면 이제 창으로 띄운다 */
+  settle(now: number): void {
+    if (this.held) this.show(this.held.msg, true, now, this.held.known);
+  }
+
+  /** 이미 본 진화. 상자 소식이 온 때에 묻는다: 다음 스냅샷이 오면 이번에 이룬 것도 도감에 적혀 있다 */
+  private knownOf(msg: ChestMsg): ReadonlySet<UpgradeId> {
+    return new Set(msg.items.filter((id) => this.host.seen(id)));
+  }
+
   /**
    * 상자를 열었다. msg.items 의 저마다 오른 뒤의 단계가 msg.levels 에 있다 (levels[i] - 1 → levels[i]. 1 이고 evolutionOf 가 있으면 진화).
    * 스냅샷의 내 강화 단계로 세지 않는다: 한 장 늦을 수 있다. solo: 혼자 하는 판이면 창, 아니면 띠. 보여 줬으면 true
    */
-  show(msg: ChestMsg, solo: boolean, now: number): boolean {
+  show(msg: ChestMsg, solo: boolean, now: number, known = this.knownOf(msg)): boolean {
     this.reset();
     // 진화한 칸은 맨 앞에 (상자 안의 차례는 뜻이 없다)
     const order = msg.items.map((id, i) => ({ id, level: msg.levels[i] ?? 1 })).sort((a, b) => Number(evolutionOf(b.id) !== undefined) - Number(evolutionOf(a.id) !== undefined));
@@ -118,8 +148,6 @@ export class ChestScreen {
     if (!solo) return this.showStrip(items, levels, msg.pay, now);
 
     const calm = calmNow();
-    // 본 적이 있는지는 지금 묻는다: 다음 스냅샷이 오면 이번에 이룬 것도 도감에 적혀 있다
-    const known = new Set(items.filter((id) => this.host.seen(id)));
     this.play = new ChestPlay(items, (id) => known.has(id), calm);
     this.evos = items.filter((id) => evolutionOf(id));
     this.icons = reelIcons(this.host.owned(), items);
@@ -167,6 +195,7 @@ export class ChestScreen {
     const step = now - this.lastNow;
     this.lastNow = now;
     if (this.strip) this.stripFrame(now);
+    if (this.held && now >= this.held.until) this.settle(now);
     if (!this.play) return;
     if (held) this.from += Math.max(0, step);
     const t = now - this.from;
@@ -194,6 +223,7 @@ export class ChestScreen {
   /** 다시 붙었거나, 선택지가 왔거나, 판이 끝났거나, 나갔다: 알리지 않고(closed 를 부르지 않고) 창도 띠도 닫는다 */
   reset(): void {
     this.play = null;
+    this.held = null;
     this.host.root.classList.add('hidden');
     this.scene.hide();
     this.strip = null;

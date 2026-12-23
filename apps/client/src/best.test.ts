@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ADR_TIMES, FINALE_TIME, STAGE_TIME, TICKET_FIRST } from '@friday-deploy/shared';
 import { ACHIEVEMENT_IDS, emptyProgress, nextGoal, type AchievementId } from './achievements';
-import { compareBest, goalsOf, milestone, noteBest, spanText, type Best, type GoalFacts } from './best';
+import { bestLine, compareBest, goalsOf, milestone, noteBest, spanText, type Best, type GoalFacts } from './best';
 
 const run = (time: number, kills = 100, level = 10): Best => ({ time, kills, level });
 
@@ -33,6 +33,14 @@ test('내 최고: 망가진 값과 이상한 결과', () => {
     assert.deepEqual(JSON.parse(r.save!)['solo-office'], run(10), raw);
   }
   for (const bad of [Number.NaN, -1, Infinity, undefined]) assert.equal(noteBest(null, 'solo', run(bad as number)).save, null, String(bad));
+});
+
+test('첫 화면의 내 최고: 그 스테이지의 혼자 하기 기록만. 없거나 망가졌거나 1분도 못 버텼으면 보이지 않는다 (1.2.0)', () => {
+  const raw = JSON.stringify({ v: 1, 'solo-office': run(754.9, 1234), 'coop-basement': run(900, 3000) });
+  assert.equal(bestLine(raw, 'office'), '내 최고 12:34 · 1,234마리');
+  assert.equal(bestLine(raw, 'basement'), null, '함께 하기의 기록은 혼자 시작하는 사람의 목표가 아니다');
+  assert.equal(bestLine(JSON.stringify({ v: 1, 'solo-office': run(180), 'coop-office': run(1800) }), 'office'), '혼자 최고 03:00 · 100마리');
+  for (const bad of [null, '', '{', '[]', '{"v":2,"solo-office":{"time":900,"kills":1,"level":1}}', '{"v":1,"solo-office":{"time":"900","kills":1,"level":1}}', JSON.stringify({ v: 1, 'solo-office': run(59) })]) assert.equal(bestLine(bad, 'office'), null, String(bad));
 });
 
 /** 결과 화면에 뜨는 줄들 */
@@ -71,8 +79,8 @@ test('첫 기록과 새 기록: 바로 다음에 올 것을 한 줄 더 적는�
   // 이정표마다 바로 앞에서 끝난 판
   const seen = [...ADR_TIMES, TICKET_FIRST, FINALE_TIME, STAGE_TIME].sort((a, b) => a - b).map((at) => first(at - 1)[1]!);
   assert.deepEqual(seen, [
-    '🎯 2분에 첫 결정! 1초만 더',
-    '🎯 2분 30초에 첫 티켓! 1초만 더',
+    '🎯 2분에 특별한 규칙을 골라요! 1초만 더',
+    '🎯 2분 30초에 보물상자 임무! 1초만 더',
     '🎯 5분에 두 번째 결정! 1초만 더',
     '🎯 12분에 세 번째 결정! 1초만 더',
     '🎯 20분에 마지막 결정! 1초만 더',

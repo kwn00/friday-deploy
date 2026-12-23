@@ -32,15 +32,19 @@ export function offerKeyOf(code: string, count: number, focused: number, columns
 
 /** 카드가 새로 뜬 뒤 누르기를 받지 않는 시간(ms) */
 export const OFFER_GUARD_MS = 400;
-/** 그동안 또 누르면 거기서부터 이만큼 더: 상자 창을 톡톡 닫던 손가락의 다음 누르기(0.13~0.3초 간격)가 읽지도 않은 카드를 고르지 않게 */
+/** 앞의 창이 닫힌 지 이만큼 안에 뜬 창은 연타가 이어지는 중일 수 있다 (상자 창을 톡톡 닫던 손가락): 그 창에서만 누를 때마다 미룬다 */
+export const CHAIN_MS = 600;
+/** 그때 막는 동안 또 누르면 거기서부터 이만큼 더: 상자 창을 톡톡 닫던 손가락의 다음 누르기(0.13~0.3초 간격)가 읽지도 않은 카드를 고르지 않게 */
 const GUARD_MORE_MS = 350;
 /** 아무리 눌러도 이만큼까지만 막는다 (창이 눌리지 않는 것처럼 보이지 않게). 결정은 되돌릴 수 없어 조금 더 */
 const GUARD_MAX_MS = 1000;
 const GUARD_MAX_ADR_MS = 1500;
 
-/** 막는 동안 또 눌렀을 때 언제부터 받을지. from: 창이 뜬 때, ready: 지금까지 정해진 때, now: 누른 때 (모두 ms) */
-export const guardUntil = (from: number, ready: number, now: number, adr: boolean): number =>
-  now >= ready ? ready : Math.max(ready, Math.min(from + (adr ? GUARD_MAX_ADR_MS : GUARD_MAX_MS), now + GUARD_MORE_MS));
+/**
+ * 막는 동안 또 눌렀을 때 언제부터 받을지. from: 창이 뜬 때, ready: 지금까지 정해진 때, now: 누른 때 (모두 ms),
+ * chain: 앞의 창에 바로 이어서 뜬 창 (CHAIN_MS). 아니면 미루지 않는다: 카드를 빨리 고르는 사람의 두세 번째 누르기를 버리지 않게 */
+export const guardUntil = (from: number, ready: number, now: number, adr: boolean, chain: boolean): number =>
+  !chain || now >= ready ? ready : Math.max(ready, Math.min(from + (adr ? GUARD_MAX_ADR_MS : GUARD_MAX_MS), now + GUARD_MORE_MS));
 
 /**
  * 창에서 받을 키누름인지. 누르고 있던 키의 되풀이(창이 뜨기 전부터 누르고 있던 것도 되풀이로 온다)와

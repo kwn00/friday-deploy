@@ -1,6 +1,7 @@
 import {
   ADR_TIMES,
   APP_VERSION,
+  ENEMY_IDS,
   FIELD_ITEMS,
   FIELD_ITEM_KINDS,
   GAME_TITLE,
@@ -40,7 +41,7 @@ import { Sound } from './audio';
 import { magnetPeerText, magnetText, noticeRank, refillText } from './alerts';
 import { Toasts, type ToastFn, type ToastKind, type ToastOptions } from './toasts';
 import { STAMP_MS, stampCard } from './adr-screen';
-import { BEST_KEY, goalsOf, noteBest, type Goal } from './best';
+import { BEST_KEY, bestLine, goalsOf, noteBest, type Goal } from './best';
 import { BossCard } from './boss-card';
 import { chestText, type ChestMsg } from './chest';
 import { ChestScreen } from './chest-screen';
@@ -63,7 +64,7 @@ import { TicketView } from './ticket-draw';
 import { newlyReady, readyMaterials, readyText } from './evolve';
 import { EvolveView } from './evolve-draw';
 import { newsOnVisit } from './first-visit';
-import { OFFER_GUARD_MS, freshKey, guardUntil, offerKeyOf } from './focus-nav';
+import { CHAIN_MS, OFFER_GUARD_MS, freshKey, guardUntil, offerKeyOf } from './focus-nav';
 import { Input } from './input';
 import { sendInvite, takeInvite, type InviteData } from './invite';
 import { keptOnRestart, resultHead, resultRows } from './result';
@@ -244,6 +245,7 @@ const chest = new ChestScreen({
   seen: (id) => codex.u.has(id),
   closed: (no) => {
     net.sendOpened(no);
+    windowShutAt = performance.now();
     resumeUntil = performance.now() + RESUME_GRACE_MS;
   },
 });
@@ -303,11 +305,16 @@ let offerKey = 0;
 let offersReadyAt = 0;
 /** 막기 시작한 때. 막는 동안 또 누르면 받는 때가 조금씩 미뤄지는데 (focus-nav.ts 의 guardUntil), 여기서부터 세어 끝이 있다 */
 let guardedAt = 0;
+/** 그렇게 미루는 창인지: 앞의 창(상자, 고르기, 메뉴)에 바로 이어서 뜬 창과 결과 창만. 그 밖에는 언제나 0.4초 */
+let guardChain = false;
+/** 앞의 창이 닫힌 때 */
+let windowShutAt = -Infinity;
 /** 지금 화면을 누르고 있는 손가락들과, 그 가운데 카드가 뜨기 전부터 누르고 있던 것 */
 const pressing = new Set<number>();
 const pressedBefore = new Set<number>();
 function guardOffers(): void {
   guardedAt = performance.now();
+  guardChain = guardedAt - windowShutAt < CHAIN_MS;
   offersReadyAt = guardedAt + OFFER_GUARD_MS;
   for (const id of pressing) pressedBefore.add(id);
   el.levelup.classList.add('levelup--guard');
@@ -318,7 +325,7 @@ window.addEventListener(
   (e) => {
     pressing.add(e.pointerId);
     pressedBefore.delete(e.pointerId);
-    offersReadyAt = guardUntil(guardedAt, offersReadyAt, performance.now(), offerKey >= 1000 && !el.levelup.classList.contains('hidden'));
+    offersReadyAt = guardUntil(guardedAt, offersReadyAt, performance.now(), offerKey >= 1000 && !el.levelup.classList.contains('hidden'), guardChain);
   },
   { capture: true, passive: true },
 );
@@ -527,6 +534,7 @@ function setPhase(next: Phase): void {
     pausedSince = 0;
   }
   if (next === 'over') guardResult();
+  if (next === 'title') showTitleBest();
   el.solo.disabled = el.create.disabled = el.join.disabled = next === 'connecting';
   offerReload();
 }
@@ -565,6 +573,7 @@ function startGuide(): void {
   firstRun = !guide.done && progress.a.size === 0;
   dangerTip = new DangerTip(store.get(DANGER_DONE_KEY) === '1');
   toldReady.clear();
+  pizzaTold = false;
   achvAt = -Infinity;
   myLevel = 1;
   myXp = 0;
@@ -670,6 +679,7 @@ function updateHud(s: Snapshot): void {
     el.loadout.replaceChildren(...groups);
   }
   noticeItems(s);
+  tellPizza(s);
 }
 
 /* ───────────── 아이템 알림 ───────────── */
@@ -707,6 +717,9 @@ function drawToast(): void {
  * 그렇게 사라졌다). 월드도 멈춰 있어서 늦은 말이 되지 않는다. 함께 하는 판은 창이 떠 있어도 판이 가므로 그대로 흐른다
  */
 let toastsHeld = false;
+/** 창이 닫히고 이만큼 지나야 알림을 다시 보여 준다(ms): 다음 창은 서버를 다녀와야 떠서, 이어지는 창과 창 사이의 틈마다 알림이 깜빡였다 */
+const TOAST_BACK_MS = 300;
+let toastsHeldUntil = 0;
 function holdToasts(on: boolean): void {
   if (on === toastsHeld) return;
   toastsHeld = on;
@@ -758,6 +771,7 @@ function noticeItems(s: Snapshot): void {
     // 화면 밖에 놓였으면 화면 가장자리에 표시가 뜬다 (미니맵을 꺼 둬도). 화면 안이면 그대로 보인다
     const { w, h } = renderer.viewSize;
     const away = Math.abs(freshAt[0]! - s.view[0]) > w / 2 || Math.abs(freshAt[1]! - s.view[1]) > h / 2;
+    if (fresh === 'heal') pizzaTold = true;
     toast(`${FIELD_ITEMS[fresh].icon} ${ITEM_DROPPED[fresh]}${away ? ' · 화면 끝 화살표를 따라가요' : ''}`, 'item', fresh === 'cause' ? { pinned: true, key: 'cause' } : {});
   }
   // 30분: 화면의 버그가 모두 사라지고 1분마다 월요일 아침(닿으면 바로 쓰러진다)이 온다. 그 순간 한 번 알린다
@@ -769,10 +783,21 @@ function noticeItems(s: Snapshot): void {
   }
 }
 
+/** 첫 판에서 버그가 떨어뜨린 피자를 이미 알렸는지 (판을 시작할 때 startGuide 가 되돌린다) */
+let pizzaTold = false;
+/** 첫 판에서 체력이 깎여 있을 때 피자가 처음 화면에 들어오면 한 번: 그림만으로는 무엇에 좋은지 모른다 (가득 차 있으면 주워지지도 않는다) */
+function tellPizza(s: Snapshot): void {
+  if (!firstRun || pizzaTold || phase !== 'playing' || !s.me.alive || s.me.hp >= s.me.maxHp) return;
+  const { w, h } = renderer.viewSize;
+  if (!s.h.some((p) => Math.abs(p[1] - s.view[0]) < w / 2 && Math.abs(p[2] - s.view[1]) < h / 2)) return;
+  pizzaTold = true;
+  toast('🍕 피자를 주우면 체력이 차요');
+}
+
 /** 아이템이 놓였을 때의 문구 (이름마다 조사가 달라서 통째로 적는다) */
 const ITEM_DROPPED: Record<FieldItemKind, string> = {
-  heal: '야근 피자가 떨어졌어요',
-  levelup: 'LGTM 이 떨어졌어요',
+  heal: '야근 피자가 떨어졌어요! 주우면 체력이 차요',
+  levelup: 'LGTM 이 떨어졌어요! 주우면 레벨 업',
   revive: '백업이 떨어졌어요!',
   chest: '보물상자가 떨어졌어요! 닿으면 열려요',
   magnet: '자석이 떨어졌어요! 주우면 경험치가 모두 끌려와요',
@@ -915,6 +940,7 @@ function offerKeydown(e: KeyboardEvent): boolean {
 
 /** 선택창을 닫는다. 새로고침의 답을 기다리던 중이었으면 그것도 잊는다 (답 없이 닫혔다: 시간이 끝났거나, 판이 끝났거나, 다시 연결했다) */
 function hideLevelup(): void {
+  if (!el.levelup.classList.contains('hidden')) windowShutAt = performance.now();
   el.levelup.classList.add('hidden');
   clearStamp();
   rerollWait = false;
@@ -964,7 +990,10 @@ function refreshOfferHints(): void {
 
 function hideMenu(): void {
   // 메뉴에 가려져 있던 선택창이 다시 드러난다: '계속하기'를 두 번 누른 두 번째가 그 아래 카드에 쓰이지 않게
-  if (menuOpen) guardOffers();
+  if (menuOpen) {
+    windowShutAt = performance.now();
+    guardOffers();
+  }
   menuOpen = false;
   el.pause.classList.add('hidden');
   settingsScreen.close(); // 메뉴 위에 떠 있던 것 (서버가 스스로 재개했을 때 움직이는 판을 가리지 않게)
@@ -1276,14 +1305,21 @@ function showStagePicker(p: StagePicker, id: StageId): void {
     if (on && !radio.checked) radio.checked = true;
     radio.parentElement?.classList.toggle('starter__tile--on', on);
   }
-  if (p.desc) p.desc.textContent = stageLine(id);
+  if (p.desc) p.desc.textContent = stageLine(id, bestLine(store.get(BEST_KEY), id));
+}
+
+/** 첫 화면에 왔다: 고른 스테이지의 최고 기록이 있으면 설명 줄에. 세로가 모자란 화면은 한 줄뿐인 자리에 (무엇이든 고르면 그 설명으로 바뀐다) */
+function showTitleBest(): void {
+  showStagePicker(titleStage, myStage);
+  const best = bestLine(store.get(BEST_KEY), myStage);
+  if (best) el.pickDesc.textContent = stageBrief(myStage, best);
 }
 
 function chooseStage(id: StageId): void {
   myStage = id;
   store.set(STAGE_STORE, id);
   showStagePicker(titleStage, id);
-  el.pickDesc.textContent = stageBrief(id);
+  el.pickDesc.textContent = stageBrief(id, bestLine(store.get(BEST_KEY), id));
 }
 
 let titleStage = buildStagePicker('stage-title', chooseStage);
@@ -1295,7 +1331,7 @@ function pickLobbyStage(id: StageId): void {
   net.sendStage(stageIndex(id));
 }
 let lobbyStage = buildStagePicker('stage-lobby', pickLobbyStage, lobbySay);
-showStagePicker(titleStage, myStage);
+showTitleBest();
 
 /* ───────────── 캐릭터 (0.9.0) ─────────────
  * 타이틀(시작 무기 아래)과 대기실에서 고른다. 서버에는 번호만 보낸다 (hello.char, 대기실의 char).
@@ -1505,6 +1541,7 @@ function goalLines(r: RunResult, won: boolean, unranked?: UnrankedReason): Goal[
 function guardResult(): void {
   guardedAt = performance.now();
   offersReadyAt = guardedAt + OFFER_GUARD_MS;
+  guardChain = true;
   for (const id of pressing) pressedBefore.add(id);
   el.overBody.scrollTop = 0;
   (el.retry.classList.contains('hidden') ? el.home : el.retry).focus({ preventScroll: true });
@@ -1673,7 +1710,8 @@ const UNRANKED_HINT: Record<UnrankedReason, string> = {
 
 /** 상자 창이 떠 있으면 알리지 않고 닫는다: 서버가 이미 풀었다 (선택지가 왔다. 함께 하는 판의 띠는 그대로 둔다) */
 function closeChestWindow(): void {
-  if (chest.isOpen) chest.reset();
+  if (chest.isOpen) windowShutAt = performance.now();
+  if (chest.isOpen || chest.waiting) chest.reset();
 }
 
 function onMessage(msg: ServerMsg): void {
@@ -1763,11 +1801,11 @@ function onMessage(msg: ServerMsg): void {
       chest.snapshot(msg);
       finaleView.snapshot(msg, now);
       bossCard.snapshot(msg, roomStage, now);
-      // 전면 장애가 쓰러진 틱에 바로 열린 상자는 그 스냅샷보다 먼저 온다: 막 뜬 창을 띠로 바꾼다 (화면에 그려지기 전이다)
-      if (mode === 'solo' && lastChest && chest.isOpen && bossCard.celebrating(now)) {
+      // 전면 장애가 쓰러진 틱에 바로 열린 상자는 그 스냅샷보다 먼저 온다 (그래서 창을 미뤄 두었다): 이겼으면 띠로, 아니면 이제 창으로
+      if (mode === 'solo' && lastChest && (chest.isOpen || chest.waiting) && bossCard.celebrating(now)) {
         chest.show(lastChest, false, now);
         net.sendOpened(lastChest.no);
-      }
+      } else chest.settle(now);
       if (mode === 'coop') raises.snapshot(msg, now);
       sound.mood(moodOf(msg));
       break;
@@ -1800,7 +1838,9 @@ function onMessage(msg: ServerMsg): void {
       lastChest = msg;
       const cheer = mode === 'solo' && bossCard.celebrating(performance.now());
       if (cheer) net.sendOpened(msg.no);
-      if (phase === 'playing' && !chest.show(msg, mode === 'solo' && !cheer, performance.now())) {
+      // 결전 중이면 이 상자를 연 틱에 이겼을 수도 있다: 바로 뒤따르는 스냅샷을 보고 창으로 띄울지 정한다 (chest-screen.ts 의 hold)
+      if (phase === 'playing' && mode === 'solo' && !cheer && renderer.timeline.newest?.e.some((e) => ENEMY_IDS[e[1]] === 'outage')) chest.hold(msg, performance.now());
+      else if (phase === 'playing' && !chest.show(msg, mode === 'solo' && !cheer, performance.now())) {
         if (mode === 'solo') net.sendOpened(msg.no);
         // 진화는 덮이지 않게 (첫 진화는 바로 다음 스냅샷에서 업적 알림이 이어진다)
         const evolved = msg.items.some((id) => evolutionOf(id));
@@ -2399,7 +2439,7 @@ function canMove(now: number): boolean {
   const newest = renderer.timeline.newest;
   if (phase !== 'playing' || !newest || !newest.me.alive) return false;
   // 선택지를 고르는 동안, 혼자 하는 판에서 메뉴를 열어 둔 동안에는 서버가 내 캐릭터를 세워 둔다
-  if (!el.levelup.classList.contains('hidden') || (mode === 'solo' && menuOpen) || chest.isOpen || ending) return false;
+  if (!el.levelup.classList.contains('hidden') || (mode === 'solo' && menuOpen) || chest.isOpen || chest.waiting || ending) return false;
   return !newest.paused || now < resumeUntil;
 }
 
@@ -2476,7 +2516,8 @@ function frame(now: number): void {
     bossCard.frame(now, covered);
     finaleView.frame(now);
   }
-  holdToasts(phase === 'playing' && mode === 'solo' && (chest.isOpen || menuOpen || !el.levelup.classList.contains('hidden')));
+  if (phase === 'playing' && mode === 'solo' && covered) toastsHeldUntil = now + TOAST_BACK_MS;
+  holdToasts(phase === 'playing' && now < toastsHeldUntil);
   if (ending?.scene.frame(now, dt)) finishEnding();
   if (!el.levelup.classList.contains('hidden')) {
     // 누름을 받기 시작하면 카드를 밝힌다

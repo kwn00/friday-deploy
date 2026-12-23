@@ -8,7 +8,7 @@ const frame = (g: Guide, seconds: number, v: Partial<GuideView> = {}): boolean =
   return ended;
 };
 
-test('첫 판 안내: 움직이기 → 목표 → 경험치 → 레벨업 → 자석 차례로, 해 본 만큼 넘어가고 끝나면 한 번만 알린다', () => {
+test('첫 판 안내: 움직이기 → 목표 → 경험치 → 레벨업 → 체력 차례로, 해 본 만큼 넘어가고 끝나면 한 번만 알린다', () => {
   const g = new Guide();
   assert.equal(g.step, 'move');
   assert.equal(g.text, GUIDE_TEXT.move);
@@ -27,7 +27,8 @@ test('첫 판 안내: 움직이기 → 목표 → 경험치 → 레벨업 → �
   frame(g, 3.2, { xp: 1 });
   assert.equal(g.step, 'levelup');
   frame(g, 3.2, { level: 2 });
-  assert.equal(g.step, 'magnet');
+  assert.equal(g.step, 'heal');
+  assert.match(GUIDE_TEXT.heal, /닿으면 체력이 깎여요.*피자/);
   assert.equal(frame(g, 7), true, '끝나는 순간을 알린다 (다 봤다고 기억할 때)');
   assert.equal(g.done, true);
   assert.equal(g.text, null);
@@ -52,14 +53,14 @@ test('첫 판 안내: 차례가 왔을 때 이미 레벨업해 봤으면 그 줄
     if (seen.at(-1) !== g.step) seen.push(g.step);
     g.update({ dt: 0.1, moving: true, level: t > 2.5 ? 2 : 1, xp: 1 });
   }
-  assert.deepEqual(seen, ['move', 'goal', 'gems', 'magnet', null]);
+  assert.deepEqual(seen, ['move', 'goal', 'gems', 'heal', null]);
   const late = new Guide();
   frame(late, 9.5, { moving: true, xp: 1 });
   assert.equal(late.step, 'levelup');
   frame(late, 1, { level: 2 });
   assert.equal(late.step, 'levelup');
   frame(late, 2.5, { level: 2 });
-  assert.equal(late.step, 'magnet');
+  assert.equal(late.step, 'heal');
 });
 
 test('첫 판 안내: 움직이는 법은 기기에 맞게 하나만 말한다 (휴대폰에 WASD 를, 데스크톱에 끌기를 말하지 않는다)', () => {
