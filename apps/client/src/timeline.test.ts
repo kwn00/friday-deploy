@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Snapshot } from '@friday-deploy/shared';
-import { Timeline } from './timeline';
+import { HOLD_GAP, HOLD_MAX, Timeline } from './timeline';
 
 /** x 가 틱마다 3.5 씩 일정하게 움직이는 물체 하나만 담은 스냅샷 */
 function snap(tick: number, paused = false): Snapshot {
@@ -130,4 +130,42 @@ test('timeline: 새 판이 시작되면(틱이 되돌아가면) 버퍼를 비우
   const s = tl.advance(16)!;
   assert.equal(s.curr.tick, 0);
   assert.equal(s.tick, 0);
+});
+
+test('멈춤: 재생만 90ms 서 있다가 이어지고, 한도(120ms)를 넘지 않으며, 1.5초 안에는 다시 멈추지 않는다', () => {
+  const tl = new Timeline();
+  let now = 0;
+  let tick = 0;
+  const FRAME = 1000 / 60;
+  /** n 프레임을 흘리고 재생 틱들을 돌려준다 (스냅샷은 50ms 마다) */
+  const flow = (n: number): number[] => {
+    const out: number[] = [];
+    for (let i = 0; i < n; i++) {
+      now += FRAME;
+      while (tick * 50 <= now) tl.push(snap(tick++), tick * 50);
+      out.push(tl.advance(FRAME)!.tick);
+    }
+    return out;
+  };
+  flow(60);
+  assert.equal(tl.hold(5000), true);
+  const ticks = flow(30);
+  // 멈춘 프레임 수: 120ms = 7.2 프레임
+  const still = ticks.filter((t, i) => i > 0 && t === ticks[i - 1]).length + 1;
+  assert.ok(still * FRAME <= HOLD_MAX + 1, `${still}프레임 멈췄다`);
+  assert.ok(still >= 6);
+  // 멈춘 만큼 뒤처졌다가 따라잡는다: 한 번에 건너뛰지 않는다
+  for (let i = 1; i < ticks.length; i++) assert.ok(ticks[i]! - ticks[i - 1]! < 0.6, `${i}번째 프레임에 ${(ticks[i]! - ticks[i - 1]!).toFixed(2)}틱`);
+  assert.equal(tl.hold(90), false, '방금 멈췄다');
+  flow(Math.ceil((HOLD_GAP - 500) / FRAME) - 2);
+  assert.equal(tl.hold(90), false);
+  flow(6);
+  assert.equal(tl.hold(90), true);
+});
+
+test('멈춤: 월드가 멈춰 있거나 받은 것이 없으면 멈추지 않는다', () => {
+  const tl = new Timeline();
+  assert.equal(tl.hold(90), false);
+  tl.push({ ...snap(5), paused: true }, 0);
+  assert.equal(tl.hold(90), false);
 });
