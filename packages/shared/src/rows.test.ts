@@ -1,8 +1,10 @@
-/** 서버 CPU 를 위한 두 가지 (1.2.0): 스냅샷의 줄을 사람마다 나눠 쓰기, 같은 종류의 것은 모두 같은 모양으로 만들기 */
+/** 서버 CPU 를 위한 세 가지 (1.2.0): 스냅샷의 줄을 사람마다 나눠 쓰기, 같은 종류의 것은 모두 같은 모양으로 만들기, 정수 배열로 이은 격자 */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Grid } from './combat';
 import {
   DT,
+  ENEMIES,
   FINALE_TIME,
   SnapshotEncoder,
   addPlayer,
@@ -12,6 +14,7 @@ import {
   maxHpOf,
   pickOffer,
   setInput,
+  sfc32,
   snapshotRows,
   spawnEnemy,
   step,
@@ -76,4 +79,30 @@ test('적·투사체·영역·경험치는 처음부터 모든 칸을 가지고 
     for (const k of ['enemies', 'shots', 'zones', 'gems'] as const) for (const o of w[k]) shapes[k].add(Object.keys(o).join());
   });
   for (const [k, seen] of Object.entries(shapes)) assert.equal(seen.size, 1, `${k}: ${[...seen].join(' / ')}`);
+});
+
+test('격자: 어디서 찾아도 하나하나 견준 것과 같다. 표의 같은 자리를 나눠 쓰는 먼 칸의 적은 섞이지 않고, 한 칸 안에서는 놓은 차례대로 나온다', () => {
+  const r = sfc32(99);
+  const w = createWorld(9);
+  const p = addPlayer(w, 'a');
+  // 한곳에 몰린 적과, 표가 한 바퀴 도는 거리(1,536px)만큼 떨어진 적, 음수 자리
+  for (let i = 0; i < 400; i++) {
+    const far = Math.floor(r() * 3 - 1) * 1536;
+    spawnEnemy(w, (['bug', 'oom', 'monolith', 'outage'] as const)[i === 5 ? 3 : i % 3]!, p, far + (r() - 0.5) * 500, -far + (r() - 0.5) * 500);
+  }
+  w.enemies[7]!.hp = 0;
+  const grid = new Grid(w.enemies);
+  for (let i = 0; i < 300; i++) {
+    const [x, y, d] = [(r() - 0.5) * 3600, (r() - 0.5) * 3600, r() * 320];
+    const got = grid.within(x, y, d);
+    assert.equal(new Set(got).size, got.length, '두 번 나오지 않는다');
+    const want = w.enemies.filter((e) => e.hp > 0 && (e.x - x) ** 2 + (e.y - y) ** 2 <= (d + ENEMIES[e.type].r) ** 2);
+    assert.deepEqual(got.map((e) => e.id).sort((a, b) => a - b), want.map((e) => e.id));
+    const last = new Map<string, number>();
+    for (const e of got) {
+      const cell = `${Math.floor(e.x / 48)},${Math.floor(e.y / 48)}`;
+      assert.ok(e.id > (last.get(cell) ?? 0));
+      last.set(cell, e.id);
+    }
+  }
 });

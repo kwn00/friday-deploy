@@ -23,18 +23,35 @@ const CELL = 48;
  * 판 내내 칸을 더 넓게 볼 까닭이 없다. 격자에 전면 장애가 들어 있을 때만 그만큼 넓힌다 (Grid)
  */
 const MAX_ENEMY_R = Math.max(...ENEMY_IDS.filter((id) => id !== 'outage').map((id) => EN[id].r));
-const cellKey = (cx: number, cy: number): number => (cx + 32768) * 65536 + (cy + 32768);
+/** 칸 (cx, cy) 의 이름: 16비트씩 붙인 정수 */
+const cellKey = (cx: number, cy: number): number => (cx << 16) | (cy & 0xffff);
+/** 칸을 담는 표의 한 변. 이만큼(1,536px) 떨어진 칸은 같은 자리를 나눠 쓴다 (이름을 견줘 가른다) */
+const SLOTS = 32;
+const slotOf = (cx: number, cy: number): number => (cx & (SLOTS - 1)) * SLOTS + (cy & (SLOTS - 1));
 
+/**
+ * 한 틱의 적을 칸마다 이어 둔 목록. 틱마다 두 번까지 새로 만들고 수백 번 찾으므로, Map 과 칸마다의 배열 대신 정수 배열 셋으로 잇는다 (서버 CPU).
+ * 적의 번호는 enemies 의 자리 + 1 이고 0 은 끝이다. 한 칸 안에서는 enemies 의 차례대로 나온다
+ */
 export class Grid {
-  private cells = new Map<number, Enemy[]>();
+  /** 표의 자리마다 첫 적, 적마다 같은 자리의 다음 적, 적마다 든 칸의 이름 */
+  private readonly head = new Int32Array(SLOTS * SLOTS);
+  private readonly next: Int32Array;
+  private readonly cell: Int32Array;
   private maxR = MAX_ENEMY_R;
-  constructor(enemies: Enemy[]) {
-    for (const e of enemies) {
+  constructor(private readonly enemies: readonly Enemy[]) {
+    this.next = new Int32Array(enemies.length + 1);
+    this.cell = new Int32Array(enemies.length + 1);
+    // 앞에 끼워 넣으므로 뒤의 적부터
+    for (let i = enemies.length; i > 0; i--) {
+      const e = enemies[i - 1]!;
       if (e.type === 'outage') this.maxR = EN.outage.r;
-      const k = cellKey(Math.floor(e.x / CELL), Math.floor(e.y / CELL));
-      const list = this.cells.get(k);
-      if (list) list.push(e);
-      else this.cells.set(k, [e]);
+      const cx = Math.floor(e.x / CELL);
+      const cy = Math.floor(e.y / CELL);
+      const slot = slotOf(cx, cy);
+      this.cell[i] = cellKey(cx, cy);
+      this.next[i] = this.head[slot]!;
+      this.head[slot] = i;
     }
   }
   /** (x, y) 에서 r 안쪽에 몸이 걸치는 살아 있는 적마다 fn. fn 이 true 를 돌려주면 멈춘다 */
@@ -47,9 +64,10 @@ export class Grid {
     const y1 = Math.floor((y + reach) / CELL);
     for (let cx = x0; cx <= x1; cx++) {
       for (let cy = y0; cy <= y1; cy++) {
-        const list = this.cells.get(cellKey(cx, cy));
-        if (!list) continue;
-        for (const e of list) {
+        const cell = cellKey(cx, cy);
+        for (let i = this.head[slotOf(cx, cy)]!; i > 0; i = this.next[i]!) {
+          if (this.cell[i] !== cell) continue;
+          const e = this.enemies[i - 1]!;
           if (e.hp <= 0) continue;
           const rr = r + EN[e.type].r;
           if ((e.x - x) ** 2 + (e.y - y) ** 2 > rr * rr) continue;
@@ -70,9 +88,8 @@ export class Grid {
     const y1 = Math.floor((y + reach) / CELL);
     for (let cx = x0; cx <= x1; cx++) {
       for (let cy = y0; cy <= y1; cy++) {
-        const list = this.cells.get(cellKey(cx, cy));
-        if (!list) continue;
-        for (const e of list) fn(e);
+        const cell = cellKey(cx, cy);
+        for (let i = this.head[slotOf(cx, cy)]!; i > 0; i = this.next[i]!) if (this.cell[i] === cell) fn(this.enemies[i - 1]!);
       }
     }
   }
