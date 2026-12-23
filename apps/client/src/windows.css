@@ -445,6 +445,12 @@
     transform: translateX(calc(var(--x) * 6px)) scale(0.8);
   }
 }
+/* 빛살보다 위에 (움직임이 없는 동작 줄이기에서도) */
+.evo__parts,
+.evo__icon {
+  position: relative;
+  z-index: 1;
+}
 .evo__icon {
   font-size: 72px;
   opacity: 0;

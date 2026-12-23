@@ -925,6 +925,9 @@ function hideMenu(): void {
   el.pause.classList.add('hidden');
   settingsScreen.close(); // 메뉴 위에 떠 있던 것 (서버가 스스로 재개했을 때 움직이는 판을 가리지 않게)
   el.levelup.inert = el.chestScreen.inert = false;
+  // 메뉴 뒤에 있던 창으로 초점을 돌려준다 (숨은 버튼에 남아 있으면 키보드와 화면 낭독기가 갈 곳을 잃는다)
+  const back = chest.isOpen ? el.chestScreen.querySelector<HTMLElement>('.panel') : el.levelup.classList.contains('hidden') ? null : el.levelupPanel;
+  back?.focus({ preventScroll: true });
 }
 
 /**
@@ -2274,6 +2277,7 @@ el.name.value = store.get('name') ?? '';
 el.version.textContent = `v${APP_VERSION}`;
 el.version.setAttribute('aria-label', `버전 ${APP_VERSION} · 새 소식 보기`);
 el.version.addEventListener('click', () => notes.open(RELEASES.slice(0, 3)));
+
 // 초대 링크(?room=CODE)로 들어온 경우: 코드를 채워 두고 닉네임만 넣으면 되게 한다.
 // 읽은 뒤에는 주소에서 room 만 지운다. 남겨 두면 새로고침할 때마다 "초대 링크로 새로 들어왔다"고 보고, 이 탭에서 하던 다른 판을 버린다.
 const link = takeInvite(location.href);
