@@ -1432,7 +1432,7 @@ function showResult(over: Extract<ServerMsg, { t: 'over' }>): void {
   el.overTitle.classList.toggle('panel__title--warn', head.restarted);
   el.overSub.textContent = head.sub;
   sound.play(head.cleared ? 'clear' : 'over');
-  el.retry.replaceChildren(...(mode === 'coop' ? ['↻ 한 판 더 ', node('small', '', '대기실로')] : ['↻ ', node('span', 'btn__cmd', 'git revert && retry '), node('small', '', '다시 하기')]));
+  el.retry.replaceChildren(...(mode === 'coop' ? ['↻ 한 판 더 ', node('small', '', '(대기실로)')] : ['↻ ', node('span', 'btn__cmd', 'git revert && retry '), node('small', '', '다시 하기')]));
   // showPlace 는 위에서 불렀다 (제목이 '기록했는지'를 먼저 알아야 한다)
   showShare(r, won, place, unranked);
   showRoomGone(restart && mode === 'coop');

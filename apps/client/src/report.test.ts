@@ -99,6 +99,7 @@ test('회고: 총평은 눈에 띄는 것 하나를, 사실과 맞게 말한다'
   assert.equal(v({ dealt: [[d('regex'), 5]], taken: 5 }, {}, { won: false, time: 100 }), null, '무기가 하나뿐이면 당연하다');
   assert.match(v({ killer: by('bug', 'touch'), taken: 100, lastTen: 50 })!, /절반이 마지막 10초/);
   assert.equal(v({ killer: by('bug', 'touch'), taken: 100, lastTen: 49 }), null);
+  assert.equal(v({ killer: by('bug', 'touch'), taken: 100, lastTen: 100 }, {}, { won: false, time: 9 }), null, '9초 만에 끝난 판은 갑작스러운 것이 당연하다');
   assert.equal(v({ taken: 100, lastTen: 80 }), null, '쓰러지지 않았으면 갑작스러운 장애가 아니다');
   assert.equal(v({}, { regex: 1, hotfix: 1, console_log: 3, coffee: 1, debugger: 1 }), '고치지 않은 무기 2개: 기술 부채');
   assert.match(v({ evo: [], taken: 9 })!, /진화 없이/);

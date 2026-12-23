@@ -253,9 +253,10 @@ export function verdictOf(r: Partial<Postmortem>, up: Partial<Record<UpgradeId, 
   const taken = r.taken ?? 0;
   if (r.taken === 0 && o.time >= 60) return '한 대도 맞지 않았어요: 무결점 배포';
   const rows = dealtRows(r.dealt ?? [], r.evo, DEALT_IDS.length);
-  // 1분도 안 된 판이나 무기가 하나뿐인 판은 한 무기가 다 하는 것이 당연하다
+  // 무기가 하나뿐인 판은 한 무기가 다 하는 것이 당연하다
   if (rows.length >= 2 && rows[0]!.share >= 0.6) return `한 무기가 ${Math.floor(rows[0]!.share * 10) * 10}% 넘게 일했어요: 버스 팩터 1`;
-  if (r.killer && taken > 0 && (r.lastTen ?? 0) >= taken / 2) return '받은 피해의 절반이 마지막 10초에: 갑작스러운 장애';
+  // 1분도 안 된 판은 받은 피해가 거의 모두 마지막 10초의 것이다
+  if (r.killer && o.time >= 60 && taken > 0 && (r.lastTen ?? 0) >= taken / 2) return '받은 피해의 절반이 마지막 10초에: 갑작스러운 장애';
   const raw = (Object.keys(up) as UpgradeId[]).filter((id) => Object.hasOwn(UPGRADES, id) && isWeapon(id) && !evolutionOf(id) && up[id] === 1).length;
   if (raw >= 2) return `고치지 않은 무기 ${raw}개: 기술 부채`;
   if (o.time >= 600 && r.evo && r.evo.length === 0) return '진화 없이 버텼어요: 레거시 유지보수';
