@@ -34,13 +34,39 @@ export const gaugePct = (gauge: number): number => (gauge <= 0 ? 0 : Math.round(
 export class RaiseWatch {
   /** 앞 장에서 살아 있었는지 (플레이어 id → 1 | 0) */
   private was: Map<number, number> | null = null;
+  /** 묘비마다 앞 장의 게이지와 곁에 있던 사람들. stuck: 곁에 사람이 있는데도 줄고 있다 */
+  private graves = new Map<number, { gauge: number; near: number[]; stuck: boolean }>();
 
   reset(): void {
     this.was = null;
+    this.graves.clear();
+  }
+
+  /**
+   * 곁에 사람이 있는데도 게이지가 줄고 있는지. 서버는 강화나 결정을 고르는 사람을 살리는 사람으로 세지 않는데(raise.ts), 고르는 중인지는
+   * 스냅샷에 없다: 줄어든 것으로 안다. 다시 오르거나 새 사람이 곁에 오면 풀린다 (게이지 한 칸만큼 늦게 바뀐다)
+   */
+  stuck(pid: number): boolean {
+    return this.graves.get(pid)?.stuck === true;
+  }
+
+  private watchGauge(s: Snapshot): void {
+    for (const p of s.p) {
+      if (p[4]) {
+        this.graves.delete(p[0]);
+        continue;
+      }
+      const near = helpersOf(s, p);
+      const g = this.graves.get(p[0]);
+      const came = near.some((id) => !g?.near.includes(id));
+      const stuck = near.length > 0 && !came && g !== undefined && p[13] <= g.gauge && (p[13] < g.gauge || g.stuck);
+      this.graves.set(p[0], { gauge: p[13], near, stuck });
+    }
   }
 
   /** 새 스냅샷에서 달라진 것. 첫 장은 기억만 한다 (다시 붙은 사람에게 이미 쓰러져 있던 동료를 새 소식처럼 알리지 않게) */
   update(s: Snapshot): RaiseNews[] {
+    this.watchGauge(s);
     const out: RaiseNews[] = [];
     const was = this.was;
     this.was = new Map(s.p.map((p) => [p[0], p[4]]));
@@ -66,16 +92,16 @@ export const upText = (name: string | undefined, mine: boolean): string => (mine
 export const meUpText = (names: readonly (string | undefined)[]): string => (names.length === 0 ? '💚 다시 일어났어요!' : `💚 ${who(names[0])}${names.length > 1 ? ` 외 ${names.length - 1}명이` : names[0] ? '이' : '가'} 살려 줬어요!`);
 
 /**
- * 쓰러진 나에게 보일 안내의 둘째 줄: '민지 님이 살리는 중 60%' / '동료가 곁에 오면 다시 일어나요'.
- * 일어날 길이 없으면(몸이 없는 관전자, 30분 뒤) 빈 문자열
+ * 쓰러진 나에게 보일 안내의 둘째 줄: '민지 님이 살리는 중 60%' / '민지 님이 카드 고르는 중 40%' / '동료가 곁에 오면 다시 일어나요'.
+ * stuck: 곁에 사람이 있는데도 게이지가 준다 (RaiseWatch.stuck). 일어날 길이 없으면(몸이 없는 관전자, 30분 뒤) 빈 문자열
  */
-export function spectateLine(s: Snapshot, nameOf: (pid: number) => string | undefined): string {
+export function spectateLine(s: Snapshot, nameOf: (pid: number) => string | undefined, stuck = false): string {
   const me = s.p.find((p) => p[0] === s.me.id);
   if (!me || me[4] || !canRaise(s)) return '';
   const pct = gaugePct(me[13]);
   const by = helpersOf(s, me);
-  if (pct === 0) return '동료가 곁에 오면 다시 일어나요';
+  if (pct === 0 && !stuck) return '동료가 곁에 오면 다시 일어나요';
   if (by.length === 0) return `동료가 곁에 오면 다시 일어나요 (${pct}%)`;
   const name = nameOf(by[0]!);
-  return `${who(name)}${by.length > 1 ? ` 외 ${by.length - 1}명이` : name ? '이' : '가'} 살리는 중 ${pct}%`;
+  return `${who(name)}${by.length > 1 ? ` 외 ${by.length - 1}명이` : name ? '이' : '가'} ${stuck ? '카드 고르는 중' : '살리는 중'}${pct > 0 ? ` ${pct}%` : ''}`;
 }

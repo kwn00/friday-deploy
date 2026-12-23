@@ -158,11 +158,14 @@ test('업적: 결과 화면에는 무엇이 열렸는지 한 줄씩, 나머지�
     return { unlocks: s.unlocks.map((x) => x.replace(/\u00a0/g, ' ')), others: s.others.replace(/\u00a0/g, ' ') };
   };
   assert.deepEqual(summary(), { unlocks: [], others: '' });
-  assert.deepEqual(summary('office_30'), { unlocks: ['🌙 첫 퇴근 · 🧓 시니어 개발자가 열렸어요'], others: '' });
+  assert.deepEqual(summary('office_30'), { unlocks: ['🧓 시니어 개발자가 열렸어요 · 첫 퇴근'], others: '' });
   assert.deepEqual(summary('first_run', 'office_15', 'level_30', 'office_30'), {
-    unlocks: ['🕒 반차 생존 · 🕯️ 레거시 지하실이 열렸어요', '🌙 첫 퇴근 · 🧓 시니어 개발자가 열렸어요'],
+    unlocks: ['🕯️ 레거시 지하실이 열렸어요 · 반차 생존', '🧓 시니어 개발자가 열렸어요 · 첫 퇴근'],
     others: '🏁 첫 출근, 📈 승진 대상자',
   });
+  // 열린 것이 없는 업적이 셋부터는 몇 개인지만: 처음 이긴 판은 열 개가 넘어 회고를 밀어낸다
+  assert.equal(summary('office_30', 'first_run', 'level_30', 'kills_500').others, '그 밖의 업적 3개');
+  assert.equal(summary('first_run', 'level_30', 'kills_500').others, '업적 3개');
   // 좁은 화면에서 줄이 바뀔 수 있는 곳은 · 와 쉼표 뒤뿐
   assert.equal(achievementSummary(['office_30'], name).unlocks[0]!.split(' ').length, 3);
   assert.equal(achievementSummary(['first_run', 'level_30'], name).others.split(' ').length, 2);
@@ -230,7 +233,7 @@ test('다음 목표: 남은 것이 30% 안인 것 가운데 가장 가까운 업
   assert.equal(text({ time: 15 * MIN * 0.69 }), undefined);
   assert.equal(text({ time: 14 * MIN }), '레거시 지하실까지 1분!');
   assert.equal(text({ time: 14.99 * MIN }), '레거시 지하실까지 1초!');
-  assert.deepEqual(nextGoal(p, run({ kills: 460, time: 15 * MIN - 144 })), { id: 'kills_500', text: '버그 사냥꾼까지 버그 40마리!' }, '더 가까운 쪽');
+  assert.deepEqual(nextGoal(p, run({ kills: 460, time: 15 * MIN - 144 })), { id: 'kills_500', text: '버그 사냥꾼까지 버그 40마리!', far: 0.08 }, '더 가까운 쪽');
   assert.equal(text({ kills: 1500 }), '스타트업 개발자까지 버그 500마리!');
   assert.equal(text({ kills: 3999 }), '버그 박멸까지 버그 1,001마리!');
   assert.equal(text({ level: 27 }), '승진 대상자까지 3레벨!');

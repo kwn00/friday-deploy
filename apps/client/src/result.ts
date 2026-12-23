@@ -1,6 +1,17 @@
 import { STAGE_TIME } from '@friday-deploy/shared';
 import { keep } from './chest';
 
+/** 결과의 세 숫자 (이름, 값). 관전만 한 사람의 시간은 버틴 시간이 아니다. 서버의 값이라도 수가 아니면 0 으로 적는다 */
+export function resultRows(r: { time: number; kills: number; level: number }, watched: boolean): [string, string][] {
+  const n = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+  const t = n(r.time);
+  return [
+    [watched ? '지켜본 시간' : '버틴 시간', `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`],
+    ['잡은 버그', n(r.kills).toLocaleString('ko-KR')],
+    ['레벨', String(n(r.level))],
+  ];
+}
+
 /**
  * 결과 화면의 제목. 30분(월요일 아침)까지 버틴 판은 게임의 목표를 이룬 것이므로 실패 화면과 다르게 보여 준다.
  *

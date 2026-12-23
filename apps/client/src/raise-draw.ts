@@ -46,11 +46,11 @@ export class RaiseView implements WorldLayer {
   }
 
   /**
-   * 쓰러져 관전하는 나에게 보일 안내의 둘째 줄: '민지 님이 살리는 중 60%' / '동료가 곁에 오면 다시 일어나요'.
+   * 쓰러져 관전하는 나에게 보일 안내의 둘째 줄: '민지 님이 살리는 중 60%' / '민지 님이 카드 고르는 중 40%' / '동료가 곁에 오면 다시 일어나요'.
    * 일어날 길이 없으면(몸이 없는 관전자, 30분 뒤) 빈 문자열: '이 판이 끝나면 다시 참가해요' 가 보인다 (main.ts)
    */
   spectateText(s: Snapshot): string {
-    return spectateLine(s, this.host.nameOf);
+    return spectateLine(s, this.host.nameOf, this.watch.stuck(s.me.id));
   }
 
   /** 새 판이 시작됐다: 이번 판에 센 것까지 비운다 */
@@ -64,7 +64,12 @@ export class RaiseView implements WorldLayer {
     this.shown.clear();
   }
 
-  /** 바닥: 어디에 서면 되는지 (점선 원). 누가 안에 서 있으면 진해진다 */
+  /** 지금 누가 이 묘비를 살리고 있는지. 곁에 서 있어도 카드를 고르는 중이면 살리는 것이 아니다 (다른 동료가 와야 한다는 것이 보이게) */
+  private raising(s: Snapshot, grave: Snapshot['p'][number]): boolean {
+    return helpersOf(s, grave).length > 0 && !this.watch.stuck(grave[0]);
+  }
+
+  /** 바닥: 어디에 서면 되는지 (점선 원). 누가 살리고 있으면 진해진다 */
   ground(v: WorldView): void {
     if (!canRaise(v.curr)) return;
     const { ctx, S } = v;
@@ -72,7 +77,7 @@ export class RaiseView implements WorldLayer {
       if (p[4] || !this.inView(v, p[1], p[2])) continue;
       const X = v.sx(p[1]);
       const Y = v.sy(p[2]);
-      const on = helpersOf(v.curr, p).length > 0;
+      const on = this.raising(v.curr, p);
       ctx.save();
       ctx.fillStyle = ctx.strokeStyle = GREEN;
       circle(ctx, X, Y, RAISE_RADIUS * S);
@@ -121,7 +126,7 @@ export class RaiseView implements WorldLayer {
         ctx.arc(X, Y, RING * S, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, k));
         ctx.stroke();
       }
-      if (p[13] > 0 && helpersOf(v.curr, p).length > 0) drawWord(ctx, '재시작 중…', GREEN, X, Y + (RING + 4) * S, S);
+      if (p[13] > 0 && this.raising(v.curr, p)) drawWord(ctx, '재시작 중…', GREEN, X, Y + (RING + 4) * S, S);
       ctx.restore();
     }
   }

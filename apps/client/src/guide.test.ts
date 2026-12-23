@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DANGER_TEXT, DangerTip, GUIDE_STEPS, GUIDE_TEXT, Guide, type GuideView } from './guide';
+import { DANGER_TEXT, DangerTip, GUIDE_MOVE_KEYS, GUIDE_STEPS, GUIDE_TEXT, Guide, type GuideView } from './guide';
 
 const frame = (g: Guide, seconds: number, v: Partial<GuideView> = {}): boolean => {
   let ended = false;
@@ -43,6 +43,33 @@ test('첫 판 안내: 아무것도 하지 않아도 한 줄은 10초까지만 �
     frame(g, step === 'goal' ? 3.2 : 10.2);
   }
   assert.equal(g.done, true);
+});
+
+test('첫 판 안내: 차례가 왔을 때 이미 레벨업해 봤으면 그 줄은 건너뛴다. 보는 도중에 레벨업하면 읽을 틈을 준다 (1.2.0)', () => {
+  const g = new Guide();
+  const seen: (string | null)[] = [];
+  for (let t = 0; t < 30; t += 0.1) {
+    if (seen.at(-1) !== g.step) seen.push(g.step);
+    g.update({ dt: 0.1, moving: true, level: t > 2.5 ? 2 : 1, xp: 1 });
+  }
+  assert.deepEqual(seen, ['move', 'goal', 'gems', 'magnet', null]);
+  const late = new Guide();
+  frame(late, 9.5, { moving: true, xp: 1 });
+  assert.equal(late.step, 'levelup');
+  frame(late, 1, { level: 2 });
+  assert.equal(late.step, 'levelup');
+  frame(late, 2.5, { level: 2 });
+  assert.equal(late.step, 'magnet');
+});
+
+test('첫 판 안내: 움직이는 법은 기기에 맞게 하나만 말한다 (휴대폰에 WASD 를, 데스크톱에 끌기를 말하지 않는다)', () => {
+  assert.equal(new Guide(false, true).text, GUIDE_MOVE_KEYS);
+  assert.match(GUIDE_MOVE_KEYS, /WASD/);
+  assert.doesNotMatch(GUIDE_TEXT.move, /WASD|방향키/);
+  const g = new Guide(false, true);
+  frame(g, 3.2, { moving: true });
+  assert.equal(g.text, GUIDE_TEXT.goal, '나머지 줄은 같다');
+  assert.equal(new Guide(true, true).text, null);
 });
 
 test('첫 판 안내: 이미 다 봤으면 처음부터 끝나 있고, 이상한 dt 는 무시한다', () => {

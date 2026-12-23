@@ -1,6 +1,6 @@
 /** 게임 이름은 여기 한 곳에서만 관리한다. */
 export const GAME_TITLE = 'FRIDAY DEPLOY';
-export const GAME_TAGLINE = '금요일 저녁 배포에서 살아남기';
+export const GAME_TAGLINE = '금요일 저녁 배포';
 
 /**
  * 14 (0.4.0 에서 한 번): 새 영역·투사체 종류(물결 wave, 감시 새 watch), 시작 무기(hello.starter, 대기실의 starter 메시지, roster 의 start)

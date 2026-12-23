@@ -83,6 +83,11 @@
   .offer:hover::before {
     background: var(--yellow);
   }
+  /* 결정 카드는 아이콘이 왼쪽 위에 있다: 가리지 않게 오른쪽 위로 */
+  .offer--adr::before {
+    right: 0;
+    left: auto;
+  }
 }
 
 /* 진화할 준비가 된 무기 칸: 금빛으로 뛴다 */
@@ -1074,9 +1079,23 @@
   }
 }
 /* 첫 화면이 스크롤 없이 들어가게: 아주 짧은 세로 화면(320×568)은 문구 한 줄을 접고, 높이가 800 을 갓 넘는 창(1280×800)은 둘레를 줄인다 */
+.hint__goal {
+  display: none;
+}
+/* 소리·버전 버튼 사이의 좁은 자리에서 '공격은 / 자동' 으로 꺾이지 않게 */
+@media (max-width: 389px) and (max-height: 799px) {
+  .hint__drag {
+    display: none;
+  }
+}
 @media (orientation: portrait) and (max-height: 620px), (max-width: 479px) and (max-height: 620px) {
   .panel--title .tagline {
     display: none;
+  }
+  /* 접은 문구 대신: 조작 안내의 두 줄 자리에 목표 한 줄, 조작 한 줄 */
+  .hint__goal {
+    display: block;
+    color: var(--yellow);
   }
 }
 @media (min-width: 768px) and (min-height: 800px) and (max-height: 839px) {
@@ -1267,6 +1286,19 @@
   .over__body:has(.report:not(.hidden)) {
     grid-template-columns: minmax(0, 256px) minmax(0, 1fr);
     column-gap: 12px;
+  }
+  /* 새 기록과 다음 목표가 함께 떠도 피하는 법까지 스크롤 없이 보이게 (짧은 세로 화면과 같다) */
+  .cause__why {
+    display: none;
+  }
+  .why {
+    gap: 2px;
+  }
+  .panel--over .panel__sub,
+  .panel--over .result,
+  .panel--over .place,
+  .panel--over .hint--result {
+    margin-bottom: 4px;
   }
 }
 

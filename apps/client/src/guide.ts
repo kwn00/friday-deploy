@@ -14,9 +14,12 @@ export const GUIDE_DONE_KEY = 'guide-done';
 export type GuideStep = 'move' | 'goal' | 'gems' | 'levelup' | 'magnet';
 export const GUIDE_STEPS: readonly GuideStep[] = ['move', 'goal', 'gems', 'levelup', 'magnet'];
 
+/** 키보드로 하는 기기의 첫 줄. 휴대폰에는 없는 키를 말하지 않게 따로 둔다 (첫 화면의 조작 안내와 같은 기준: main.ts) */
+export const GUIDE_MOVE_KEYS = '⌨️ 방향키나 WASD 로 움직여요. 무기는 저절로 쏴요';
+
 /** 안내 문구 (쉬운 말로, 한 줄에 하나) */
 export const GUIDE_TEXT: Record<GuideStep, string> = {
-  move: '👆 화면을 끌거나 방향키·WASD 로 움직여요. 무기는 저절로 쏴요',
+  move: '👆 화면을 끌면 움직여요. 무기는 저절로 쏴요',
   // 목표는 움직이는 법 바로 뒤에: 첫 판은 짧게 끝나기 쉬워서, 뒤에 두면 못 보고 끝난다. 할 일이 없는 줄이라 가장 짧게 적는다
   goal: `🌙 ${STAGE_TIME / 60}분을 버티면 퇴근이에요!`,
   gems: '💎 버그를 잡으면 경험치가 떨어져요. 가까이 가면 주워져요',
@@ -78,8 +81,8 @@ export class Guide {
   private shown = 0;
   private moved = 0;
 
-  /** 이미 다 봤으면 처음부터 끝난 상태로 만든다 */
-  constructor(done = false) {
+  /** 이미 다 봤으면 처음부터 끝난 상태로 만든다. keys: 키보드로 하는 기기 */
+  constructor(done = false, private readonly keys = false) {
     if (done) this.at = GUIDE_STEPS.length;
   }
 
@@ -94,6 +97,7 @@ export class Guide {
 
   get text(): string | null {
     const s = this.step;
+    if (s === 'move' && this.keys) return GUIDE_MOVE_KEYS;
     return s ? GUIDE_TEXT[s] : null;
   }
 
@@ -105,6 +109,8 @@ export class Guide {
     if (v.moving) this.moved += dt;
     if (!this.finished(v)) return false;
     this.at++;
+    // 첫 선물 덕에 첫 레벨업은 2~3초에 온다: 차례가 왔을 때 이미 해 본 것이면 읽을 틈도 쓰지 않고 넘긴다
+    if (this.step === 'levelup' && v.level > 1) this.at++;
     this.shown = 0;
     this.moved = 0;
     return this.done;
