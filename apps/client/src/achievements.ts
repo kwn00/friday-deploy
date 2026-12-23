@@ -71,6 +71,8 @@ interface AchievementDef {
   /** 이 업적으로 열리는 것 */
   unlocks?: { char?: CharacterId; stage?: StageId };
   check: (f: RunFacts, ctx: { codex: Codex; progress: Progress }) => boolean;
+  /** 이번 판에서 얼마나 왔는지 [지금, 목표] (1.2.0). 결과 화면의 '다음 목표' 가 쓴다. 한 판으로 재는 것만 (2갈래가 채운다. 없으면 고르지 않는다) */
+  progress?: (f: RunFacts) => [number, number];
 }
 
 const MIN = 60;
@@ -222,6 +224,14 @@ export function recordRun(p: Progress, f: RunFacts, codex: Codex): AchievementId
     fresh.push(id);
   }
   return fresh;
+}
+
+/**
+ * 2갈래: 아직 이루지 못한 업적 가운데 이번 판이 가장 가까이 간 것 (progress 가 있고, 남은 것이 30% 안일 때만). 없으면 null.
+ * text: 결과 화면에 그대로 적을 한 줄 ('지하실까지 2분 24초!'). main.ts 의 showResult 가 부른다 (이번 판의 업적을 모두 적은 뒤)
+ */
+export function nextGoal(_p: Progress, _f: RunFacts): { id: AchievementId; text: string } | null {
+  return null;
 }
 
 /** 이 캐릭터를 여는 업적 (처음부터 열린 캐릭터면 undefined) */

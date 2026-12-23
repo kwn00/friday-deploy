@@ -102,6 +102,7 @@ test('sound: 맞음, 쓰러짐, 되살아남, 동료가 쓰러짐', () => {
   assert.deepEqual(ids(c.diff(snap(3), snap(4, { p: revived }))), ['revive']);
   const mate = (alive: number): Snapshot['p'] => [[1, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0], [2, 50, 0, 1, alive, 0, 0, 0, 0, 0, 0, 0, 0, 0]];
   assert.deepEqual(ids(c.diff(snap(4, { p: mate(1) }), snap(5, { p: mate(0) }))), ['mateDown']);
+  assert.deepEqual(ids(c.diff(snap(5, { p: mate(0) }), snap(6, { p: mate(1) }))), ['revive'], '동료를 살렸다');
 });
 
 test('sound: 30분이 되는 순간 한 번', () => {

@@ -137,9 +137,13 @@ export class SoundCues {
     if (prev.me.alive && !next.me.alive) add('down');
     if (meNow?.[7] && meBefore && !meBefore[7]) add('revive');
 
-    // 동료가 쓰러짐
+    // 동료가 쓰러짐 / 내가 곁에서 살린 동료가 일어남 (나는 위의 무적 표시로 안다)
     const before = new Map(prev.p.map((p) => [p[0], p]));
-    for (const p of next.p) if (p[0] !== meId && !p[4] && before.get(p[0])?.[4]) add('mateDown');
+    for (const p of next.p) {
+      const was = before.get(p[0]);
+      if (p[0] === meId || !was || was[4] === p[4]) continue;
+      add(p[4] ? 'revive' : 'mateDown');
+    }
 
     // 30분: 월요일 아침
     if (prev.time < STAGE_TIME && next.time >= STAGE_TIME) add('monday');

@@ -25,7 +25,10 @@ export class RaiseView implements WorldLayer {
   /** 스냅샷을 받을 때마다 (함께 하는 판에서만). 동료가 쓰러졌거나 일어난 것을 알리고 센다. 소리는 sound-cues.ts 가 낸다 */
   snapshot(_s: Snapshot, _now: number): void {}
 
-  /** 쓰러져 관전하는 나에게 보일 한 줄: '민지 님이 살리는 중 60%' / '동료가 곁에 오면 다시 일어나요'. 없으면 빈 문자열 */
+  /**
+   * 쓰러져 관전하는 나에게 보일 안내의 둘째 줄: '민지 님이 살리는 중 60%' / '동료가 곁에 오면 다시 일어나요'.
+   * 일어날 길이 없으면(몸이 없는 관전자, 30분 뒤) 빈 문자열: '이 판이 끝나면 다시 참가해요' 가 보인다 (main.ts)
+   */
   spectateText(_s: Snapshot): string {
     return '';
   }

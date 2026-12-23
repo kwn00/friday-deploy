@@ -402,8 +402,13 @@ export type ServerMsg =
   | { t: 'levelup'; offers: Offer[]; timeout: number; level: number; rerolls: number; rerollable: boolean }
   | AdrMsg
   | TicketMsg
-  /** 보물상자를 열었다: 한 단계씩 오른 것들 (같은 것이 여러 번 있을 수 있다)과, 올릴 것이 없어 대신 찬 체력 (가득 채운 양) */
-  | { t: 'chest'; items: UpgradeId[]; heal: number }
+  /**
+   * 보물상자를 열었다: 한 단계씩 오른 것들 (같은 것이 여러 번 있을 수 있다)과 저마다 오른 뒤의 단계 (items 와 같은 차례. 진화는 1),
+   * 올릴 것이 없어 대신 찬 체력 (가득 채운 양)
+   */
+  | { t: 'chest'; items: UpgradeId[]; levels: number[]; heal: number }
+  /** 동료가 보물상자에서 무기를 진화시켰다 (1.2.0, 함께 하기. 화면의 축하용): 누가(플레이어 id), 무엇으로. 나 자신의 것은 chest 로만 온다 */
+  | { t: 'evolved'; by: number; id: WeaponId }
   /**
    * 누군가 자석을 주웠다 (방의 모두에게 간다). by: 주운 사람의 플레이어 id, gems: 그때 끌어당기기 시작한 경험치의 수.
    * 화면의 알림용이다: 끌어당기는 것은 서버가 한다

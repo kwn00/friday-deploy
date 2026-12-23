@@ -3,19 +3,22 @@ import { test } from 'node:test';
 import { chestText, parseChest } from './chest';
 
 test('chest: 서버가 보낸 보물상자 메시지는 모양이 맞을 때만 받는다', () => {
-  assert.deepEqual(parseChest({ t: 'chest', items: ['console_log', 'rubber_duck'], heal: 0 }), { t: 'chest', items: ['console_log', 'rubber_duck'], heal: 0 });
-  assert.deepEqual(parseChest({ t: 'chest', items: [], heal: 30 }), { t: 'chest', items: [], heal: 30 });
+  const two = { t: 'chest', items: ['console_log', 'rubber_duck'], levels: [4, 8], heal: 0 };
+  assert.deepEqual(parseChest(two), two);
+  assert.deepEqual(parseChest({ t: 'chest', items: [], levels: [], heal: 30 }), { t: 'chest', items: [], levels: [], heal: 30 });
   // 모르는 강화, 너무 많은 개수, 이상한 회복량, 빠진 필드
-  assert.equal(parseChest({ t: 'chest', items: ['nope'], heal: 0 }), null);
-  assert.equal(parseChest({ t: 'chest', items: ['__proto__'], heal: 0 }), null);
-  assert.equal(parseChest({ t: 'chest', items: Array(6).fill('coffee'), heal: 0 }), null);
-  assert.equal(parseChest({ t: 'chest', items: [], heal: -1 }), null);
-  assert.equal(parseChest({ t: 'chest', items: [], heal: Number.NaN }), null);
-  assert.equal(parseChest({ t: 'chest', items: [], heal: '30' }), null);
-  assert.equal(parseChest({ t: 'chest', items: 'coffee', heal: 0 }), null);
-  assert.equal(parseChest({ t: 'chest', heal: 0 }), null);
+  assert.equal(parseChest({ t: 'chest', items: ['nope'], levels: [1], heal: 0 }), null);
+  assert.equal(parseChest({ t: 'chest', items: ['__proto__'], levels: [1], heal: 0 }), null);
+  assert.equal(parseChest({ t: 'chest', items: Array(6).fill('coffee'), levels: Array(6).fill(1), heal: 0 }), null);
+  assert.equal(parseChest({ t: 'chest', items: [], levels: [], heal: -1 }), null);
+  assert.equal(parseChest({ t: 'chest', items: [], levels: [], heal: Number.NaN }), null);
+  assert.equal(parseChest({ t: 'chest', items: [], levels: [], heal: '30' }), null);
+  assert.equal(parseChest({ t: 'chest', items: 'coffee', levels: [1], heal: 0 }), null);
+  assert.equal(parseChest({ t: 'chest', levels: [], heal: 0 }), null);
   assert.equal(parseChest(null), null);
-  assert.equal(parseChest({ t: 'snap', items: [], heal: 0 }), null);
+  assert.equal(parseChest({ t: 'snap', items: [], levels: [], heal: 0 }), null);
+  // 오른 뒤의 단계: 개수가 맞고, 1 부터 그 강화의 최대 단계까지의 정수
+  for (const levels of [undefined, 'x', [4], [4, 8, 1], [0, 8], [4, 9], [4.5, 8], ['4', 8], [Number.NaN, 8]]) assert.equal(parseChest({ ...two, levels }), null, JSON.stringify(levels));
 });
 
 test('chest: 알림 문구는 오른 것을 묶어서 보여 주고, 올릴 것이 없으면 찬 체력을 말한다', () => {
@@ -29,7 +32,7 @@ test('chest: 알림 문구는 오른 것을 묶어서 보여 주고, 올릴 것�
   // 진화한 것은 앞에 따로 알린다
   assert.equal(text(['rubber_duck', 'debugger'], 0), '🎁 보물상자: ✨ 디버거 진화!, 러버덕 +1');
   assert.equal(text(['friday_deploy', 'monitoring', 'coffee', 'coffee', 'regex'], 0), '🎁 보물상자: ✨ 금요일 배포 진화!, ✨ 24시간 모니터링 진화!, 아이스 아메리카노 +2, 정규표현식 +1');
-  assert.deepEqual(parseChest({ t: 'chest', items: ['debugger'], heal: 0 }), { t: 'chest', items: ['debugger'], heal: 0 }, '진화한 무기도 아는 강화다');
+  assert.ok(parseChest({ t: 'chest', items: ['debugger'], levels: [1], heal: 0 }), '진화한 무기도 아는 강화다');
 });
 
 test('chest: 좁은 화면에서는 쉼표 뒤에서만 줄이 바뀐다 (한 항목이 두 줄로 갈라지지 않는다)', () => {

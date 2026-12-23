@@ -406,6 +406,11 @@ export class Renderer {
     this.hudBoxes = boxes;
   }
 
+  /** 적의 예고 공격이 화면에 떠 있는지 (첫 판 안내의 '붉은 자리' 줄이 본다: main.ts) */
+  get danger(): boolean {
+    return this.hazards.showing;
+  }
+
   /** 덧그릴 층을 더한다 (main.ts 가 처음에 한 번) */
   addLayer(layer: WorldLayer): void {
     this.layers.push(layer);
@@ -682,7 +687,7 @@ export class Renderer {
       const p = this.indexOf(curr).p.get(pid);
       return p ? spot(p, was.p.get(pid)) : null;
     };
-    const view: WorldView = { ctx, now, dt, tick: sample.tick, curr, newest, S, sx, sy, cx, cy, viewW, viewH, calm: this.calm, spotOf };
+    const view: WorldView = { ctx, now, dt, tick: sample.tick, lead: this.predictor.leadSeconds, curr, newest, S, sx, sy, cx, cy, viewW, viewH, calm: this.calm, spotOf };
     for (const l of this.layers) l.floor?.(view);
     // 바닥에 고이는 것들(핫픽스 웅덩이, 커밋 발자국)은 경험치·적·캐릭터 아래에
     this.drawZones(zoneCtx, true);

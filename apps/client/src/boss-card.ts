@@ -5,11 +5,16 @@ import type { ToastFn } from './toasts';
 /**
  * 보스의 예고, 이름표, 아래 가운데의 체력 막대, 해결 띠 (1.2.0). 모두 이미 받는 값(웨이브 표, 스냅샷의 e·b·k)으로 안다.
  *
- * 뼈대: 부르는 자리만 이어져 있다 (4갈래가 채운다). 빈 영역은 index.html 의 #boss-card · #boss-bar · #hud-banner, 최소 모양은 fx.css 에 있다.
+ * 쓰러뜨렸는지는 스냅샷의 b 에서 사라진 것으로 안다. 다만 멀어져서 빠진 것과 가려야 한다: 보스는 VIEW_RADIUS(420px) 안에 있는 동안 오므로,
+ * 마지막 자리가 그보다 넉넉히 안쪽이었으면 쓰러진 것이다 (k 에는 화면 둘레의 것만 있고, git clean 이 지운 보스는 없다).
+ * 전면 장애만은 멀리 있어도 늘 온다. 30:00 에는 못 쓰러뜨린 보스도 모두 사라진다
+ *
+ * 뼈대: 부르는 자리만 이어져 있다 (4갈래가 채운다). 빈 영역은 index.html 의 #boss-edge · #boss-card · #boss-bar · #hud-banner, 최소 모양은 fx.css 에 있다.
  * 문구는 textContent 로만 넣는다
  */
 export interface BossCardHost {
-  /** 가운데 위의 이름표, 아래 가운데의 체력 막대, 띠 ('✅ 해결됨 · 43초'). 처음에는 모두 hidden 이다 */
+  /** 큰 보스가 오기 전에 붉게 두 번 켜지는 화면 가장자리, 가운데 위의 이름표, 아래 가운데의 체력 막대, 띠 ('✅ 해결됨 · 43초'). 처음에는 모두 hidden 이다 */
+  edge: HTMLElement;
   card: HTMLElement;
   bar: HTMLElement;
   banner: HTMLElement;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MoveKeys } from './move-keys';
+import { MoveKeys, sceneKey } from './move-keys';
 
 test('이동 키: 판 중에는 방향키·WASD 를 이동으로 받고(기본 동작을 막는다), 대각선은 길이 1', () => {
   const k = new MoveKeys();
@@ -61,4 +61,14 @@ test('이동 키: 판이 아닐 때 누른 키는 기억하지 않는다 (타이
   k.down('KeyW', 'hold');
   k.clear();
   assert.deepEqual(k.dir('move'), { dx: 0, dy: 0 });
+});
+
+test('판이 끝나는 장면: 쓰러지는 순간 누르고 있던 이동 키로는 장면이 넘어가지 않고, 브라우저의 단축키는 막지 않는다', () => {
+  const key = (code: string, k: string, more: Partial<Parameters<typeof sceneKey>[0]> = {}): ReturnType<typeof sceneKey> => sceneKey({ code, key: k, repeat: false, ctrlKey: false, metaKey: false, altKey: false, ...more });
+  for (const [code, k] of [['Enter', 'Enter'], ['Space', ' '], ['Escape', 'Escape'], ['KeyR', 'r'], ['Digit1', '1']] as const) assert.equal(key(code, k), 'skip', code);
+  for (const [code, k] of [['KeyW', 'w'], ['KeyD', 'ㅇ'], ['ArrowLeft', 'ArrowLeft']] as const) assert.equal(key(code, k), 'block', code);
+  assert.equal(key('Enter', 'Enter', { repeat: true }), 'block', '누르고 있던 키의 자동 반복');
+  assert.equal(key('KeyR', 'r', { ctrlKey: true }), 'pass');
+  assert.equal(key('KeyR', 'r', { metaKey: true }), 'pass');
+  assert.equal(key('F5', 'F5'), 'pass');
 });

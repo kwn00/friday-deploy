@@ -1,4 +1,5 @@
 import {
+  ADR_TIMES,
   APP_VERSION,
   FIELD_ITEMS,
   FIELD_ITEM_KINDS,
@@ -47,6 +48,7 @@ import { endSceneFor, type EndFacts, type EndScene } from './end-scene';
 import { FinaleView } from './finale-scene';
 import { Haptics } from './haptics';
 import { paintInvited } from './invited';
+import { sceneKey } from './move-keys';
 import { moodOf } from './music-mood';
 import { randomName } from './names';
 import { RaiseView } from './raise-draw';
@@ -55,6 +57,7 @@ import { ReportScreen } from './report-screen';
 import { SettingsScreen } from './settings-screen';
 import { TicketView } from './ticket-draw';
 import { evolveHints, readyMaterials } from './evolve';
+import { EvolveView } from './evolve-draw';
 import { Input } from './input';
 import { sendInvite, takeInvite, type InviteData } from './invite';
 import { keptOnRestart, resultHead } from './result';
@@ -81,6 +84,7 @@ import {
   grandfather,
   mergeProgress,
   parseProgress,
+  nextGoal,
   recordRun,
   serializeProgress,
   type AchievementId,
@@ -133,6 +137,7 @@ const el = {
   reconnectSub: $('reconnect-sub'),
   reconnectQuit: $<HTMLButtonElement>('btn-reconnect-quit'),
   levelupScreen: $('screen-levelup'),
+  chestScreen: $('screen-chest'),
   spectate: $('spectate-text'),
   spectateRaise: $('spectate-raise'),
   fx: $('stage-fx'),
@@ -202,13 +207,14 @@ const achvScreen = new AchievementsScreen([el.title, el.over, el.lobby]);
  * 저마다 다른 파일에 있고, 여기서는 만들고 부르기만 한다. 넘기는 것(host)의 뜻은 그 파일에 적혀 있다.
  * 월드 위에 그리는 것은 렌더러의 층으로 등록한다 (layers.ts. 그리는 차례 = 등록한 차례) */
 const say: ToastFn = (text, kind, opts) => toast(text, kind, opts);
-const finaleView = new FinaleView({ count: $('finale-count'), play: (id) => sound.play(id) });
+const finaleView = new FinaleView({ count: $('finale-count'), banner: $('hud-banner'), toast: say, play: (id) => sound.play(id), renderer });
 const tickets = new TicketView({ toast: say, play: (id) => sound.play(id) });
 const raises = new RaiseView({ toast: say, nameOf: (pid) => roster.find((p) => p.id === pid)?.name });
-for (const layer of [finaleView, tickets, raises]) renderer.addLayer(layer);
-const bossCard = new BossCard({ card: $('boss-card'), bar: $('boss-bar'), banner: $('hud-banner'), toast: say, play: (id) => sound.play(id) });
+const evolves = new EvolveView();
+for (const layer of [finaleView, tickets, raises, evolves]) renderer.addLayer(layer);
+const bossCard = new BossCard({ edge: $('boss-edge'), card: $('boss-card'), bar: $('boss-bar'), banner: $('hud-banner'), toast: say, play: (id) => sound.play(id) });
 const chest = new ChestScreen({
-  root: $('screen-chest'),
+  root: el.chestScreen,
   strip: $('chest-strip'),
   play: (id, pitch) => sound.play(id, pitch),
   closed: () => {
@@ -356,6 +362,8 @@ if (grandfather(progress, codex, store.get('stage'))) store.set(ACHIEVEMENTS_KEY
 let runHadBody = false;
 /** 이번 판에 새로 이룬 업적 (결과 화면에 보여 준다. 새 판이 시작되면 비운다) */
 let runAchievements: AchievementId[] = [];
+/** 마지막으로 업적을 확인할 때의 이번 판 (결과 화면의 다음 목표에 쓴다) */
+let runFacts: RunFacts | null = null;
 
 /** 업적 보상의 이름: "🧓 시니어 개발자", "🕯️ 레거시 지하실" */
 function rewardName(u: { char?: CharacterId; stage?: StageId }): string {
@@ -368,10 +376,11 @@ function rewardName(u: { char?: CharacterId; stage?: StageId }): string {
 const runCharacter = (): CharacterId => rosterCharacter(roster.find((p) => p.id === myId)?.char)?.id ?? myCharacter;
 
 /** 지금 판의 사실로 업적을 확인한다. 새로 이룬 것이 있으면 저장하고 알리고, 잠금 표시를 다시 그린다 */
-function noteAchievements(facts: Omit<RunFacts, 'stage' | 'coop' | 'char' | 'adr' | 'tickets' | 'raises'>): void {
+function noteAchievements(facts: Omit<RunFacts, 'stage' | 'coop' | 'char' | 'adr' | 'raises'>): void {
   // 판이 끝났으면 다른 탭에서 적은 것을 먼저 합친다 (여러 판에 걸쳐 모으는 업적: 올스타 팀)
   let merged = facts.ended && mergeProgress(progress, parseProgress(store.get(ACHIEVEMENTS_KEY)));
-  const found = recordRun(progress, { ...facts, stage: roomStage, coop: mode === 'coop', char: runCharacter(), adr: myAdr, tickets: tickets.closed, raises: raises.raises }, codex);
+  runFacts = { ...facts, stage: roomStage, coop: mode === 'coop', char: runCharacter(), adr: myAdr, raises: raises.raises };
+  const found = recordRun(progress, runFacts, codex);
   // 판을 끝낸 캐릭터만 적힌 경우에도 저장한다 (recordRun 은 업적만 돌려준다)
   if (found.length === 0 && !facts.ended) return;
   const stored = parseProgress(store.get(ACHIEVEMENTS_KEY));
@@ -504,11 +513,14 @@ let guide = new Guide(true);
 let myLevel = 1;
 let myXp = 0;
 let myAlive = true;
+/** 내가 쓰러진 장면의 틱 (일어나면 다시 바뀐다). 판이 끝난 까닭이 방금 쓰러진 나인지 가리는 데 쓴다 */
+let fellTick = -1;
 function startGuide(): void {
   guide = new Guide(store.get(GUIDE_DONE_KEY) === '1');
   myLevel = 1;
   myXp = 0;
   myAlive = true;
+  fellTick = -1;
   el.guide.classList.add('hidden');
 }
 function stepGuide(real: number): void {
@@ -530,6 +542,7 @@ function updateHud(s: Snapshot): void {
   const me = s.me;
   myLevel = me.level;
   myXp = me.xp;
+  if (myAlive && !me.alive) fellTick = s.tick;
   myAlive = me.alive;
   el.hpFill.style.width = `${Math.max(0, (me.hp / me.maxHp) * 100)}%`;
   el.hpText.textContent = `HP ${me.hp}/${me.maxHp}`;
@@ -544,15 +557,15 @@ function updateHud(s: Snapshot): void {
   const peerNote = toasts.at(now)?.kind === 'peer';
   // 페어에서 쓰러졌거나(또는 누군가 쓰러진 뒤에 들어와서) 이번 판을 관전 중일 때
   el.spectate.classList.toggle('hidden', me.alive || mode !== 'coop' || phase !== 'playing' || peerNote);
-  // 쓰러진 나를 동료가 살리는 중인지 (raise-draw.ts)
-  const raising = !me.alive && mode === 'coop' ? raises.spectateText(s) : '';
+  // 관전 안내의 둘째 줄: 쓰러진 나를 동료가 살리는 중인지, 살릴 수 있는지 (raise-draw.ts). 다시 일어날 길이 없으면 다음 판을 기다린다
+  const raising = (!me.alive && mode === 'coop' && raises.spectateText(s)) || '이 판이 끝나면 다시 참가해요';
   if (el.spectateRaise.textContent !== raising) el.spectateRaise.textContent = raising;
   myUp = me.up;
   myAdr = me.adr;
   noteCodex(me, s.e);
   if (me.alive) runHadBody = true;
   if (phase === 'playing' && runHadBody) {
-    noteAchievements({ time: s.time, kills: me.kills, level: me.level, up: me.up, overtimePay: me.overtimePay, ended: false, watched: false });
+    noteAchievements({ time: s.time, kills: me.kills, level: me.level, up: me.up, overtimePay: me.overtimePay, tickets: tickets.closed, ended: false, watched: false });
   }
   myRevives = me.revives;
   myOvertimePay = me.overtimePay;
@@ -866,7 +879,7 @@ function hideMenu(): void {
   if (menuOpen) guardOffers();
   menuOpen = false;
   el.pause.classList.add('hidden');
-  el.levelup.inert = false;
+  el.levelup.inert = el.chestScreen.inert = false;
 }
 
 /**
@@ -875,7 +888,23 @@ function hideMenu(): void {
  */
 function renderPauseItems(): void {
   const lo = loadoutOf(myUp, myRevives, myOvertimePay, runCharacter(), myAdr);
-  const parts: HTMLElement[] = lo.groups.map((g) => {
+  const parts: HTMLElement[] = [];
+  // 고른 결정은 맨 위에 (판의 규칙이 바뀐 것이라 가장 먼저 찾는다)
+  if (lo.adr.length > 0) {
+    const group = node('section', 'items__group items__group--adr');
+    group.append(node('h4', 'items__title', `결정 ${lo.adr.length}/${ADR_TIMES.length}`));
+    const list = node('ul', 'items__list');
+    for (const a of lo.adr) {
+      const li = node('li', 'item item--adr');
+      const head = node('p', 'item__head');
+      head.append(node('span', 'item__name', a.name));
+      li.append(node('span', 'item__icon', a.icon), head, node('p', 'item__desc', `👍 ${a.good}`), node('p', 'item__desc', `👎 ${a.cost}`));
+      list.append(li);
+    }
+    group.append(list);
+    parts.push(group);
+  }
+  parts.push(...lo.groups.map((g) => {
     const group = node('section', `items__group items__group--${g.kind}`);
     group.append(node('h4', 'items__title', g.title));
     if (g.items.length === 0) {
@@ -886,7 +915,7 @@ function renderPauseItems(): void {
       group.append(list);
     }
     return group;
-  });
+  }));
   if (lo.revives) parts.push(node('p', 'items__revive', lo.revives));
   if (lo.overtimePay) parts.push(node('p', 'items__revive', lo.overtimePay));
   el.pauseItems.replaceChildren(...parts);
@@ -933,8 +962,8 @@ function showMenu(): void {
   el.pauseCode.textContent = solo ? '' : `방 코드 ${roomCode}`;
   renderPauseItems();
   el.pause.classList.remove('hidden');
-  // 메뉴 뒤에 가려진 선택창(카드, 새로고침)에는 Tab·Enter 가 닿지 않게 한다 (멈춘 채로 고르거나 새로고침하지 않게)
-  el.levelup.inert = true;
+  // 메뉴 뒤에 가려진 선택창(카드, 새로고침)과 상자 창에는 Tab·Enter 가 닿지 않게 한다 (멈춘 채로 고르거나 새로고침하지 않게)
+  el.levelup.inert = el.chestScreen.inert = true;
   el.pauseItems.scrollTop = 0;
   el.resume.focus({ preventScroll: true });
 }
@@ -1364,7 +1393,7 @@ function showResult(over: Extract<ServerMsg, { t: 'over' }>): void {
   showShare(r, place, unranked);
   showRoomGone(restart && mode === 'coop');
   showNewAchievements();
-  reportScreen.show({ report: parseReport(over.report), result: r, stage: roomStage, coop: mode === 'coop', cleared: head.cleared, won: over.won === true, watched: unranked === 'watched', up: myUp });
+  reportScreen.show({ report: parseReport(over.report), result: r, stage: roomStage, coop: mode === 'coop', cleared: head.cleared, won: over.won === true, watched: unranked === 'watched', up: myUp, adr: myAdr, goal: unranked !== 'watched' && runFacts ? (nextGoal(progress, runFacts)?.text ?? null) : null });
   setPhase('over');
 }
 
@@ -1381,6 +1410,7 @@ function endRun(facts: EndFacts | null, show: () => void): void {
   hideLevelup();
   hideMenu();
   chest.reset();
+  bossCard.reset();
   input.release();
   ending = { scene, show, later: [] };
 }
@@ -1401,19 +1431,42 @@ function cancelEnding(): void {
   ending = null;
 }
 
-// 장면은 한 번 누르거나 아무 키나 누르면 넘어간다 (막 시작했을 때는 장면이 받지 않는다). 그 누르기가 결과 창의 버튼에 쓰이지 않게 여기서 멈춘다
-for (const type of ['pointerdown', 'keydown'] as const) {
-  window.addEventListener(
-    type,
-    (e) => {
-      if (!ending) return;
-      if (e.cancelable) e.preventDefault();
-      e.stopPropagation();
-      if (ending.scene.skip(performance.now())) finishEnding();
-    },
-    { capture: true },
-  );
-}
+// 장면은 한 번 누르거나 이동 키가 아닌 키를 누르면 넘어간다 (막 시작했을 때는 장면이 받지 않는다). 그 누르기가 결과 창의 버튼에 쓰이지 않게 여기서 멈춘다.
+// 손가락으로 누른 것은 결과 창이 뜬 뒤에 떼어져 그 자리의 버튼을 누른 것이 될 수 있다: 그 한 번은 받지 않는다 (다음에 새로 누른 것부터 받는다)
+let skipClick = false;
+window.addEventListener(
+  'pointerdown',
+  (e) => {
+    skipClick = false;
+    if (!ending) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    skipClick = true;
+    if (ending.scene.skip(performance.now())) finishEnding();
+  },
+  { capture: true },
+);
+window.addEventListener(
+  'click',
+  (e) => {
+    if (!skipClick && !ending) return;
+    skipClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  { capture: true },
+);
+window.addEventListener(
+  'keydown',
+  (e) => {
+    const act = ending ? sceneKey(e) : 'pass';
+    if (act === 'pass') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (act === 'skip' && ending?.scene.skip(performance.now())) finishEnding();
+  },
+  { capture: true },
+);
 
 /**
  * 함께 하던 방이 서버와 함께 사라졌으면 돌아갈 대기실이 없다. 모두가 '한 판 더'를 눌러 저마다 새 방을 만들지 않게,
@@ -1491,6 +1544,11 @@ const UNRANKED_HINT: Record<UnrankedReason, string> = {
 
 /* ───────────── 서버 메시지 ───────────── */
 
+/** 상자 창이 떠 있으면 알리지 않고 닫는다: 서버가 이미 풀었다 (선택지가 왔다. 함께 하는 판의 띠는 그대로 둔다) */
+function closeChestWindow(): void {
+  if (chest.isOpen) chest.reset();
+}
+
 function onMessage(msg: ServerMsg): void {
   // 연결이 살아 있다는 표시 (대기실이나 일시정지 중에는 스냅샷이 오지 않으므로 무엇이든 받으면 남긴다)
   touchSeat();
@@ -1535,8 +1593,9 @@ function onMessage(msg: ServerMsg): void {
         pausedSince = 0;
       }
       rememberSeat(msg.key, msg.mode, msg.code);
-      // 방에 들어왔다 (초대받은 방이든 다른 판이든): 새로고침해도 초대 코드를 다시 채우지 않는다
+      // 방에 들어왔다 (초대받은 방이든 다른 판이든): 새로고침해도 초대 코드를 다시 채우지 않는다. 첫 화면의 버튼도 보통으로
       tab.remove(INVITE_STORE);
+      paintInvited({ solo: el.solo, join: el.join }, null);
       break;
     }
     case 'roster': {
@@ -1582,12 +1641,14 @@ function onMessage(msg: ServerMsg): void {
       break;
     }
     case 'levelup':
+      closeChestWindow();
       // 선택창이 이미 같은 레벨로 떠 있으면 새로고침의 답이다: 레벨업 소리를 다시 내지 않는다.
       // 레벨이 다르면(시간이 끝나 서버가 대신 고르고 다음 레벨업으로 넘어갔다) 창이 떠 있어도 새 레벨업이다
       if (el.levelup.classList.contains('hidden') || msg.level !== offerKey) sound.play('levelup');
       showOffers(levelupWindow(msg));
       break;
     case 'adr':
+      closeChestWindow();
       // 결정(ADR): 레벨업과 같은 창을 쓴다 (모양은 net.ts 가 확인했다)
       if (el.levelup.classList.contains('hidden') || msg.key !== offerKey) sound.play('adrOpen');
       showOffers(adrWindow(msg));
@@ -1598,7 +1659,9 @@ function onMessage(msg: ServerMsg): void {
     case 'chest':
       // 내가 연 보물상자에서 무엇이 올랐는지 (모양은 net.ts 가 확인했다). 강화 칸은 다음 스냅샷이 고쳐 그린다.
       // 상자 창(또는 띠)이 보여 주면 거기서 끝이고, 아니면 예전처럼 알림 한 줄: 그때는 멈춰 있을 월드를 바로 풀어 준다
-      if (phase === 'playing' && !chest.show(msg, myUp, mode === 'solo', performance.now())) {
+      // 상자가 열렸으면 서버에서는 고르던 것이 끝났다: 이쪽 시계가 늦어 남아 있던 선택창은 치운다 (상자 창 아래에 겹치지 않게)
+      hideLevelup();
+      if (phase === 'playing' && !chest.show(msg, mode === 'solo', performance.now())) {
         if (mode === 'solo') net.sendOpened();
         // 진화는 덮이지 않게 (첫 진화는 바로 다음 스냅샷에서 업적 알림이 이어진다)
         const evolved = msg.items.some((id) => evolutionOf(id));
@@ -1606,6 +1669,10 @@ function onMessage(msg: ServerMsg): void {
         // 진화했으면 한 번 더 축하한다 (상자 여는 소리는 화면의 상자가 사라질 때 이미 났다)
         if (evolved) sound.play('evolve');
       }
+      break;
+    case 'evolved':
+      // 동료가 무기를 진화시켰다: 그 캐릭터 위에 잠깐 (모양은 net.ts 가 확인했다)
+      if (phase === 'playing' && msg.by !== myId) evolves.add(msg.by, msg.id, performance.now());
       break;
     case 'magnet':
       // 누군가 자석을 주웠다. 나면 몇 개가 끌려오는지 (모양이 맞을 때만 숫자를 쓴다. 주운 소리는 화면의 자석이 사라질 때 이미 났다),
@@ -1673,10 +1740,15 @@ function onMessage(msg: ServerMsg): void {
         // 쓰러진 뒤 새로고침한 사람은 이 화면이 캐릭터를 본 적이 없다(runHadBody). 관전만 했는지는 서버가 언제나 알려 준다
         watched: msg.unranked === 'watched',
         won: msg.won === true,
+        // 도중에 새로고침했으면 이 화면은 그 전에 닫은 티켓을 모른다: 서버가 센 것과 견주어 많은 쪽
+        tickets: Math.max(tickets.closed, parseReport(msg.report)?.tickets ?? 0),
       });
       const last = renderer.timeline.newest;
+      // 쓰러지는 장면은 마지막으로 쓰러진 사람에게만: 판은 그다음 틱에 끝나므로, 내가 쓰러진 장면이 마지막 장면이다 (그 장면이 밀려서 오지 않았으면 아직 살아 있다).
+      // 함께 하는 판에서 먼저 쓰러져 구경하던 사람은 바로 결과로 간다. 이긴 판의 장면은 모두가 본다
+      const mine = last !== null && (msg.won === true || last.me.alive || fellTick === last.tick);
       const facts: EndFacts | null =
-        live && last && msg.restart !== true && msg.unranked !== 'watched'
+        live && last && mine && msg.restart !== true && msg.unranked !== 'watched'
           ? { won: msg.won === true, cleared: msg.cleared === true, last, killer: msg.report?.killer, now: performance.now() }
           : null;
       endRun(facts, () => {
@@ -1821,7 +1893,7 @@ function loadSeat(): Seat | null {
 }
 
 /** 다시 연결하는 동안 뒤 화면은 누르거나 포커스할 수 없다 */
-const behindReconnect = [el.title, el.lobby, el.levelupScreen, $('screen-chest'), el.pause, el.over, el.hud];
+const behindReconnect = [el.title, el.lobby, el.levelupScreen, el.chestScreen, $('screen-settings'), el.pause, el.over, el.hud];
 
 function showReconnect(on: boolean): void {
   window.clearTimeout(hintTimer);
@@ -2224,7 +2296,8 @@ function frame(now: number): void {
     const curr = renderer.sample.curr;
     minimap.draw(curr, renderer.viewSize, now, [...tickets.marks(curr), ...raises.marks(curr)]);
   }
-  if (phase === 'playing') {
+  // 끝나는 장면이 도는 동안에는 이름표·막대·숫자를 그리지 않는다 (장면의 띠와 겹치지 않게)
+  if (phase === 'playing' && !ending) {
     chest.frame(now);
     bossCard.frame(now, covered);
     finaleView.frame(now);

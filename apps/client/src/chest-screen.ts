@@ -1,4 +1,4 @@
-import type { Snapshot, UpgradeId } from '@friday-deploy/shared';
+import type { Snapshot } from '@friday-deploy/shared';
 import type { ChestMsg } from './chest';
 import type { SfxId } from './sounds';
 
@@ -29,22 +29,23 @@ export class ChestScreen {
   }
 
   /**
-   * 상자를 열었다. before: 열기 직전의 내 강화 단계 (몇 단계에서 몇 단계로 올랐는지는 여기서부터 차례로 센다).
-   * solo: 혼자 하는 판이면 창, 아니면 띠. 보여 줬으면 true
+   * 상자를 열었다. msg.items 의 저마다 오른 뒤의 단계가 msg.levels 에 있다 (levels[i] - 1 → levels[i]. 1 이고 evolutionOf 가 있으면 진화).
+   * 스냅샷의 내 강화 단계로 세지 않는다: 한 장 늦을 수 있다. solo: 혼자 하는 판이면 창, 아니면 띠. 보여 줬으면 true
    */
-  show(_msg: ChestMsg, _before: Partial<Record<UpgradeId, number>>, _solo: boolean, _now: number): boolean {
+  show(_msg: ChestMsg, _solo: boolean, _now: number): boolean {
     return false;
   }
 
   /**
    * 스냅샷을 받을 때마다: 멈춘 장면(paused)을 본 뒤에 다시 움직이는 장면이 오면 서버가 먼저 푼 것이다: 닫는다.
-   * (상자를 연 틱의 스냅샷은 아직 paused 가 아니다. 그것을 보고 닫으면 안 된다)
+   * (상자를 연 틱의 스냅샷은 아직 paused 가 아니다. 그것을 보고 닫으면 안 된다).
+   * 서버가 풀면서 곧바로 선택지를 보낼 수도 있다: 그때는 계속 paused 라 여기서는 모르고, main.ts 가 선택지를 띄우기 전에 reset 으로 닫는다
    */
   snapshot(_s: Snapshot): void {}
 
   /** 프레임마다 (릴의 시간표) */
   frame(_now: number): void {}
 
-  /** 다시 붙었거나 판이 끝났거나 나갔다: 알리지 않고(closed 를 부르지 않고) 닫는다 */
+  /** 다시 붙었거나, 선택지가 왔거나, 판이 끝났거나, 나갔다: 알리지 않고(closed 를 부르지 않고) 창도 띠도 닫는다 */
   reset(): void {}
 }

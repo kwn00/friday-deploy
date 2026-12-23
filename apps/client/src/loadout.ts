@@ -8,6 +8,7 @@
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다). 화면에 넣는 것은 main.ts 가 textContent 로 한다.
  */
 import {
+  ADRS,
   DND_HEAL_PER_SECOND,
   FIELD_ITEMS,
   GRASS_GROWTH,
@@ -103,7 +104,18 @@ export interface LoadoutGroup {
   empty: string;
 }
 
+/** 고른 결정 하나 (메뉴의 맨 위에 보인다) */
+export interface LoadoutAdr {
+  id: AdrId;
+  icon: string;
+  name: string;
+  good: string;
+  cost: string;
+}
+
 export interface Loadout {
+  /** 이번 판에 고른 결정 (고른 순서) */
+  adr: LoadoutAdr[];
   /** 무기 묶음, 패시브 묶음 (게임 화면의 칩과 같은 순서) */
   groups: [LoadoutGroup, LoadoutGroup];
   /** 되살아날 수 있는 횟수 줄 (게임 화면의 💾 칩과 같은 뜻). 없으면 null */
@@ -339,9 +351,9 @@ function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>,
  * 메뉴에 보여 줄 가진 아이템. 순서는 게임 화면의 칩과 같다 (무기 먼저, 각각 UPGRADE_IDS 순).
  * up: 서버가 스냅샷에 실어 보낸 내 강화 단계 / revives: 되살아날 수 있는 횟수 (백업 + 스냅샷) / overtimePay: 야근 수당을 받은 횟수
  * char: 내 캐릭터 (서버가 사람 목록에 실어 준 것). 캐릭터의 특기가 무기의 피해·쿨다운을 바꾼다. 넘기지 않으면 특기가 없는 신입으로 본다
- * _adr: 이번 판에 고른 결정 (1.2.0. 2갈래: 무기의 수치와 무기 칸 수에 반영하고, 메뉴 맨 위에 보일 설명을 더한다)
+ * adr: 이번 판에 고른 결정 (1.2.0). 메뉴 맨 위에 보인다. 2갈래: 무기의 수치와 무기 칸 수에도 반영한다
  */
-export function loadoutOf(up: Levels, revives: number, overtimePay = 0, char?: CharacterId, _adr: readonly AdrId[] = []): Loadout {
+export function loadoutOf(up: Levels, revives: number, overtimePay = 0, char?: CharacterId, adr: readonly AdrId[] = []): Loadout {
   const ready = readyMaterials(up);
   const n = Number.isInteger(revives) && revives > 0 ? revives : 0;
   const pay = overtimePayOf({ up, overtimePay: Number.isInteger(overtimePay) ? overtimePay : 0 });
@@ -351,6 +363,7 @@ export function loadoutOf(up: Levels, revives: number, overtimePay = 0, char?: C
   const weapons = items(WEAPON_IDS);
   const passives = items(PASSIVE_IDS);
   return {
+    adr: adr.map((id) => ({ id, icon: ADRS[id].icon, name: ADRS[id].name, good: ADRS[id].good, cost: ADRS[id].cost })),
     groups: [
       { kind: 'weapon', title: `무기 ${weapons.length}/${WEAPON_SLOTS}`, items: weapons, empty: '아직 가진 무기가 없어요.' },
       { kind: 'passive', title: `패시브 ${passives.length}/${PASSIVE_SLOTS}`, items: passives, empty: '아직 가진 패시브가 없어요. 레벨업할 때 고를 수 있어요.' },

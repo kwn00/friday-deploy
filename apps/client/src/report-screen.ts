@@ -1,4 +1,4 @@
-import type { Postmortem, RunResult, StageId, UpgradeId } from '@friday-deploy/shared';
+import type { AdrId, Postmortem, RunResult, StageId, UpgradeId } from '@friday-deploy/shared';
 
 /**
  * 결과 화면의 장애 회고 (1.2.0): 다음 목표, 원인, 무기별 피해 막대, 분마다 처치, 총평, 고른 결정. 빈 영역은 index.html 의 #result-report.
@@ -15,8 +15,11 @@ export interface ReportInput {
   cleared: boolean;
   won: boolean;
   watched: boolean;
-  /** 판이 끝날 때의 내 강화 */
+  /** 판이 끝날 때의 내 강화와 고른 결정 (회고를 받지 못했어도 보여 줄 수 있게) */
   up: Partial<Record<UpgradeId, number>>;
+  adr: readonly AdrId[];
+  /** 다음 목표로 보여 줄 업적 한 줄 (achievements.ts 의 nextGoal). 없으면 null. 내 최고 기록은 best.ts 로 안다 */
+  goal: string | null;
 }
 
 export class ReportScreen {

@@ -20,6 +20,8 @@ import {
   buildSnapshot,
   canReroll,
   closeChest,
+  evolutionOf,
+  isWeapon,
   offerKey,
   offersOf,
   pickOffer,
@@ -366,8 +368,8 @@ export class Room {
     this.broadcastRoster();
     if (this.started) {
       const p = this.world.players.get(conn.pid);
-      // 보던 상자 창은 새 화면에 없다: 닫고, 그 뒤에 기다리던 선택지를 바로 보여 준다
-      if (p) p.opening = 0;
+      // 보던 상자 창은 새 화면에 없다: 닫는다. 그 뒤에 기다리던 선택지는 바로 아래에서 보내므로, 닫으면서 생긴 알림은 여기서 치운다
+      if (closeChest(this.world, conn.pid)) this.world.events = this.world.events.filter((ev) => !(ev.type === 'offers' && ev.pid === conn!.pid));
       if (p?.offers) this.sendOffers(conn, p);
       this.sendTicket(conn);
       // 멈춰 있는 동안에는 틱이 스냅샷을 보내지 않으므로 지금 상태를 한 장 보낸다
@@ -380,7 +382,11 @@ export class Room {
     return conn;
   }
 
-  /** 다음 스냅샷은 처음부터 전부 보낸다: 장부와, 이미 보낸 예고 공격의 목록을 함께 비운다 */
+  /**
+   * 다음 스냅샷은 처음부터 전부 보낸다: 장부와, 이미 보낸 예고 공격의 목록을 함께 비운다.
+   * 장부가 스스로 처음부터 보내는 때(쓰러짐, 일어남, 시점이 멀리 옮겨 감: codec.ts)에는 목록을 비우지 않는다: 그때 화면은 받아 둔 구역을 잊지 않는다
+   * (화면이 잊는 것은 새 연결·새 판의 welcome 을 받았을 때뿐이다: main.ts 의 renderer.reset)
+   */
   private freshView(conn: Conn): void {
     conn.enc.reset();
     conn.hazSeen.clear();
@@ -454,8 +460,10 @@ export class Room {
 
   onPick(conn: Conn, choice: number): boolean {
     // 선택 시간이 끝나 서버가 대신 고른 직후에 도착한 클릭: 아무것도 바꾸지 않고 조용히 넘긴다 (위반이 아니다).
+    // 상자 창 뒤에서 기다리는 선택지는 아직 보여 주지 않은 것이라, 그때 온 클릭도 이것을 보고 누른 것이 아니다.
     // 선택 대기 중에 범위를 벗어난 번호를 보내는 것은 여전히 위반이다.
-    if (!this.world.players.get(conn.pid)?.offers) return true;
+    const p = this.world.players.get(conn.pid);
+    if (!p?.offers || p.opening > 0) return true;
     const now = Date.now();
     if (this.started) this.lastActivity = now;
     this.active(conn, now);
@@ -487,7 +495,7 @@ export class Room {
    */
   onReroll(conn: Conn, level: number): void {
     const p = this.world.players.get(conn.pid);
-    if (!p?.offers) return;
+    if (!p?.offers || p.opening > 0) return;
     const now = Date.now();
     if (this.started) this.lastActivity = now;
     this.active(conn, now);
@@ -674,7 +682,9 @@ export class Room {
       } else if (ev.type === 'chest') {
         // 보물상자: 연 사람에게만 무엇이 올랐는지 알려 준다 (끊겨 있으면 다음 스냅샷의 강화 단계로 알 수 있다)
         const conn = this.conns.get(ev.pid);
-        if (conn) this.send(conn, { t: 'chest', items: ev.items, heal: ev.heal });
+        if (conn) this.send(conn, { t: 'chest', items: ev.items, levels: ev.levels, heal: ev.heal });
+        // 진화는 동료들에게도 알린다 (드물고 큰 일이다. 스냅샷에는 남의 강화가 실리지 않아 화면이 스스로 알 수 없다)
+        for (const id of ev.items) if (isWeapon(id) && evolutionOf(id)) for (const c of this.conns.values()) if (c !== conn) this.send(c, { t: 'evolved', by: ev.pid, id });
       } else if (ev.type === 'magnet') {
         // 자석: 방의 모두에게 누가 주웠는지 알린다 (함께 하는 판에서는 동료 근처의 경험치도 주운 사람에게 날아가므로, 왜 그런지 알 수 있게).
         // 화면의 알림용이다: 끌어당기는 것은 서버가 하고, 끊겨 있으면 보내지 않는다 (send 가 열린 연결에만 보낸다)

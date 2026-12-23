@@ -13,6 +13,11 @@ export interface WorldView {
   dt: number;
   /** 지금 보이는 장면의 틱 (소수). 가장 최근 스냅샷보다 조금 뒤다 (timeline.ts). 예고 공격은 이것으로 그리면 늦다: newest 를 쓴다 */
   tick: number;
+  /**
+   * 내 캐릭터를 가장 최근 스냅샷보다 앞서 그린 시간(초. predict.ts). 앞서 그리지 않는 동안(쓰러짐, 관전, 창이 떠 있음, 월드가 멈춤)에는 0.
+   * 위험 구역의 시계 = newest.tick + lead × TICK_RATE: 지금 그린 내 자리와 같은 때다
+   */
+  lead: number;
   /** 보이는 장면과, 받은 것 가운데 가장 최근 스냅샷 (위험 구역의 시계는 이것의 틱에서 센다) */
   curr: Snapshot;
   newest: Snapshot;

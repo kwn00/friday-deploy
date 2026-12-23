@@ -53,7 +53,10 @@ const HAZARD_BITS = 14;
 /** 예고 공격의 종류와 결정의 번호는 4비트씩, 고른 결정의 수는 3비트 */
 const KIND_BITS = 4;
 const ADR_COUNT_BITS = 3;
-/** 새로 보이는 것의 자리: 시점에서의 거리를 12비트씩 (±512 픽셀). 관심 영역(420)보다 넓다 */
+/**
+ * 새로 보이는 것의 자리: 시점에서의 거리를 12비트씩 (±512 픽셀). 관심 영역(420)보다 넓다.
+ * 그보다 멀리서 처음 실리는 것(늘 보내는 전면 장애)은 끝 값으로 잘라 싣고, 새로 실린 것이 아니라 움직인 것으로 보아 같은 장에서 바로 제자리까지 옮긴다
+ */
 const NEAR_BITS = 12;
 /**
  * 한 장 사이에 이보다 멀리(적·투사체는 120 픽셀, 시점은 48 픽셀) 옮겨 간 것은 이어지는 움직임이 아니다 (멀어진 적을 다시 데려오기 등).
@@ -270,6 +273,8 @@ const clampByte = (v: number): number => Math.max(0, Math.min(255, Math.round(v)
 const clampBits = (v: number, n: number): number => Math.max(-(2 ** (n - 1)), Math.min(2 ** (n - 1) - 1, Math.round(v)));
 const signBits = (v: number, n: number): number => (v << (32 - n)) >> (32 - n);
 const near = (v: number, o: number): number => o + Math.max(-2048, Math.min(2047, v - o));
+/** 새로 실린 자리가 잘린 것일 수 있는지 (12비트의 끝 값) */
+const cut = (d: number): boolean => d === -2048 || d === 2047;
 const oftenOf = (m: Snapshot['me']): number[] => [m.hp, m.xp, m.kills];
 const rareOf = (m: Snapshot['me']): number[] => [m.id, m.maxHp, m.xpNext, m.level, clampByte(m.revives), clampByte(m.overtimePay)];
 
@@ -537,6 +542,7 @@ export class SnapshotEncoder {
         const x = near(grid(r[kind.at]!), cx);
         const y = near(grid(r[kind.at + 1]!), cy);
         const n = new Track(r[0]!, tagOf(r, kind), x, y);
+        if (cut(x - cx) || cut(y - cy)) n.added = false;
         w.uint(keep + 1);
         keep = 0;
         w.flag(1);
@@ -731,10 +737,9 @@ export class SnapshotDecoder {
     const cy = viewGrid(vy);
     b.e = edit(r, b, b.e, ENEMY, cx, cy);
     for (const t of b.e) {
-      if (t.added) {
-        t.added = false;
-        if (t.tag >= ENEMY_IDS.length) throw new RangeError('unknown enemy type');
-      } else move(r, b, t, steps);
+      if (t.tag >= ENEMY_IDS.length) throw new RangeError('unknown enemy type');
+      if (t.added) t.added = false;
+      else move(r, b, t, steps);
       snap.e.push([t.id, t.tag, t.x / GRID, t.y / GRID, 0, t.frozen ? 1 : 0, 0, 0]);
     }
     for (let i = -1, n = r.uint(); n > 0; n = r.uint()) {
@@ -859,10 +864,14 @@ function edit(r: Reader, b: Book, list: Track[], kind: ListKind, cx: number, cy:
     }
     const id = (out[out.length - 1]?.id ?? 0) + r.int();
     const tag = r.bits(kind.tagBits);
-    const x = cx + ((r.bits(NEAR_BITS) << (32 - NEAR_BITS)) >> (32 - NEAR_BITS));
-    const y = cy + ((r.bits(NEAR_BITS) << (32 - NEAR_BITS)) >> (32 - NEAR_BITS));
+    const dx = signBits(r.bits(NEAR_BITS), NEAR_BITS);
+    const dy = signBits(r.bits(NEAR_BITS), NEAR_BITS);
+    const x = cx + dx;
+    const y = cy + dy;
     b.sum = (b.sum + x + y * 3) | 0;
-    out.push(new Track(id, tag, x, y));
+    const t = new Track(id, tag, x, y);
+    if (cut(dx) || cut(dy)) t.added = false;
+    out.push(t);
     if (out.length > MAX_LIST) throw new RangeError('snapshot list too long');
   }
   keep(list.length - i);

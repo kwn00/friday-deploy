@@ -31,10 +31,11 @@ export interface SceneStage {
 
 /** 무엇으로 끝났는지 */
 export interface EndFacts {
+  // 이 사실이 오는 것은 이긴 판이거나, 내가 마지막으로 쓰러진 판뿐이다 (함께 하는 판에서 먼저 쓰러져 구경하던 사람은 장면 없이 결과로: main.ts)
   /** 전면 장애를 이기고 30:00 에 끝났다 / 30분을 넘겼다 (월요일 아침에 쓰러졌다) */
   won: boolean;
   cleared: boolean;
-  /** 마지막으로 받은 스냅샷 (쓰러진 자리, 옆의 적) */
+  /** 마지막으로 받은 스냅샷 (쓰러진 자리, 옆의 적). 쓰러진 틱의 것이라 me.alive 는 false 이고 hp 는 0 이다. 이긴 판은 29:59 의 장면이다 */
   last: Snapshot;
   /** over 에 실려 온 회고의 killer (모양은 확인하지 않은 것이다: 번호의 범위를 보고 쓴다) */
   killer: unknown;
@@ -42,7 +43,7 @@ export interface EndFacts {
   now: number;
 }
 
-/** 틀 장면. 없으면 null: 결과 창이 바로 뜬다. 배포로 끝난 판, 다시 붙어서 받은 결과, 관전만 한 판에는 main.ts 가 부르지 않는다 */
+/** 틀 장면. 없으면 null: 결과 창이 바로 뜬다. 배포로 끝난 판, 다시 붙어서 받은 결과, 관전만 했거나 먼저 쓰러져 있던 판에는 main.ts 가 부르지 않는다 */
 export function endSceneFor(f: EndFacts, stage: SceneStage): EndScene | null {
   return f.won ? winScene(f, stage) : deathScene(f, stage);
 }

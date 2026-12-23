@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AdrMsg, TicketMsg } from '@friday-deploy/shared';
-import { parseAdr, parseTicket } from './messages';
+import { parseAdr, parseEvolved, parseTicket } from './messages';
 
 const adr: AdrMsg = { t: 'adr', n: 2, choices: ['yolo', 'gc', 'micro'], timeout: 20, key: 1002, rerolls: 3, rerollable: true };
 const ticket: TicketMsg = { t: 'ticket', state: 'new', kind: 'collect', points: [[10, -20], [300, 5], [-7, 0]], r: 26, left: 45, got: 0 };
@@ -27,4 +27,12 @@ test('messages: 티켓의 자리와 진행은 정해진 범위의 정수만', ()
   ];
   for (const change of bad) assert.equal(parseTicket({ ...ticket, ...change }), null, JSON.stringify(change));
   for (const raw of [null, undefined, 3, 'ticket', []]) assert.equal(parseTicket(raw), null);
+});
+
+test('messages: 동료의 진화는 아는 진화 무기일 때만', () => {
+  assert.deepEqual(parseEvolved({ t: 'evolved', by: 3, id: 'debugger', x: 1 }), { t: 'evolved', by: 3, id: 'debugger' });
+  for (const change of [{ t: 'chest' }, { by: -1 }, { by: '3' }, { by: 1.5 }, { id: 'console_log' }, { id: 'coffee' }, { id: '__proto__' }, { id: 7 }]) {
+    assert.equal(parseEvolved({ t: 'evolved', by: 3, id: 'debugger', ...change }), null, JSON.stringify(change));
+  }
+  assert.equal(parseEvolved(null), null);
 });

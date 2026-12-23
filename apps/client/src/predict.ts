@@ -55,8 +55,11 @@ export class Predictor {
   private capped = false;
   /** 마지막으로 그린 뒤에 내 입력으로 움직인 양 (방향 × 초) */
   private walked: [number, number] = [0, 0];
+  /** 마지막으로 그린 자리가 서버의 가장 최근 상태보다 앞선 시간 (초) */
+  private ahead = 0;
 
   reset(): void {
+    this.ahead = 0;
     this.clock = 0;
     this.sent = [];
     this.running = false;
@@ -71,6 +74,11 @@ export class Predictor {
   /** 예측해서 그리는 중인지 */
   get active(): boolean {
     return this.running;
+  }
+
+  /** 이번 프레임에 내 캐릭터를 서버보다 얼마나(초) 앞서 그렸는지. 가만히 서 있어도 센다. 예측하지 않으면 0 */
+  get leadSeconds(): number {
+    return this.ahead;
   }
 
   /** 지금 보내 둔 입력으로 움직이는 중인지 (걷는 그림) */
@@ -138,6 +146,7 @@ export class Predictor {
       end = s.at;
     }
     this.capped = budget <= 0;
+    this.ahead = MAX_LEAD - budget;
     return [x, y];
   }
 
@@ -149,6 +158,7 @@ export class Predictor {
    */
   place(base: Base | null, fx: number, fy: number, dt: number, hold = false): [number, number] {
     const predicted = !!base && this.running;
+    this.ahead = 0;
     let tx = fx;
     let ty = fy;
     let vx = 0;

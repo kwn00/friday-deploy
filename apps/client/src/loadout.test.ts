@@ -540,3 +540,10 @@ test('가진 아이템: 모든 아이템 × 모든 단계에서 문구에 NaN·u
     }
   }
 });
+
+test('가진 아이템: 고른 결정은 고른 순서대로, 좋은 점과 대가와 함께', () => {
+  assert.deepEqual(loadoutOf({ console_log: 1 }, 0).adr, []);
+  const { adr } = loadoutOf({ console_log: 1 }, 0, 0, undefined, ['yolo', 'micro']);
+  assert.deepEqual(adr.map((a) => a.id), ['yolo', 'micro']);
+  assert.ok(adr.every((a) => a.name && a.icon && a.good && a.cost));
+});

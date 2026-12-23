@@ -97,6 +97,15 @@ test('상자 창: 보는 동안 월드가 멈추고, 그사이 뜬 선택지는 
   const at = room.world.tick;
   play(room, [conn], 40);
   assert.deepEqual([room.world.tick, room.world.paused, peer.of('levelup').length, p.offerTimer], [at, true, 0, 0], '멈춰 있고, 선택지는 아직');
+  // 아직 보여 주지 않은 선택지에 늦은 클릭이나 새로고침이 쓰이지 않는다 (위반도 아니다)
+  assert.equal(room.onPick(conn, 0), true);
+  assert.equal(room.onPick(conn, 99), true);
+  room.onReroll(conn, p.level);
+  assert.deepEqual([p.offers, peer.of('levelup').length], [['coffee'], 0]);
+  // 멈춘 동안에도 화면이 통신이 막힌 줄 알지 않게 1초에 한 장은 간다
+  const still = peer.snaps.length;
+  play(room, [conn], 40);
+  assert.deepEqual([peer.snaps.length - still, peer.snaps.slice(still).every((s) => s.paused)], [2, true]);
   room.onOpened(conn);
   play(room, [conn], 1);
   assert.deepEqual(peer.of('levelup').map((m) => m.timeout), [20], '닫히자 선택지가 처음부터 센 시간으로 온다');
@@ -118,7 +127,45 @@ test('상자 창: 보는 동안 월드가 멈추고, 그사이 뜬 선택지는 
   room.disconnect(conn, peer.ws, true);
   room.resume(conn.key, back.ws);
   assert.deepEqual([p.opening, back.of('levelup').length], [0, 1]);
+  // 이어 가도 같은 창을 두 번 보내지 않는다
+  room.onPause(conn, false);
+  play(room, [conn], 3);
+  assert.equal(back.of('levelup').length, 1);
   room.leave(conn);
+});
+
+test('상자 창을 보다가 메뉴를 열면 상자의 시간도 멈춘다. 멈춘 채로 닫아도 기다리던 선택지가 바로 온다', () => {
+  const room = new RoomManager().create('solo')!;
+  const { conn, peer } = join(room, 'a');
+  play(room, [conn], 5);
+  const p = room.world.players.get(conn.pid)!;
+  Object.assign(p, { opening: CHEST_OPENING_SECONDS, offers: ['coffee'], offerKind: 'up', offerTimer: 0 });
+  play(room, [conn], 20);
+  const left = p.opening;
+  assert.ok(left < CHEST_OPENING_SECONDS - 0.9);
+  room.onPause(conn, true);
+  mock.timers.tick(10_000);
+  assert.equal(p.opening, left);
+  room.onOpened(conn);
+  assert.deepEqual([p.opening, peer.of('levelup').length], [0, 1]);
+  room.onPause(conn, false);
+  play(room, [conn], 1);
+  assert.deepEqual([room.world.paused, p.offers], [true, ['coffee']], '선택지가 남아 있으니 아직 멈춰 있다');
+  room.leave(conn);
+});
+
+test('동료의 진화: 함께 하는 사람에게만 알린다. 연 사람에게는 상자 메시지에 저마다의 단계가 실린다', () => {
+  const room = new RoomManager().create('coop')!;
+  const a = join(room, 'a');
+  const b = join(room, 'b');
+  room.onStart(a.conn);
+  play(room, [a.conn, b.conn], 2);
+  room.world.events.push({ type: 'chest', pid: a.conn.pid, items: ['debugger', 'coffee'], levels: [1, 3], heal: 0 });
+  play(room, [a.conn, b.conn], 1);
+  assert.deepEqual([a.peer.of('chest'), b.peer.of('chest')], [[{ t: 'chest', items: ['debugger', 'coffee'], levels: [1, 3], heal: 0 }], []]);
+  assert.deepEqual([a.peer.of('evolved'), b.peer.of('evolved')], [[], [{ t: 'evolved', by: a.conn.pid, id: 'debugger' }]]);
+  room.leave(a.conn);
+  room.leave(b.conn);
 });
 
 test('함께 하는 방은 상자를 열어도 멈추지 않는다 (world.solo 가 꺼져 있다)', () => {
@@ -160,6 +207,12 @@ test('예고 공격: 한 사람에게 한 번만 보낸다. 가까워진 사람,
   assert.deepEqual([ids(a.peer), ids(b.peer)], [[h.id], [h.id]]);
   const late = b.peer.snaps.find((s) => s.d.length > 0)!;
   assert.equal(late.d[0]![11], late.tick - h.born, '늦게 받아도 언제 생겼는지 안다');
+  // 쓰러지거나 일어나면 스냅샷은 처음부터 다시 가지만, 화면은 받아 둔 구역을 잊지 않는다: 다시 보내지 않는다
+  pb.alive = false;
+  play(room, [a.conn, b.conn], 3);
+  pb.alive = true;
+  play(room, [a.conn, b.conn], 3);
+  assert.deepEqual([ids(b.peer), b.peer.snaps.at(-1)!.me.alive], [[h.id], true]);
   const back = new Peer();
   room.disconnect(a.conn, a.peer.ws, true);
   room.resume(a.conn.key, back.ws);

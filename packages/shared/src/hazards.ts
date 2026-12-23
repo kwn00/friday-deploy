@@ -136,15 +136,31 @@ export function hazardOf(row: Snapshot['d'][number], tick: number): (HazardShape
 /** 놓을 구역. 빠진 것은 0 (by 는 -1, from 은 null). delay: 그만큼(틱) 늦게 터진다 (예고가 그만큼 길어진다) */
 export type HazardSpec = Pick<Hazard, 'kind' | 'x' | 'y' | 'r' | 'warn' | 'live' | 'power'> & Partial<Pick<Hazard, 'a' | 'len' | 'ex' | 'by' | 'from' | 'mob'>> & { delay?: number };
 
-/** 구역 하나를 놓는다. 가득 찼으면(MAX_HAZARDS) 놓지 않고 null */
+/**
+ * 구역 하나를 놓는다. 가득 찼으면(MAX_HAZARDS) 놓지 않고 null.
+ * 크기·방향·길이·시간은 여기서 정수로 맞춘다: 스냅샷에는 정수로 실리므로, 맞추지 않으면 화면이 그린 것과 서버가 때린 것이 어긋난다
+ * (방향은 0~255 안으로, 때리는 시간은 적어도 한 틱)
+ */
 export function addHazard(world: World, s: HazardSpec): Hazard | null {
   if (world.hazards.length >= MAX_HAZARDS) return null;
   const h: Hazard = {
-    id: world.nextId++, kind: s.kind, x: s.x, y: s.y, r: s.r, a: s.a ?? 0, len: s.len ?? 0, ex: s.ex ?? 0,
-    born: world.tick, warn: s.warn + (s.delay ?? 0), live: s.live, power: s.power, by: s.by ?? -1, from: s.from ?? null, mob: s.mob ?? 0,
+    id: world.nextId++, kind: s.kind, x: s.x, y: s.y, r: Math.round(s.r), a: Math.round(s.a ?? 0) & 255, len: Math.round(s.len ?? 0), ex: Math.round(s.ex ?? 0),
+    born: world.tick, warn: Math.max(0, Math.round(s.warn + (s.delay ?? 0))), live: Math.max(1, Math.round(s.live)), power: s.power, by: s.by ?? -1, from: s.from ?? null, mob: s.mob ?? 0,
   };
   world.hazards.push(h);
   return h;
+}
+
+/**
+ * 구역을 제 시간보다 일찍 치운다 (시전자가 쓰러졌다, 사람에게 맞은 탄, 전면 장애의 단계가 바뀐다, 30:00 에 적이 모두 사라진다).
+ * 화면은 구역을 한 번만 받아 기억하고 있으므로, world.hazards 에서 바로 빼면 붉은 자리가 그대로 남는다: 꼭 이것으로 치운다 (zr 로 알린다)
+ */
+export function dropHazards(world: World, which: (h: Hazard) => boolean): void {
+  world.hazards = world.hazards.filter((h) => {
+    if (!which(h)) return true;
+    world.gone.push({ id: h.id, tick: world.tick });
+    return false;
+  });
 }
 
 /* ───────────── 1갈래가 채우는 곳 ───────────── */
@@ -190,7 +206,7 @@ export function tickAlerts(_world: World, _active: readonly Player[], _dt: numbe
 /**
  * 구역 한 틱: 때리는 구역에 맞은 사람을 strongest 에 더한다 (report.ts 의 strike 로: 닿은 피해와 함께 가장 센 것 하나만 맞는다).
  * 지금은 수명이 다한 것을 치우기만 한다.
- * 1갈래: 판정(hazardHits), 시전자가 쓰러지면 아직 안 터진 것 치우기(world.gone 에 id 를 남기면 화면도 지운다), 졸개의 피해(mob)
+ * 1갈래: 판정(hazardHits), 시전자가 쓰러지면 아직 안 터진 것 치우기(dropHazards), 졸개의 피해(mob)
  */
 export function runHazards(world: World, _active: readonly Player[], _strongest: Map<Player, Blow>): void {
   if (world.hazards.length === 0) return;

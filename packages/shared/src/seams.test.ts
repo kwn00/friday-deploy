@@ -18,8 +18,17 @@ import {
   UPGRADE_IDS,
   WEAPON_IDS,
   WAVE_GAP,
+  DT,
+  PICK_INVULN_SECONDS,
+  SnapshotDecoder,
+  SnapshotEncoder,
+  VIEW_RADIUS,
+  addHazard,
   addPlayer,
+  buildSnapshot,
+  closeChest,
   createWorld,
+  dropHazards,
   hazardAngle,
   hazardByte,
   hazardHits,
@@ -29,8 +38,12 @@ import {
   offerKey,
   openAdr,
   parseClientMsg,
+  pickInvuln,
   pickOffer,
+  pullGems,
   raiseGauge,
+  spawnEnemy,
+  step,
   strike,
   warnFor,
   type Blow,
@@ -120,6 +133,91 @@ test('예고 시간: 원 한가운데에서 0.4초 늦게 알아채도 가장 �
     const h = shape({ kind: 'blast', r, warn: warnFor(r) });
     assert.equal(at(h, 0, slowest * (warnFor(r) / 20 - 0.4), 0), false, `반경 ${r}`);
   }
+});
+
+test('예고 공격은 놓을 때 정수로 맞춘다: 화면이 받은 것과 서버가 때리는 것이 같은 모양이다', () => {
+  const w = createWorld(4);
+  const p = addPlayer(w, 'a');
+  const e = spawnEnemy(w, 'god_class', p, p.x + 40, p.y);
+  const h = addHazard(w, { kind: 'lane', x: p.x + 0.3, y: p.y, r: 9.4, a: 260.4, len: 129.6, ex: -3.2, warn: 9.2, delay: 0.45 * 20 + 0.4, live: 0.2, power: 14.5, by: e.id, from: e.type })!;
+  assert.deepEqual([h.r, h.a, h.len, h.ex, h.warn, h.live, h.power], [9, 4, 130, -3, 19, 1, 14.5]);
+  const s = buildSnapshot(w, p.id)!;
+  const got = hazardOf(new SnapshotDecoder().decode(new SnapshotEncoder().encode(s)).d[0]!, s.tick)!;
+  assert.deepEqual([got.kind, got.r, got.a, got.len, got.ex, got.warn, got.live, got.born, got.by], [h.kind, h.r, h.a, h.len, h.ex, h.warn, h.live, h.born, e.id]);
+});
+
+test('예고 공격을 일찍 치우면 화면에도 알린다 (한 번만 보내므로, 알리지 않으면 붉은 자리가 남는다)', () => {
+  const w = createWorld(5);
+  const p = addPlayer(w, 'a');
+  const put = (kind: 'ball' | 'blast'): number => addHazard(w, { kind, x: p.x, y: p.y, r: 5, warn: 20, live: 5, power: 1 })!.id;
+  const [a, ball, b] = [put('blast'), put('ball'), put('blast')];
+  dropHazards(w, (h) => h.kind !== 'ball');
+  assert.deepEqual(w.hazards.map((h) => h.id), [ball]);
+  assert.deepEqual(buildSnapshot(w, p.id, w.tick - 1)!.zr, [a, b]);
+});
+
+test('예고 공격은 스냅샷에 실을 수 있는 거리 안에서만 보낸다 (길고 큰 것도 자리가 잘려 엉뚱한 곳에 그려지지 않게)', () => {
+  const w = createWorld(6);
+  const p = addPlayer(w, 'a');
+  for (const x of [990, 1010, 5000]) addHazard(w, { kind: 'ball', x: p.x + x, y: p.y, r: 5, len: 900, warn: 20, live: 200, power: 1 });
+  const s = buildSnapshot(w, p.id)!;
+  assert.equal(s.d.length, 1);
+  const back = new SnapshotDecoder().decode(new SnapshotEncoder().encode(s));
+  assert.ok(Math.abs(back.d[0]![2] - (p.x + 990)) <= 1 / 8);
+});
+
+test('전면 장애는 멀리 있어도 모두에게 간다: 체력 막대가 깜빡이지 않고, 사라지면 쓰러진 것이다', () => {
+  const w = createWorld(7);
+  const p = addPlayer(w, 'a');
+  const boss = spawnEnemy(w, 'outage', p, p.x + 900, p.y);
+  const other = spawnEnemy(w, 'monolith', p, p.x + VIEW_RADIUS + 20, p.y);
+  const enc = new SnapshotEncoder();
+  const dec = new SnapshotDecoder();
+  // 새로 실리는 자리는 ±512px 까지다 (codec.ts 의 NEAR_BITS): 그보다 멀어도 첫 장부터 정확하다
+  for (let i = 0; i < 3; i++) {
+    const s = buildSnapshot(w, p.id)!;
+    const back = dec.decode(enc.encode(s));
+    assert.deepEqual([back.e.map((e) => e[0]), back.b.map((b) => b[0])], [[boss.id], [boss.id]]);
+    assert.ok(Math.abs(back.e[0]![2] - boss.x) <= 1 / 8 && Math.abs(back.e[0]![3] - boss.y) <= 1 / 8, String(back.e[0]));
+    w.tick++;
+    boss.x += 2;
+  }
+  other.x = p.x + VIEW_RADIUS - 20;
+  assert.equal(buildSnapshot(w, p.id)!.b.length, 2);
+});
+
+test('경험치를 모두 끌어당기기: 자석과 같은 규칙이고 알림은 없다', () => {
+  const w = createWorld(8);
+  const p = addPlayer(w, 'a');
+  for (const x of [50, 4000]) w.gems.push({ id: w.nextId++, x, y: 0, v: 1 });
+  assert.equal(pullGems(w, p), 2);
+  assert.equal(pullGems(w, p), 0, '이미 끌려오는 것은 다시 세지 않는다');
+  assert.ok(w.gems.every((g) => g.to === p.id && g.hold));
+  assert.deepEqual(w.events, []);
+});
+
+test('보물상자: 저마다 오른 뒤의 단계를 함께 알린다. 창을 닫으면 선택지를 고른 뒤처럼 잠깐 무적이다', () => {
+  const w = createWorld(9);
+  const p = addPlayer(w, 'a');
+  p.up = { console_log: 8, test_coverage: 1, coffee: 3 };
+  p.xpNext = 1e9;
+  w.items.push({ id: w.nextId++, kind: 'chest', x: p.x, y: p.y, ttl: 60, chest: [3, 0, 0, 0] });
+  step(w, DT);
+  const ev = w.events.find((x) => x.type === 'chest')!;
+  assert.equal(ev.items.length, 5);
+  assert.deepEqual([ev.items[0], ev.levels[0]], ['debugger', 1], '진화가 먼저');
+  const seen: Record<string, number> = { console_log: 8, test_coverage: 1, coffee: 3 };
+  ev.items.forEach((id, i) => {
+    assert.equal(ev.levels[i], (seen[id] ?? 0) + 1, `${id} ${i}`);
+    seen[id] = ev.levels[i]!;
+  });
+  p.iframe = 0;
+  assert.equal(closeChest(w, p.id), false, '열린 창이 없다');
+  assert.equal(p.iframe, 0);
+  p.opening = 3;
+  assert.equal(closeChest(w, p.id), true);
+  assert.equal(p.iframe, pickInvuln());
+  assert.ok(PICK_INVULN_SECONDS >= pickInvuln());
 });
 
 test('한 틱에 맞는 것은 가장 센 한 대뿐이다. 힘이 0 인 것(OOM 에 닿음)은 맞은 것이 아니다', () => {

@@ -210,6 +210,82 @@ test('codec: 달라진 것만 보내도 매 장 원래 스냅샷과 같다 (임�
   }
 });
 
+test('codec: 판의 규칙과 상관없이 아무렇게나 만든 장을 이어 보내도 같다 (아주 먼 자리, 뒤섞인 차례, 튀는 시점, 죽었다 일어남, 목록의 상한)', () => {
+  const seen = new Set<string>();
+  for (let seed = 0; seed < 10; seed++) {
+    const r = sfc32(seed * 7919 + 3);
+    const ch = (p: number): boolean => r() < p;
+    const int = (a: number, b: number): number => a + Math.floor(r() * (b - a + 1));
+    const about = (o: number, d: number): number => o + (r() * 2 - 1) * d;
+    const enc = new SnapshotEncoder();
+    const dec = new SnapshotDecoder();
+    const far = [0, 1e3, 1e5, 3e6][seed % 4]!;
+    const cap = seed % 5 === 0 ? 60 : 8;
+    let [x, y, tick, next, alive] = [about(0, far), about(0, far), int(0, 36_000), int(5, 1e6), true];
+    const me: Snapshot['me'] = { id: 1, hp: 100, maxHp: 100, xp: 0, xpNext: 6, level: 1, kills: 0, alive, revives: 0, overtimePay: 0, up: {}, adr: [] };
+    let e: Snapshot['e'] = [];
+    let s: Snapshot['s'] = [];
+    let g: Snapshot['g'] = [];
+    const p: Snapshot['p'] = [1, 2, 3].map((id) => [id, tenth(about(x, 3000)), tenth(about(y, 3000)), 1, 1, 50, 3, 0, 60, 25, 0, 2, 0, 0]);
+    /** 몇 개를 빼고, 끼워 넣고, 가끔 차례를 바꾸거나 한꺼번에 비운다 */
+    const churn = <T extends number[]>(list: T[], max: number, make: () => T): T[] => {
+      const out = ch(0.01) ? [] : list.filter(() => !ch(0.02));
+      if (out.length > 3 && ch(0.05)) {
+        seen.add('차례');
+        out.splice(int(0, out.length - 1), 0, ...out.splice(int(0, out.length - 1), 1));
+      }
+      for (let n = int(0, cap); n > 0 && out.length < max; n--) out.splice(ch(0.1) ? int(0, out.length) : out.length, 0, make());
+      return out;
+    };
+    for (let f = 0; f < 150; f++) {
+      const still = ch(0.15);
+      if (!still) {
+        tick += ch(0.05) ? int(2, 400) : 1;
+        [x, y] = ch(0.01) ? [about(x, 9000), about(y, 300)] : [about(x, 4), about(y, 4)];
+      }
+      if (ch(0.02)) {
+        alive = !alive;
+        seen.add(alive ? '일어남' : '쓰러짐');
+      }
+      e = churn(e, 500, () => [next++, int(0, ENEMY_IDS.length - 1), about(x, 420), about(y, 420), 0, 0, 0, 0]);
+      s = churn(s, 320, () => [next++, int(0, 9), about(x, 420), about(y, 420), int(0, 1)]);
+      g = churn(g, MAX_GEMS, () => [next++, about(x, 304), about(y, 304), int(0, 2)]);
+      if (!still) {
+        for (const list of [e, s]) for (const row of list) [row[2], row[3]] = [about(row[2], 3), about(row[3], 3)];
+        if (e.length > 0 && ch(0.1)) {
+          e[0]![2] = about(x, 9000); // 전면 장애처럼 멀리 있는 것
+          seen.add('먼 적');
+        }
+        for (const row of g) if (ch(0.05)) row[1] = about(row[1], 9);
+      }
+      for (const row of e) {
+        const hurt = ch(0.2);
+        [row[4], row[5], row[6], row[7]] = [hurt ? 1 : 0, ch(0.02) ? 1 - row[5] : row[5], hurt ? int(1, 99_999) : 0, hurt ? int(0, 1) : 0];
+      }
+      for (const row of p) {
+        [row[1], row[2]] = row[0] === 1 && alive ? [tenth(x), tenth(y)] : [tenth(about(row[1], 3)), tenth(about(row[2], 3))];
+        if (ch(0.05)) row[4] = 1 - row[4];
+        if (ch(0.05)) row[13] = int(0, 7);
+      }
+      if (ch(0.05) && me.adr.length < 7) me.adr = [...me.adr, ADR_IDS[int(0, ADR_IDS.length - 1)]!];
+      const some = (chance: number, most: number): undefined[] => Array.from({ length: !still && ch(chance) ? int(1, most) : 0 }, () => undefined);
+      const snap: Snapshot = structuredClone({
+        t: 'snap', tick, time: Math.round(tick * DT * 10) / 10, paused: still, view: [tenth(x), tenth(y)], ack: f, ackTicks: int(0, 255), ackPhase: int(0, 255),
+        me: { ...me, alive, hp: int(0, 400), kills: f }, p, e, s, g, h: [], i: [[7, int(0, FIELD_ITEM_KINDS.length - 1), tenth(about(x, 9000)), 5, int(0, 1)]],
+        z: some(0.2, 6).map(() => [next++, 1, tenth(about(x, 700)), tenth(about(y, 700)), int(0, 900), int(0, 255), int(0, 255), 0]),
+        zr: some(0.1, 9).map(() => int(1, next)),
+        d: some(0.2, ch(0.1) ? MAX_HAZARDS : 7).map(() => [next++, int(0, HAZARD_KINDS.length - 1), about(x, 1000), about(y, 1000), int(0, 400), int(0, 255), int(0, 900), int(-128, 127), int(0, 400), int(1, 2000), ch(0.3) ? -1 : int(0, next - 1), int(0, 2400)]),
+        k: some(0.3, 30).map(() => [int(1, next), int(0, 99_999), int(0, 1)]),
+        b: e.slice(0, 2).map((row) => [row[0], int(1, 100)]),
+      });
+      if (ch(0.02)) continue; // 건너뛴 장
+      if (ch(0.01)) enc.reset();
+      assertSame(snap, dec.decode(enc.encode(snap)), `아무렇게나 ${seed}`);
+    }
+  }
+  assert.deepEqual([...seen].sort(), ['먼 적', '쓰러짐', '일어남', '차례'].sort());
+});
+
 /** 15분쯤의 판: 적이 몰려 있고 경험치가 깔려 있다 */
 function busy(seed: number): { w: World; pid: number } {
   const w = createWorld(seed);

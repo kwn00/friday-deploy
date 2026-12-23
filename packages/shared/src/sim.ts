@@ -284,6 +284,9 @@ export interface Shot {
   hit: Set<number>;
   /** 고양이가 방향을 바꾸기까지 남은 시간 */
   turn: number;
+  /** 포크 폭탄의 스레드 (1.2.0): 몇 번째로 갈라져 나온 것인지(없으면 0)와, 이미 갈라졌는지 (스레드 하나가 한 번만) */
+  gen?: number;
+  split?: true;
 }
 
 /** 바닥에 생기는 공격 영역. dmg 가 0 이면 보이기만 한다 (피해는 만들 때 이미 줬다) */
@@ -355,8 +358,8 @@ export type WorldEvent =
   | { type: 'over' }
   /** 티켓이 생겼거나, 찼거나, 끝났다: 방의 모두에게 그대로 보낸다 (ticket.ts) */
   | { type: 'ticket'; msg: TicketMsg }
-  /** 보물상자를 열었다: 오른 것들 (같은 것이 여러 번 있을 수 있다)과 대신 찬 체력 */
-  | { type: 'chest'; pid: number; items: UpgradeId[]; heal: number }
+  /** 보물상자를 열었다: 오른 것들 (같은 것이 여러 번 있을 수 있다)과 저마다 오른 뒤의 단계 (items 와 같은 차례), 대신 찬 체력 */
+  | { type: 'chest'; pid: number; items: UpgradeId[]; levels: number[]; heal: number }
   /** 자석을 주웠다: 이번에 끌어당기기 시작한 경험치의 수 (이미 내게 끌려오던 것은 세지 않는다) */
   | { type: 'magnet'; pid: number; gems: number }
   /** 더 올릴 것이 없는 레벨업이라 체력을 가득 채웠다: 찬 양 (올림. 이미 가득이었으면 이벤트가 없다) */
@@ -824,6 +827,11 @@ function takeItem(world: World, p: Player, it: FieldItem): void {
  *   고르지 않고 시간이 다 되면 놓는다 (pickOffer)
  */
 function pullAllGems(world: World, p: Player): void {
+  world.events.push({ type: 'magnet', pid: p.id, gems: pullGems(world, p) });
+}
+
+/** 자석과 같은 규칙으로 맵의 경험치를 p 에게 끌어당긴다 (알림 없이. 전면 장애를 쓰러뜨렸을 때도 쓴다: finale.ts). 새로 끌기 시작한 수를 돌려준다 */
+export function pullGems(world: World, p: Player): number {
   let pulled = 0;
   for (const g of world.gems) {
     if (g.to !== p.id) {
@@ -835,7 +843,7 @@ function pullAllGems(world: World, p: Player): void {
     }
     g.hold = true;
   }
-  world.events.push({ type: 'magnet', pid: p.id, gems: pulled });
+  return pulled;
 }
 
 /**
@@ -857,6 +865,8 @@ function openChest(world: World, p: Player, odds: ChestOdds, fromTicket: boolean
   const tier = adrChestTier(p, fromTicket, Math.max(base, rolled));
   const n = tier === 3 ? 5 : tier === 2 ? 3 : 1;
   const items: UpgradeId[] = [];
+  // 오른 뒤의 단계도 함께 알린다: 화면이 마지막으로 본 단계는 한 장 늦을 수 있다 (선택지를 고르자마자 옆의 상자가 열리면 고른 것이 아직 없다)
+  const levels: number[] = [];
   let healed = 0;
   for (let i = 0; i < n; i++) {
     const evo = readyEvolutions(p.up)[0];
@@ -864,6 +874,7 @@ function openChest(world: World, p: Player, odds: ChestOdds, fromTicket: boolean
       evolve(world, p, evo);
       tallyUp(p.tally.chest, evo.id);
       items.push(evo.id);
+      levels.push(1);
       continue;
     }
     // 한 번만 고르는 것(PICK_ONCE: 저주)은 올리지 않는다
@@ -879,9 +890,10 @@ function openChest(world: World, p: Player, odds: ChestOdds, fromTicket: boolean
     tallyUp(p.tally.chest, up);
     levelUp(p, up);
     items.push(up);
+    levels.push(lv(p, up));
   }
   p.iframe = Math.max(p.iframe, INVULN_SECONDS);
-  world.events.push({ type: 'chest', pid: p.id, items, heal: Math.round(healed) });
+  world.events.push({ type: 'chest', pid: p.id, items, levels, heal: Math.round(healed) });
 }
 
 /**
@@ -961,13 +973,15 @@ function checkLevelUp(world: World, p: Player): void {
 }
 
 /**
- * 보물상자 창을 닫는다: 다 봤다는 메시지(opened)가 왔거나 시간이 다 됐다. 닫을 창이 없으면 false.
- * 창을 보는 동안 뜬 선택지가 있으면 이제 보여 준다 (그동안 제한 시간은 흐르지 않았다)
+ * 보물상자 창을 닫는다: 다 봤다는 메시지(opened)가 왔거나, 시간이 다 됐거나, 새 연결이 이어받았다. 닫을 창이 없으면 false.
+ * 창을 보는 동안 뜬 선택지가 있으면 이제 보여 준다 (그동안 제한 시간은 흐르지 않았다).
+ * 선택지를 고른 뒤처럼 잠깐 무적이다: 창에 가려져 있던 예고 공격이 닫자마자 터지지 않게
  */
 export function closeChest(world: World, id: number): boolean {
   const p = world.players.get(id);
   if (!p || p.opening <= 0) return false;
   p.opening = 0;
+  p.iframe = Math.max(p.iframe, pickInvuln());
   if (p.offers) world.events.push({ type: 'offers', pid: p.id });
   return true;
 }
@@ -1580,6 +1594,9 @@ const WATCH = SHOT_KINDS.indexOf('watch');
 const ENEMY_NO = new Map<EnemyId, number>(ENEMY_IDS.map((id, i) => [id, i]));
 const SHOT_NO = new Map<ShotKind, number>(SHOT_KINDS.map((kind, i) => [kind, i]));
 
+/** 예고 공격을 보내는 가장 먼 거리 (시점에서 놓인 자리까지, px): 스냅샷에 실을 수 있는 자리(±1023px, codec.ts 의 HAZARD_BITS)보다 가깝게 */
+const HAZARD_FAR = 1000;
+
 /** 화면에 보일 피해 숫자 (정수, 1 이상. 아주 큰 값은 자른다: 한 바이트 남짓으로 보내려고) */
 const dmgShown = (d: number | undefined): number => Math.max(1, Math.min(99999, Math.round(d ?? 0)));
 
@@ -1666,7 +1683,8 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number, ha
   // 적·투사체·경험치의 자리는 반올림하지 않고 그대로 둔다: 부호화할 때(codec.ts) 1/4 픽셀 격자로 한 번만 반올림한다
   for (const e of world.enemies) {
     const d2 = (e.x - cx) ** 2 + (e.y - cy) ** 2;
-    if (d2 > (EN[e.type].boss ? v2 : ev2)) continue;
+    // 전면 장애는 멀리 있어도 모두에게 보낸다 (한 마리뿐이다): 걸음이 느려 금방 멀어지는데, 그때마다 체력 막대가 사라지거나 쓰러진 것으로 보이지 않게
+    if (d2 > (EN[e.type].boss ? v2 : ev2) && e.type !== 'outage') continue;
     snap.e.push([e.id, ENEMY_NO.get(e.type)!, e.x, e.y, e.hit ? 1 : 0, e.frozen > 0 ? 1 : 0, e.hit ? dmgShown(e.dmgTick) : 0, e.hit && e.critTick ? 1 : 0]);
     // 보스 체력바: 남은 비율만 (올림: 조금이라도 남았으면 1 이상). 쓰러뜨릴 수 없는 월요일 아침은 뺀다 (전면 장애는 쓰러뜨릴 수 있다)
     if (EN[e.type].boss && (!EN[e.type].killRes || e.type === 'outage')) snap.b.push([e.id, Math.max(1, Math.min(100, Math.ceil((e.hp / (e.maxHp ?? e.hp)) * 100)))]);
@@ -1702,7 +1720,7 @@ export function buildSnapshot(world: World, pid: number, zonesAfter?: number, ha
   // 적의 예고 공격: 아직 보내지 않은 것 가운데 조금이라도 보일 수 있는 것 (길이와 크기만큼 넓게 본다)
   for (const h of world.hazards) {
     if (hazardsSeen?.has(h.id)) continue;
-    const reach = VIEW_RADIUS + h.r + h.len;
+    const reach = Math.min(HAZARD_FAR, VIEW_RADIUS + h.r + h.len);
     if ((h.x - cx) ** 2 + (h.y - cy) ** 2 <= reach * reach) {
       snap.d.push([h.id, HAZARD_KINDS.indexOf(h.kind), h.x, h.y, h.r, h.a, h.len, h.ex, h.warn, h.live, h.by, world.tick - h.born]);
     }

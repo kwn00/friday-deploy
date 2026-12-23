@@ -17,7 +17,7 @@ import {
   type ServerMsg,
 } from '@friday-deploy/shared';
 import { parseChest } from './chest';
-import { parseAdr, parseTicket } from './messages';
+import { parseAdr, parseEvolved, parseTicket } from './messages';
 
 /**
  * 네트워크 계층. 클라이언트는 "입력 의도"만 보내고, 서버가 보내준 상태를 그리기만 한다.
@@ -84,6 +84,8 @@ function parseText(raw: string): ServerMsg | null {
       return parseAdr(m);
     case 'ticket':
       return parseTicket(m);
+    case 'evolved':
+      return parseEvolved(m);
     default:
       return m as ServerMsg;
   }

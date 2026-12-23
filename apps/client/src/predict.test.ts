@@ -223,3 +223,22 @@ test('예측: 쓰러지면 예측을 끄고 서버가 정한 시점으로 부드
   const [fx, fy] = pred.place(null, 500, 500, 1 / 60);
   assert.ok(Math.hypot(fx - 500, fy - 500) < 0.01);
 });
+
+test('예측: 얼마나 앞서 그렸는지(초)는 가만히 서 있어도 세고, 예측하지 않는 프레임에는 0 이다 (위험 구역의 시계가 쓴다)', () => {
+  const pred = new Predictor();
+  const base = { x: 0, y: 0, ack: 1, ackTicks: 2, ackPhase: 0, speed: 70 };
+  pred.advance(1 / 60, true);
+  pred.onSent(1, 0, 0);
+  pred.advance(0.25, true);
+  pred.place(base, 0, 0, 0.25);
+  assert.ok(Math.abs(pred.leadSeconds - (0.25 - 2 * DT)) < 1e-9, String(pred.leadSeconds));
+  // 서버의 답이 오래 없어도 끝없이 앞서 가지 않는다
+  pred.advance(3, true);
+  pred.place(base, 0, 0, 3);
+  assert.ok(Math.abs(pred.leadSeconds - 0.4) < 1e-9);
+  pred.place(null, 0, 0, 1 / 60);
+  assert.equal(pred.leadSeconds, 0, '쓰러졌거나 관전 중');
+  pred.advance(1 / 60, false);
+  pred.place(base, 0, 0, 1 / 60, true);
+  assert.equal(pred.leadSeconds, 0, '월드가 멈춰 있다');
+});
