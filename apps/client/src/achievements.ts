@@ -1,4 +1,6 @@
 import {
+  ADR_IDS,
+  CHARACTERS,
   CHARACTER_IDS,
   EVOLUTIONS,
   STAGES,
@@ -45,7 +47,7 @@ export interface RunFacts {
   /** 관전만 했다 (캐릭터가 없었다) */
   watched: boolean;
   /**
-   * 1.2.0 (main.ts 가 채워 넘긴다. 2갈래: 새 업적 넷이 본다). 이번 판에 고른 결정, 전면 장애를 이기고 끝났는지(판 끝에만),
+   * 1.2.0 (main.ts 가 채워 넘긴다). 이번 판에 고른 결정, 전면 장애를 이기고 끝났는지(판 끝에만),
    * 이번 판에 닫은 티켓 수, 이번 판에 내가 살린 동료의 수
    */
   adr?: readonly AdrId[];
@@ -71,11 +73,22 @@ interface AchievementDef {
   /** 이 업적으로 열리는 것 */
   unlocks?: { char?: CharacterId; stage?: StageId };
   check: (f: RunFacts, ctx: { codex: Codex; progress: Progress }) => boolean;
-  /** 이번 판에서 얼마나 왔는지 [지금, 목표] (1.2.0). 결과 화면의 '다음 목표' 가 쓴다. 한 판으로 재는 것만 (2갈래가 채운다. 없으면 고르지 않는다) */
+  /**
+   * 이번 판에서 얼마나 왔는지 [지금, 목표] (1.2.0). 결과 화면의 '다음 목표'(nextGoal)가 쓴다. 한 판으로 재는 것만 있고,
+   * 이 판으로는 이룰 수 없는 것(다른 스테이지, 혼자 한 판)은 지금을 0 으로 준다. unit: 남은 수를 적는 말
+   */
   progress?: (f: RunFacts) => [number, number];
+  unit?: (left: number) => string;
 }
 
 const MIN = 60;
+/** 2분 24초 / 40초 / 3분 */
+const minutes = (sec: number): string => {
+  const s = Math.ceil(sec);
+  return [s >= MIN ? `${Math.floor(s / MIN)}분` : '', s % MIN > 0 ? `${s % MIN}초` : ''].filter(Boolean).join(' ');
+};
+const bugs = (n: number): string => `버그 ${n.toLocaleString('ko-KR')}마리`;
+const lasted = (f: RunFacts, stage: StageId, goal: number): [number, number] => [f.stage === stage ? f.time : 0, goal];
 const evolvedCount = (up: Partial<Record<UpgradeId, number>>): number => EVOLUTIONS.filter((e) => (up[e.id] ?? 0) > 0).length;
 const weaponCount = (up: Partial<Record<UpgradeId, number>>): number => WEAPON_IDS.filter((id) => (up[id] ?? 0) > 0).length;
 const codexEvolved = (codex: Codex): number => EVOLUTIONS.filter((e) => codex.u.has(e.id)).length;
@@ -89,6 +102,8 @@ export const ACHIEVEMENTS = {
     desc: '금요일 사무실에서 15분 버티기',
     unlocks: { stage: 'basement' },
     check: (f) => f.stage === 'office' && f.time >= 15 * MIN,
+    progress: (f) => lasted(f, 'office', 15 * MIN),
+    unit: minutes,
   },
   office_30: {
     icon: '🌙',
@@ -96,18 +111,50 @@ export const ACHIEVEMENTS = {
     desc: '금요일 사무실에서 30분 버티기',
     unlocks: { char: 'senior' },
     check: (f) => f.stage === 'office' && f.time >= 30 * MIN,
+    progress: (f) => lasted(f, 'office', 30 * MIN),
+    unit: minutes,
   },
-  basement_10: { icon: '🕯️', name: '지하실 적응', desc: '레거시 지하실에서 10분 버티기', check: (f) => f.stage === 'basement' && f.time >= 10 * MIN },
-  basement_30: { icon: '🏚️', name: '레거시 정복', desc: '레거시 지하실에서 30분 버티기', check: (f) => f.stage === 'basement' && f.time >= 30 * MIN },
-  kills_500: { icon: '🐛', name: '버그 사냥꾼', desc: '한 판에 버그 500마리 잡기', check: (f) => f.kills >= 500 },
+  basement_10: {
+    icon: '🕯️',
+    name: '지하실 적응',
+    desc: '레거시 지하실에서 10분 버티기',
+    check: (f) => f.stage === 'basement' && f.time >= 10 * MIN,
+    progress: (f) => lasted(f, 'basement', 10 * MIN),
+    unit: minutes,
+  },
+  basement_30: {
+    icon: '🏚️',
+    name: '레거시 정복',
+    desc: '레거시 지하실에서 30분 버티기',
+    check: (f) => f.stage === 'basement' && f.time >= 30 * MIN,
+    progress: (f) => lasted(f, 'basement', 30 * MIN),
+    unit: minutes,
+  },
+  kills_500: {
+    icon: '🐛',
+    name: '버그 사냥꾼',
+    desc: '한 판에 버그 500마리 잡기',
+    check: (f) => f.kills >= 500,
+    progress: (f) => [f.kills, 500],
+    unit: bugs,
+  },
   kills_2000: {
     icon: '🔥',
     name: '야근 전사',
     desc: '한 판에 버그 2,000마리 잡기',
     unlocks: { char: 'startup' },
     check: (f) => f.kills >= 2000,
+    progress: (f) => [f.kills, 2000],
+    unit: bugs,
   },
-  kills_5000: { icon: '💥', name: '버그 박멸', desc: '한 판에 버그 5,000마리 잡기', check: (f) => f.kills >= 5000 },
+  kills_5000: {
+    icon: '💥',
+    name: '버그 박멸',
+    desc: '한 판에 버그 5,000마리 잡기',
+    check: (f) => f.kills >= 5000,
+    progress: (f) => [f.kills, 5000],
+    unit: bugs,
+  },
   first_evo: {
     icon: '✨',
     name: '첫 진화',
@@ -116,10 +163,31 @@ export const ACHIEVEMENTS = {
     check: (f) => evolvedCount(f.up) > 0,
   },
   evo_5: { icon: '🧬', name: '진화 수집가', desc: '진화 무기 다섯 가지 만들어 보기', check: (_f, { codex }) => codexEvolved(codex) >= 5 },
-  full_slots: { icon: '🧰', name: '풀스택', desc: `한 판에 무기 ${WEAPON_SLOTS}개 모두 채우기`, check: (f) => weaponCount(f.up) >= WEAPON_SLOTS },
-  level_30: { icon: '📈', name: '승진 대상자', desc: '한 판에 30레벨 되기', check: (f) => f.level >= 30 },
+  full_slots: {
+    icon: '🧰',
+    name: '풀스택',
+    desc: `한 판에 무기 ${WEAPON_SLOTS}개 모두 채우기`,
+    check: (f) => weaponCount(f.up) >= WEAPON_SLOTS,
+    progress: (f) => [weaponCount(f.up), WEAPON_SLOTS],
+    unit: (n) => `무기 ${n}개`,
+  },
+  level_30: {
+    icon: '📈',
+    name: '승진 대상자',
+    desc: '한 판에 30레벨 되기',
+    check: (f) => f.level >= 30,
+    progress: (f) => [f.level, 30],
+    unit: (n) => `${n}레벨`,
+  },
   overtime: { icon: '💼', name: '야근 수당', desc: '강화를 모두 마치고 야근 수당 받기', check: (f) => f.overtimePay > 0 },
-  pair_10: { icon: '🤝', name: '페어 프로그래밍', desc: '함께 하기에서 10분 버티기', check: (f) => f.coop && f.time >= 10 * MIN },
+  pair_10: {
+    icon: '🤝',
+    name: '페어 프로그래밍',
+    desc: '함께 하기에서 10분 버티기',
+    check: (f) => f.coop && f.time >= 10 * MIN,
+    progress: (f) => [f.coop ? f.time : 0, 10 * MIN],
+    unit: minutes,
+  },
   codex_half: {
     icon: '📖',
     name: '문서화 장인',
@@ -135,6 +203,23 @@ export const ACHIEVEMENTS = {
     desc: `캐릭터 ${CHARACTER_IDS.length}명으로 모두 한 판씩 끝내기`,
     check: (_f, { progress }) => CHARACTER_IDS.every((c) => progress.c.has(c)),
   },
+  // 1.2.0
+  outage_down: { icon: '🚨', name: '무중단 배포', desc: '마지막 보스 전면 장애를 쓰러뜨리고 30분을 채워 퇴근하기', check: (f) => f.won === true },
+  adr_all: {
+    icon: '📜',
+    name: '의사 결정자',
+    desc: `서로 다른 결정 ${ADR_IDS.length}가지 해 보기`,
+    check: (_f, { codex }) => ADR_IDS.every((id) => codex.a.has(id)),
+  },
+  ticket_5: {
+    icon: '🎫',
+    name: '온콜 담당',
+    desc: '한 판에 티켓 5번 닫기',
+    check: (f) => (f.tickets ?? 0) >= 5,
+    progress: (f) => [f.tickets ?? 0, 5],
+    unit: (n) => `티켓 ${n}번`,
+  },
+  raise_1: { icon: '🤲', name: '코드 리뷰어의 손길', desc: '함께 하기에서 쓰러진 동료 살리기', check: (f) => (f.raises ?? 0) >= 1 },
 } as const satisfies Record<string, AchievementDef>;
 
 export type AchievementId = keyof typeof ACHIEVEMENTS;
@@ -226,12 +311,30 @@ export function recordRun(p: Progress, f: RunFacts, codex: Codex): AchievementId
   return fresh;
 }
 
+/** 남은 것이 목표의 이만큼 안일 때만 다음 목표로 보여 준다: 멀리 남은 것을 적으면 '거의 다 왔다'가 아니다 */
+const NEAR_GOAL = 0.3;
+
 /**
- * 2갈래: 아직 이루지 못한 업적 가운데 이번 판이 가장 가까이 간 것 (progress 가 있고, 남은 것이 30% 안일 때만). 없으면 null.
- * text: 결과 화면에 그대로 적을 한 줄 ('지하실까지 2분 24초!'). main.ts 의 showResult 가 부른다 (이번 판의 업적을 모두 적은 뒤)
+ * 아직 이루지 못한 업적 가운데 이번 판이 가장 가까이 간 것 (progress 가 있고, 남은 것이 30% 안일 때만). 없으면 null.
+ * text: 결과 화면에 그대로 적을 한 줄. 무엇이 열리는 업적이면 열리는 것의 이름으로 적는다 ('레거시 지하실까지 2분 24초!').
+ * main.ts 의 showResult 가 부른다 (이번 판의 업적을 모두 적은 뒤)
  */
-export function nextGoal(_p: Progress, _f: RunFacts): { id: AchievementId; text: string } | null {
-  return null;
+export function nextGoal(p: Progress, f: RunFacts): { id: AchievementId; text: string } | null {
+  if (f.watched) return null;
+  let best: { id: AchievementId; text: string } | null = null;
+  let nearest = NEAR_GOAL;
+  for (const id of ACHIEVEMENT_IDS) {
+    const def: AchievementDef = ACHIEVEMENTS[id];
+    if (p.a.has(id) || !def.progress || !def.unit) continue;
+    const [now, goal] = def.progress(f);
+    const left = goal - now;
+    // 소수 오차로 70% 가 조금 모자라게 셈해지는 것은 봐준다. 똑같이 가까우면 앞의 것
+    if (!(left > 0) || left / goal > nearest + (best ? -1e-9 : 1e-9)) continue;
+    nearest = left / goal;
+    const name = def.unlocks?.stage ? STAGES[def.unlocks.stage].name : def.unlocks?.char ? CHARACTERS[def.unlocks.char].name : def.name;
+    best = { id, text: `${name}까지 ${def.unit(left)}!` };
+  }
+  return best;
 }
 
 /** 이 캐릭터를 여는 업적 (처음부터 열린 캐릭터면 undefined) */

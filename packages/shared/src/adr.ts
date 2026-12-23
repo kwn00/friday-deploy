@@ -101,6 +101,12 @@ export const newAdrState = (): AdrState => ({ still: 0, walk: 0, noHit: 0, gems:
 /** 시간 비교의 오차 (소수 덧셈으로 쌓이는 아주 작은 값) */
 const EPS = 1e-9;
 
+/**
+ * 저장된 값이나 넘겨받은 값에서 한 사람이 고른 결정만 걸러 낸다 (순위표 기록: 서버의 leaderboard.ts, store-postgres.ts). 배열이 아니면 null.
+ * 모르는 이름과 겹치는 것은 버리고, 한 판에 고를 수 있는 수까지만
+ */
+export const pickedAdrs = (raw: unknown): AdrId[] | null => (Array.isArray(raw) ? [...new Set(raw.filter(isAdr))].slice(0, ADR_TIMES.length) : null);
+
 export const hasAdr = (p: { adr?: readonly AdrId[] }, id: AdrId): boolean => p.adr !== undefined && p.adr.length > 0 && p.adr.includes(id);
 
 /* ───────────── 창 ───────────── */

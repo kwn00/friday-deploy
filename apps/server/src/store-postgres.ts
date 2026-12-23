@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { STAGE_TIME, UPGRADE_IDS, ownedUpgrades, type BoardId, type UpgradeId } from '@friday-deploy/shared';
+import { STAGE_TIME, UPGRADE_IDS, ownedUpgrades, pickedAdrs, type BoardId, type UpgradeId } from '@friday-deploy/shared';
 import { isBaseWeapon, isCharacter } from '@friday-deploy/shared';
 import { addStatsInto, emptyStats, type LeaderboardStore, type RunRecord, type StatsByVersion, type StoredStats, type UpgradeCounts } from './leaderboard';
 
@@ -99,6 +99,16 @@ const ADD_MEMBER_STARTS = `ALTER TABLE leaderboard_runs ADD COLUMN IF NOT EXISTS
 const HAS_MEMBER_CHARS = `SELECT 1 FROM pg_attribute
    WHERE attrelid = 'leaderboard_runs'::regclass AND attname = 'member_chars' AND NOT attisdropped`;
 const ADD_MEMBER_CHARS = `ALTER TABLE leaderboard_runs ADD COLUMN IF NOT EXISTS member_chars text[]`;
+/**
+ * 개인별 결정(ADR)과, 전면 장애를 쓰러뜨리고 30분을 채운 판인지 (1.2.0). 규칙은 위와 같다: 열을 더하기만 하고 예전 기록은 NULL 이다
+ * (화면에는 결정과 🚨 없이 보인다). 결정은 사람마다 수가 달라 배열의 배열을 JSON 으로 둔다. 둘 다 정렬에는 쓰지 않는다
+ */
+const HAS_MEMBER_ADRS = `SELECT 1 FROM pg_attribute
+   WHERE attrelid = 'leaderboard_runs'::regclass AND attname = 'member_adrs' AND NOT attisdropped`;
+const ADD_MEMBER_ADRS = `ALTER TABLE leaderboard_runs ADD COLUMN IF NOT EXISTS member_adrs jsonb`;
+const HAS_SEV1 = `SELECT 1 FROM pg_attribute
+   WHERE attrelid = 'leaderboard_runs'::regclass AND attname = 'sev1' AND NOT attisdropped`;
+const ADD_SEV1 = `ALTER TABLE leaderboard_runs ADD COLUMN IF NOT EXISTS sev1 boolean`;
 /** 상위 N 조회가 그대로 이 인덱스를 따라 읽는다 */
 const HAS_INDEX = `SELECT to_regclass('leaderboard_runs_top') IS NOT NULL AS present`;
 const CREATE_INDEX = `CREATE INDEX IF NOT EXISTS leaderboard_runs_top
@@ -198,6 +208,9 @@ interface Row {
   member_items: unknown;
   member_starts: string[] | null;
   member_chars: string[] | null;
+  /** member_items 처럼 풀어진 값으로 온다 */
+  member_adrs: unknown;
+  sev1: boolean | null;
   time: number;
   kills: number;
   level: number;
@@ -231,8 +244,14 @@ function charsOf(raw: unknown, members: number): Pick<RunRecord, 'charsBy'> {
   return { charsBy: raw };
 }
 
+/** DB 의 member_adrs 를 기록 모양으로. 이름 수와 맞는 배열의 배열일 때만 쓰고, 각 목록은 아는 결정만 남긴다 */
+function adrsOf(raw: unknown, members: number): Pick<RunRecord, 'adrsBy'> {
+  if (!Array.isArray(raw) || raw.length !== members) return {};
+  return { adrsBy: raw.map((list) => pickedAdrs(list) ?? []) };
+}
+
 /** 기록을 읽을 때의 열 (rowToRun 이 이것을 기록 모양으로 바꾼다) */
-const RUN_COLUMNS = 'id, board, season, names, member_kills, member_items, member_starts, member_chars, time, kills, level, paused_seconds, ended_at, app_version';
+const RUN_COLUMNS = 'id, board, season, names, member_kills, member_items, member_starts, member_chars, member_adrs, sev1, time, kills, level, paused_seconds, ended_at, app_version';
 
 function rowToRun(r: Row): RunRecord {
   return {
@@ -245,6 +264,8 @@ function rowToRun(r: Row): RunRecord {
     ...itemsOf(r.member_items, r.names.length),
     ...startsOf(r.member_starts, r.names.length),
     ...charsOf(r.member_chars, r.names.length),
+    ...adrsOf(r.member_adrs, r.names.length),
+    ...(r.sev1 === true ? { sev1: true as const } : {}),
     time: r.time,
     kills: r.kills,
     level: r.level,
@@ -351,11 +372,11 @@ class PostgresStore implements LeaderboardStore {
     if (runs.length === 0) return;
     await this.track(async () => {
       await this.ensureSchema();
-      const cols = 14;
+      const cols = 16;
       const values = runs.map((_, i) => `(${Array.from({ length: cols }, (_, j) => `$${i * cols + j + 1}`).join(', ')})`).join(', ');
       await this.tx((client) =>
         client.query(
-          `INSERT INTO leaderboard_runs (id, board, season, names, time, kills, level, paused_seconds, ended_at, member_kills, member_items, app_version, member_starts, member_chars)
+          `INSERT INTO leaderboard_runs (id, board, season, names, time, kills, level, paused_seconds, ended_at, member_kills, member_items, app_version, member_starts, member_chars, member_adrs, sev1)
            VALUES ${values}
            ON CONFLICT (id) DO NOTHING`,
           runs.flatMap((r) => [
@@ -373,6 +394,8 @@ class PostgresStore implements LeaderboardStore {
             r.version ?? null,
             r.startsBy ?? null,
             r.charsBy ?? null,
+            r.adrsBy ? JSON.stringify(r.adrsBy) : null,
+            r.sev1 ?? null,
           ]),
         ),
       );
@@ -520,6 +543,8 @@ class PostgresStore implements LeaderboardStore {
       if ((await client.query(HAS_APP_VERSION)).rowCount === 0) missing.push(ADD_APP_VERSION);
       if ((await client.query(HAS_MEMBER_STARTS)).rowCount === 0) missing.push(ADD_MEMBER_STARTS);
       if ((await client.query(HAS_MEMBER_CHARS)).rowCount === 0) missing.push(ADD_MEMBER_CHARS);
+      if ((await client.query(HAS_MEMBER_ADRS)).rowCount === 0) missing.push(ADD_MEMBER_ADRS);
+      if ((await client.query(HAS_SEV1)).rowCount === 0) missing.push(ADD_SEV1);
       if (missing.length > 0) {
         await client.query(`SET LOCAL lock_timeout = ${MIGRATE_LOCK_TIMEOUT_MS}`);
         for (const sql of missing) await client.query(sql);
