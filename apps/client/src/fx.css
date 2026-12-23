@@ -437,6 +437,16 @@
   }
 }
 
+/* 가로로 든 휴대폰은 장비 한 줄이 이름표·띠·숫자가 뜨는 자리까지 온다: 글이 겹치지 않게 그동안만 장비를 흐리게 */
+@media (max-height: 460px) and (max-width: 1023px) {
+  .hud__loadout {
+    transition: opacity 0.12s;
+  }
+  :root:has(#stage-fx > :is(.fx__card, .fx__banner, .fx__count):not(.hidden)) .hud__loadout {
+    opacity: 0.15;
+  }
+}
+
 /* 번쩍임을 끈 설정: 붉은 가장자리는 두 번 켜지는 대신 옅게 한 번 */
 :root.no-flash .fx > .fx__edge {
   animation: none;

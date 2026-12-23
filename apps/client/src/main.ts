@@ -2433,7 +2433,7 @@ function measureHud(now: number): void {
   }
   // 보스 막대는 HUD 밖에 있지만(#stage-fx) 보스가 사는 동안 늘 떠 있다
   add($('boss-bar'));
-  for (const node of [el.bossCard, el.banner, $('chest-strip')]) add(node, brief);
+  for (const node of [el.bossCard, el.banner, $('chest-strip'), $('finale-count')]) add(node, brief);
   // 표시가 들어갈 영역 = HUD 의 안쪽 (노치와 바깥 여백을 뺀 자리. HUD 요소들과 같은 여백)
   const hr = el.hud.getBoundingClientRect();
   const cs = getComputedStyle(el.hud);

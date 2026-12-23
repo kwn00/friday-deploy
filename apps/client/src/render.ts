@@ -498,7 +498,7 @@ export class Renderer {
   /**
    * 화면 가장자리 표시가 피해 갈 HUD 자리 (CSS 픽셀).
    * bounds: 표시가 들어갈 영역 (노치와 HUD 의 바깥 여백을 뺀 것), boxes: 가리면 안 되는 HUD 요소들,
-   * brief: 잠깐 떴다 사라지는 보스 이름표와 띠(해결됨, 상자). 비켜 가면 표시가 캐릭터 위까지 내려오므로, 그 자리의 표시를 잠깐 그리지 않는다
+   * brief: 잠깐 떴다 사라지는 보스 이름표와 띠(해결됨, 상자), 마지막 10초의 숫자. 비켜 가면 표시가 캐릭터 위까지 내려오므로, 그 자리의 표시를 잠깐 그리지 않는다
    */
   setHud(bounds: Box | null, boxes: Box[], brief: Box[]): void {
     this.hudBounds = bounds;
