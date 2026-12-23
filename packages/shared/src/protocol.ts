@@ -301,7 +301,7 @@ export interface Snapshot {
    * 일찍 없어지면(시전자가 쓰러졌다) zr 에 id 가 온다
    */
   d: [number, number, number, number, number, number, number, number, number, number, number, number][];
-  /** 경험치 [id, x, y, 색 단계(0 파랑: 2 이하, 1 초록: 9 이하, 2 빨강)] */
+  /** 경험치 [id, x, y, 색 단계(0 파랑: 2 이하, 1 초록: 9 이하, 2 금빛)] */
   g: [number, number, number, number][];
   /** 회복 아이템 [id, x, y] */
   h: [number, number, number][];

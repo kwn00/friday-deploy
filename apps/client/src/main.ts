@@ -42,7 +42,7 @@ import { Toasts, type ToastFn, type ToastKind, type ToastOptions } from './toast
 import { STAMP_MS, stampCard } from './adr-screen';
 import { BEST_KEY, goalOf, noteBest, type Goal } from './best';
 import { BossCard } from './boss-card';
-import { chestText } from './chest';
+import { chestText, type ChestMsg } from './chest';
 import { ChestScreen } from './chest-screen';
 import { endSceneFor, type EndFacts, type EndScene } from './end-scene';
 import { FinaleView } from './finale-scene';
@@ -231,6 +231,8 @@ const raises = new RaiseView({ toast: say, nameOf: (pid) => roster.find((p) => p
 const evolves = new EvolveView();
 for (const layer of [finaleView, tickets, raises, evolves]) renderer.addLayer(layer);
 const bossCard = new BossCard({ edge: $('boss-edge'), card: el.bossCard, bar: $('boss-bar'), banner: el.banner, toast: say, play: ring });
+/** 가장 최근에 연 상자 (창을 띠로 바꿀 때 쓴다) */
+let lastChest: ChestMsg | null = null;
 const chest = new ChestScreen({
   root: el.chestScreen,
   strip: $('chest-strip'),
@@ -662,9 +664,12 @@ function updateHud(s: Snapshot): void {
 /** 알림의 차례 (toasts.ts): 업적·진화·30분 경고·동료의 연결 소식은 덮이지 않고 차례로 뜬다 */
 const toasts = new Toasts();
 let toastTimer = 0;
+/** 결전의 원인이 놓여 있다: 그동안 가벼운 알림과 다른 아이템의 알림은 띄우지 않는다 (지금 할 일이 묻히지 않게) */
+let causeOut = false;
 function toast(text: string, kind: ToastKind = 'item', opts: ToastOptions = {}): void {
   // 쓰러져 있는 동안에는 아이템·업적 소식을 띄우지 않는다: 그 자리는 관전 안내와 동료 소식의 것이다 (새 업적은 결과 화면에 나온다)
   if (kind === 'item' && !myAlive) return;
+  if (opts.minor && causeOut) return;
   toasts.push(text, kind, opts, performance.now());
   drawToast();
 }
@@ -697,6 +702,7 @@ function resetItemNotices(): void {
 /** 새로 놓인 필드 아이템, 백업을 주웠을 때와 썼을 때를 짧게 알려준다 (어디 있는지는 미니맵이 보여준다) */
 function noticeItems(s: Snapshot): void {
   const me = s.me;
+  causeOut = s.i.some((it) => FIELD_ITEM_KINDS[it[1]] === 'cause');
   // 부활 수는 주운 백업과 스냅샷(패시브)으로 받은 것을 합한 값이다. 어느 쪽을 썼는지는 오지 않으므로 쓸 때는 그냥 되살아났다고만 한다
   const snapshotLv = me.up.snapshot ?? 0;
   if (me.revives > lastRevives && snapshotLv === lastSnapshotLv) toast(`${FIELD_ITEMS.revive.icon} 백업 확보! 쓰러져도 한 번 되살아나요`);
@@ -717,11 +723,11 @@ function noticeItems(s: Snapshot): void {
     }
   }
   if (knownItems.size > 64) for (const id of knownItems) if (!s.i.some((it) => it[0] === id)) knownItems.delete(id);
-  if (fresh && me.alive && phase === 'playing') {
+  if (fresh && me.alive && phase === 'playing' && (fresh === 'cause' || !causeOut)) {
     // 화면 밖에 놓였으면 화면 가장자리에 표시가 뜬다 (미니맵을 꺼 둬도). 화면 안이면 그대로 보인다
     const { w, h } = renderer.viewSize;
     const away = Math.abs(freshAt[0]! - s.view[0]) > w / 2 || Math.abs(freshAt[1]! - s.view[1]) > h / 2;
-    toast(`${FIELD_ITEMS[fresh].icon} ${ITEM_DROPPED[fresh]}${away ? ' · 화면 끝 화살표를 따라가요' : ''}`);
+    toast(`${FIELD_ITEMS[fresh].icon} ${ITEM_DROPPED[fresh]}${away ? ' · 화면 끝 화살표를 따라가요' : ''}`, 'item', fresh === 'cause' ? { pinned: true, key: 'cause' } : {});
   }
   // 30분: 화면의 버그가 모두 사라지고 1분마다 월요일 아침(닿으면 바로 쓰러진다)이 온다. 그 순간 한 번 알린다
   // (다른 알림보다 먼저: 같은 순간에 이룬 30분 업적은 그 뒤에 이어서 뜬다)
@@ -1729,6 +1735,11 @@ function onMessage(msg: ServerMsg): void {
       chest.snapshot(msg);
       finaleView.snapshot(msg, now);
       bossCard.snapshot(msg, roomStage, now);
+      // 전면 장애가 쓰러진 틱에 바로 열린 상자는 그 스냅샷보다 먼저 온다: 막 뜬 창을 띠로 바꾼다 (화면에 그려지기 전이다)
+      if (mode === 'solo' && lastChest && chest.isOpen && bossCard.celebrating(now)) {
+        chest.show(lastChest, false, now);
+        net.sendOpened(lastChest.no);
+      }
       if (mode === 'coop') raises.snapshot(msg, now);
       sound.mood(moodOf(msg));
       break;
@@ -1754,7 +1765,11 @@ function onMessage(msg: ServerMsg): void {
       // 상자 창(또는 띠)이 보여 주면 거기서 끝이고, 아니면 예전처럼 알림 한 줄: 그때는 멈춰 있을 월드를 바로 풀어 준다
       // 상자가 열렸으면 서버에서는 고르던 것이 끝났다: 이쪽 시계가 늦어 남아 있던 선택창은 치운다 (상자 창 아래에 겹치지 않게)
       hideLevelup();
-      if (phase === 'playing' && !chest.show(msg, mode === 'solo', performance.now())) {
+      // 결전을 이긴 직후에는 창이 '롤백 성공'을 덮지 않게 띠로 보여 주고, 멈춰 있을 월드를 바로 풀어 준다
+      lastChest = msg;
+      const cheer = mode === 'solo' && bossCard.celebrating(performance.now());
+      if (cheer) net.sendOpened(msg.no);
+      if (phase === 'playing' && !chest.show(msg, mode === 'solo' && !cheer, performance.now())) {
         if (mode === 'solo') net.sendOpened(msg.no);
         // 진화는 덮이지 않게 (첫 진화는 바로 다음 스냅샷에서 업적 알림이 이어진다)
         const evolved = msg.items.some((id) => evolutionOf(id));
@@ -2386,6 +2401,8 @@ function measureHud(now: number): void {
     if (node === el.loadout) for (const group of node.children) add(group);
     else add(node);
   }
+  // 보스 막대는 HUD 밖에 있지만(#stage-fx) 보스가 사는 동안 늘 떠 있다
+  add($('boss-bar'));
   // 표시가 들어갈 영역 = HUD 의 안쪽 (노치와 바깥 여백을 뺀 자리. HUD 요소들과 같은 여백)
   const hr = el.hud.getBoundingClientRect();
   const cs = getComputedStyle(el.hud);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ENEMIES, ENEMY_IDS, STAGE_IDS, type EnemyId, type Snapshot } from '@friday-deploy/shared';
-import { BOSS_LEAD, BOSS_TAG, HpTrail, TRAIL_MS, bigBossesAt, bossAhead, bossFell, isBigBoss, phaseOf, tookText } from './boss-text';
+import { BOSS_LEAD, BOSS_TAG, HpTrail, TRAIL_MS, barBoss, bigBossesAt, bossAhead, bossFell, isBigBoss, phaseOf, tookText } from './boss-text';
 
 test('보스: 월요일 아침 빼고 보스마다 이름표 문구가 있다 (장애 등급으로 시작하고, 좁은 화면에 두 줄을 넘지 않는다)', () => {
   for (const id of ENEMY_IDS.filter((e) => ENEMIES[e].boss && e !== 'monday')) {
@@ -52,4 +52,15 @@ test('걸린 시간과 뒤따르는 흰 띠 (0.4초 전의 체력)', () => {
   assert.equal(t.at(1000 + TRAIL_MS), 50);
   t.reset();
   assert.equal(t.at(0), 0);
+});
+
+test('boss-text: 막대는 전면 장애가 있으면 언제나 그것, 없으면 가장 많이 깎인 큰 보스', () => {
+  const mainframe = { id: 1, type: 'mainframe', pct: 12 } as const;
+  const outage = { id: 2, type: 'outage', pct: 100 } as const;
+  const y2k = { id: 3, type: 'y2k', pct: 40 } as const;
+  assert.equal(barBoss([mainframe, outage, y2k], 1), outage, '더 깎인 보스가 남아 있어도 결전의 막대');
+  assert.equal(barBoss([y2k, mainframe], -1), mainframe);
+  assert.equal(barBoss([{ ...y2k, pct: 12 }, mainframe], 1), mainframe, '같으면 보이던 것 그대로');
+  assert.equal(barBoss([{ id: 4, type: 'boss_bug', pct: 5 }], -1), null, '왕버그는 막대가 없다');
+  assert.equal(barBoss([], 1), null);
 });

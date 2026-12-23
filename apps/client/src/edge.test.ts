@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EDGE_MAX, EDGE_MAX_CHESTS, EDGE_RANK, edgeSpot, hiddenAt, pickEdgeTargets, placeEdge, type Box } from './edge';
+import { FIELD_ITEM_KINDS } from '@friday-deploy/shared';
+import { EDGE_MAX, EDGE_MAX_CHESTS, EDGE_RANK, edgeSpot, edgeWanted, hiddenAt, pickEdgeTargets, placeEdge, tagAbove, type Box } from './edge';
 
 /** 400×800 화면 (세로 휴대폰), 가운데 (200, 400) */
 const W = 400;
@@ -120,4 +121,47 @@ test('edge: 한곳에 몰린 표시는 방향을 돌려 겹치지 않게 놓는�
     { id: 6, x: 200, y: 1200 },
   ];
   check(placeEdge(down, C[0], C[1], SCREEN, toast, r, 40, gap), toast, '아래');
+});
+
+test('edge: 이름이 붙은 표시는 위아래로 이름의 높이만큼 더 띄운다 (아래 사람의 이름이 위 상자에 적히지 않게)', () => {
+  const gap = 50;
+  const tag = 20;
+  const at = (named: boolean): [number, number][] =>
+    placeEdge(
+      [
+        { id: 1, x: -3000, y: 420, tag: named ? tag : 0 },
+        { id: 2, x: -1000, y: 400, tag: named ? tag : 0 },
+      ],
+      C[0],
+      C[1],
+      SCREEN,
+      [],
+      30,
+      0,
+      gap,
+    );
+  const dy = (s: [number, number][]): number => Math.abs(s[0]![1] - s[1]![1]);
+  assert.ok(dy(at(true)) >= gap + tag, `이름이 있으면 ${dy(at(true))}`);
+  assert.ok(dy(at(false)) >= gap && dy(at(false)) < gap + tag, `없으면 예전 그대로 ${dy(at(false))}`);
+  // 옆으로 놓인 것은 더 벌리지 않는다
+  const side = placeEdge([{ id: 1, x: 240, y: 3000, tag }, { id: 2, x: 200, y: 2000, tag }], C[0], C[1], SCREEN, [], 30, 0, gap);
+  const dx = Math.abs(side[0]![0] - side[1]![0]);
+  assert.ok(dx >= gap && dx < gap + tag, `가로 ${dx}`);
+  // 큰 상자(원인)는 그만큼 더 떨어진다
+  const big = placeEdge([{ id: 1, x: 3000, y: 410 }, { id: 2, x: 1000, y: 400, extra: 8 }], C[0], C[1], SCREEN, [], 30, 0, gap);
+  assert.equal(big[1]![0], W - 38, '화면 끝에서도 큰 만큼 안쪽');
+  assert.ok(Math.max(Math.abs(big[0]![0] - big[1]![0]), dy(big)) >= gap + 8);
+});
+
+test('edge: 이름은 상자 위에. 화살표가 위로 나가거나 화면 위쪽이 모자라면 아래에', () => {
+  assert.equal(tagAbove([30, 400], { id: 1, x: -900, y: 380, tag: 20 }, 50), true);
+  assert.equal(tagAbove([200, 100], { id: 1, x: 210, y: -900, tag: 20 }, 50), false, '위를 가리키는 화살표를 덮지 않는다');
+  assert.equal(tagAbove([30, 40], { id: 1, x: -900, y: 40, tag: 20 }, 50), false, '화면 위로 잘린다');
+});
+
+test('edge: 결전의 원인이 놓여 있는 동안에는 원인만, 체력이 절반 아래면 회복도', () => {
+  const shown = (causeOut: boolean, hp: number): string[] => FIELD_ITEM_KINDS.filter(edgeWanted(causeOut, hp));
+  assert.deepEqual(shown(false, 1), [...FIELD_ITEM_KINDS]);
+  assert.deepEqual(shown(true, 0.9), ['cause']);
+  assert.deepEqual(shown(true, 0.4).sort(), ['cause', 'heal']);
 });

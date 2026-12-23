@@ -7,6 +7,8 @@
  * 좌표는 모두 캔버스의 기기 픽셀이다.
  */
 
+import type { FieldItemKind } from '@friday-deploy/shared';
+
 /** 화면 위의 사각형: 왼쪽 위 (x0, y0), 오른쪽 아래 (x1, y1) */
 export interface Box {
   x0: number;
@@ -23,6 +25,10 @@ export interface EdgeTarget {
   y: number;
   /** 표시할 차례 (EDGE_RANK. 작을수록 먼저). 없으면 보통 필드 아이템으로 본다 */
   rank?: number;
+  /** 상자가 보통보다 큰 만큼 (반쪽마다) */
+  extra?: number;
+  /** 상자 위에 붙는 이름의 높이 (여백까지). 없으면 0 */
+  tag?: number;
 }
 
 /** 표시의 차례 (1.2.0): 결전의 원인 > 티켓 > 쓰러진 동료 > 필드 아이템 > 보물상자. 자리가 모자라면 뒤의 것부터 빠진다 */
@@ -32,6 +38,19 @@ export const EDGE_RANK = { cause: 0, ticket: 1, mate: 2, item: 3, chest: 4 } as 
 export const EDGE_MAX = 5;
 /** 그 가운데 보물상자의 최대 수 (가까운 것부터) */
 export const EDGE_MAX_CHESTS = 3;
+
+/**
+ * 화살표로 알릴 필드 아이템인지. 결전의 원인이 놓여 있는 동안에는 원인만: 지금 할 일이 상자와 자석 사이에 묻히지 않게.
+ * 체력이 절반 아래면 회복도 알린다 (hp: 0~1). 쓰러진 동료와 티켓은 필드 아이템이 아니라서 언제나 보인다
+ */
+export const edgeWanted =
+  (causeOut: boolean, hp: number) =>
+  (kind: FieldItemKind): boolean =>
+    !causeOut || kind === 'cause' || (kind === 'heal' && hp < 0.5);
+
+/** 이름을 상자 위에 적을지. 화살표가 위로 나가거나 화면 위쪽이 모자라면 상자 아래에 적는다. (x, y): 상자의 가운데, gap: 보통 상자 둘의 가운데 사이 */
+export const tagAbove = ([x, y]: readonly [number, number], t: EdgeTarget, gap: number): boolean =>
+  y - t.y <= Math.abs(t.x - x) && y - gap / 2 - (t.extra ?? 0) - (t.tag ?? 0) >= 0;
 
 /**
  * 아이템이 화면에서 보이지 않는지: 그림의 가운데가 화면 밖이거나 HUD 에 가려졌다.
@@ -127,7 +146,8 @@ const TURNS = 15;
 
 /**
  * 표시들의 자리를 정한다 (targets 는 그리는 순서 = 먼 것부터. 같은 순서로 돌려준다).
- * 가까운 것부터 edgeSpot 으로 자리를 잡는다. 먼저 자리 잡은 표시와 겹치면(표시는 네모라서 가로·세로 중 큰 쪽의 거리가 gap 보다 작으면)
+ * 가까운 것부터 edgeSpot 으로 자리를 잡는다. 먼저 자리 잡은 표시와 겹치면(표시는 네모라서 가로·세로 중 큰 쪽의 거리가 gap 보다 작으면.
+ * 이름이 붙은 표시는 위아래로 그 이름의 높이만큼 더 띄운다: 아래 사람의 이름이 위 사람의 상자 안에 적히지 않게)
  * 방향을 조금씩 돌려 다시 놓는다: 겹친 표시에서 멀어지는 쪽으로 60° 까지, 그래도 자리가 없으면 반대쪽으로.
  * 돌린 자리도 edgeSpot 이 정하므로 화면 끝과 HUD 를 똑같이 피한다. 끝내 자리가 없으면 겹친 채로 둔다.
  */
@@ -142,16 +162,24 @@ export function placeEdge(
   gap: number,
 ): [number, number][] {
   const out: [number, number][] = new Array(targets.length);
-  const placed: [number, number][] = [];
-  const clash = (p: readonly number[]): [number, number] | undefined =>
-    placed.find((o) => Math.max(Math.abs(o[0] - p[0]!), Math.abs(o[1] - p[1]!)) < gap);
+  const placed: { at: [number, number]; t: EdgeTarget }[] = [];
+  /** 위아래로 놓인 두 상자 사이에 적히는 이름의 높이 */
+  const between = (upper: { at: [number, number]; t: EdgeTarget }, lower: { at: [number, number]; t: EdgeTarget }): number =>
+    (tagAbove(lower.at, lower.t, gap) ? (lower.t.tag ?? 0) : 0) + (tagAbove(upper.at, upper.t, gap) ? 0 : (upper.t.tag ?? 0));
+  const clash = (at: [number, number], t: EdgeTarget): [number, number] | undefined =>
+    placed.find((o) => {
+      const need = gap + (o.t.extra ?? 0) + (t.extra ?? 0);
+      if (Math.abs(o.at[0] - at[0]) >= need) return false;
+      const me = { at, t };
+      return Math.abs(o.at[1] - at[1]) < need + (o.at[1] < at[1] ? between(o, me) : between(me, o));
+    })?.at;
   for (let i = targets.length - 1; i >= 0; i--) {
     const t = targets[i]!;
     const dist = Math.hypot(t.x - cx, t.y - cy);
     const base = Math.atan2(t.y - cy, t.x - cx);
-    const at = (a: number): [number, number] => edgeSpot(cx, cy, cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, bounds, hud, r, min) ?? [cx, cy + min];
+    const at = (a: number): [number, number] => edgeSpot(cx, cy, cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, bounds, hud, r + (t.extra ?? 0), min) ?? [cx, cy + min];
     let spot = at(base);
-    const o = clash(spot);
+    const o = clash(spot, t);
     if (o) {
       // 겹친 표시가 놓인 방향보다 시계 방향 쪽이면 시계 방향으로 (화면 좌표: y 가 아래)
       const other = Math.atan2(o[1] - cy, o[0] - cx);
@@ -160,14 +188,14 @@ export function placeEdge(
       for (const dir of [away, -away]) {
         for (let n = 1; n <= TURNS && !found; n++) {
           const cand = at(base + dir * n * TURN);
-          if (!clash(cand)) found = cand;
+          if (!clash(cand, t)) found = cand;
         }
         if (found) break;
       }
       if (found) spot = found;
     }
     out[i] = spot;
-    placed.push(spot);
+    placed.push({ at: spot, t });
   }
   return out;
 }

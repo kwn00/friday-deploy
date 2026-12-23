@@ -889,8 +889,8 @@ export const SHOT_ART: Record<ShotKind, string[]> = {
   cat: ['k......k', 'kok..kok', 'kookkook', 'kooooook', 'kgkoogkk', 'kooroook', '.kooook.', '..kkkk..'],
   /** 날아가는 커밋 (커밋 히스토리가 멈췄을 때): 가운데에 점이 있는 초록 커밋 (꼬리는 render.ts 가 그린다) */
   drill: ['..kkk..', '.kgggk.', 'kggkggk', 'kgkwkgk', 'kggkGGk', '.kGGGk.', '..kkk..'],
-  /** 디버거의 중단점: 편집기 줄 번호 옆의 빨간 점 */
-  breakpoint: ['..kkk..', '.keeek.', 'kewweek', 'keweeEk', 'keeeEEk', '.kEEEk.', '..kkk..'],
+  /** 디버거의 중단점: 브라우저 개발자 도구의 파란 점 (붉은 구슬은 적의 탄뿐이다) */
+  breakpoint: ['..kkk..', '.kbbbk.', 'kbwwbbk', 'kbwbbBk', 'kbbbBBk', '.kBBBk.', '..kkk..'],
   /** 웹소켓: 번개가 흐르는 하늘색 공 */
   socket: ['..kkk..', '.kccck.', 'kccYyck', 'kcYYcck', 'kccYYck', '.kcYck.', '..kkk..'],
   /**
@@ -915,13 +915,14 @@ export const SHOT_ART: Record<ShotKind, string[]> = {
 /* ───────────── 그 밖의 것 ───────────── */
 
 /**
- * 경험치 (커밋): 색 단계마다 파랑(2 이하) · 초록(9 이하) · 빨강(그 위). 1.2.0 부터 모양과 크기도 다르다:
- * 5칸 마름모, 7칸 육각, 9칸 별. 초록과 빨강이 같은 색으로 보이는 사람도 값이 큰 것을 가려 줍는다
+ * 경험치 (커밋): 색 단계마다 파랑(2 이하) · 초록(9 이하) · 금빛(그 위). 1.2.0 부터 모양과 크기도 다르다:
+ * 5칸 마름모, 7칸 육각, 9칸 별. 색을 가리기 어려운 사람도 값이 큰 것을 가려 줍는다.
+ * 큰 것은 1.1.1 까지 빨강이었다: 붉은 것은 위험하다고 가르치는 게임에서 주워야 할 것이 가시처럼 보였다
  */
 export const GEM_ART: [string[], string[], string[]] = [
   ['...k...', '..kbk..', '.kbwbk.', 'kbwbbbk', '.kbBBk.', '..kBk..', '...k...'],
   ['..kkkkk..', '.kgggggk.', 'kgwwggggk', 'kgwggggGk', 'kggggggGk', '.kgGGGGk.', '..kkkkk..'],
-  ['.....k.....', '....kek....', '....kek....', '...kewek...', '.kkewweekk.', 'keewweeeeEk', '.kkeeeeEkk.', '...keeEk...', '....kEk....', '....kEk....', '.....k.....'],
+  ['.....k.....', '....kyk....', '....kyk....', '...kywyk...', '.kkywwyykk.', 'kyywwyyyyYk', '.kkyyyyYkk.', '...kyyYk...', '....kYk....', '....kYk....', '.....k.....'],
 ];
 
 export const MISC_ART = {
@@ -1019,18 +1020,18 @@ export const ITEM_ART: Record<FieldItemKind, string[]> = {
     'kllk...kllk',
     'kkkk...kkkk',
   ],
-  /** 원인 (전면 장애와 싸우는 동안 놓이는 돋보기) */
+  /** 원인 (전면 장애와 싸우는 동안 놓이는 돋보기): 흰 테 안에 느낌표 */
   cause: [
     '..kkkkk....',
-    '.klllllk...',
-    'klbbbbblk..',
-    'klbwbbblk..',
-    'klbbbbblk..',
-    'klbbbbblk..',
-    'klbbbbblk..',
-    '.klllllk...',
-    '..kkkkkqk..',
-    '.......kqk.',
+    '.kwwwwwk...',
+    'kwuuFuuwk..',
+    'kwuuFuuwk..',
+    'kwuuFuuwk..',
+    'kwuuuuuwk..',
+    'kwuuFuuwk..',
+    '.kwwwwwk...',
+    '..kkkkkok..',
+    '.......kok.',
     '........kk.',
   ],
 };

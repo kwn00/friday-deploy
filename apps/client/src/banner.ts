@@ -39,6 +39,19 @@ export class Banner {
     this.item = { text, sub: o.sub ?? '', big: o.big === true, alarm: o.alarm === true, at, until: at + (o.ms ?? SHOW_MS) };
   }
 
+  /** 띠가 떠 있거나 곧 뜬다 */
+  get busy(): boolean {
+    return this.item !== null;
+  }
+
+  /** 같은 자리에 다른 것(보스의 이름표)이 떠 있다: 아직 안 뜬 띠는 그것이 사라진 뒤로 미룬다 (떠 있을 시간은 그대로) */
+  hold(now: number): void {
+    const it = this.item;
+    if (!it || this.shown || now < it.at) return;
+    it.until += now + 1 - it.at;
+    it.at = now + 1;
+  }
+
   frame(now: number): void {
     const it = this.item;
     if (!it) return;

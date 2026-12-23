@@ -143,7 +143,7 @@ export function winScene(f: EndFacts, stage: SceneStage): EndScene | null {
   renderer.purge(f.last.e, f.last.view[0], f.last.view[1], f.now);
   renderer.whiteout(f.now);
   renderer.shake(DEPLOY_SHAKE, f.now);
-  renderer.celebrate(true);
+  renderer.celebrate(true, true);
   sound.playMusic(null);
   sound.play('deploy');
   let shown = -1;

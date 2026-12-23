@@ -64,3 +64,8 @@ test('art: 경험치는 색뿐 아니라 크기와 모양으로도 가려진다 
   const width = (rows: readonly string[]): number => Math.max(...rows.map((r) => Array.from(r).filter((c) => c !== '.' && c !== 'k').length));
   assert.deepEqual(GEM_ART.map(width), [5, 7, 9]);
 });
+
+test('art: 붉은 구슬은 적의 탄뿐이다 — 디버거의 중단점과 경험치에는 빨강을 쓰지 않는다', () => {
+  for (const [what, rows] of [['breakpoint', SHOT_ART.breakpoint], ...GEM_ART.map((g, i): [string, string[]] => [`gem ${i}`, g])] as [string, string[]][])
+    assert.doesNotMatch(rows.join(''), /[eErR]/, what);
+});
