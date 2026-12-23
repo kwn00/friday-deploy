@@ -1143,7 +1143,9 @@ export class Renderer {
       } else t.what.icon(ctx, x, y, S);
       if (mark?.label) {
         const ns = this.nameSprite(mark.label, NAME_COLOR.mate);
-        ctx.drawImage(ns, x - (ns.width >> 1), y - half - 2 * S - ns.height);
+        // 화면 밖으로 잘리지 않게: 옆으로는 밀어 넣고, 위가 모자라면 상자 아래에 적는다
+        const top = y - half - 2 * S - ns.height;
+        ctx.drawImage(ns, Math.max(0, Math.min(pxW - ns.width, x - (ns.width >> 1))), top >= 0 ? top : y + half + 2 * S);
       }
 
       // 새로 놓인 것: 테두리가 퍼져 나간다

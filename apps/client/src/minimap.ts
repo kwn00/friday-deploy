@@ -1,4 +1,5 @@
 import { ENEMIES, ENEMY_IDS, FIELD_ITEM_KINDS, VIEW_RADIUS, type Snapshot } from '@friday-deploy/shared';
+import { EDGE_RANK } from './edge';
 import type { Mark } from './layers';
 
 /** 경험치 점의 색: 색 단계(0 파랑, 1 초록, 2 빨강)별 */
@@ -157,9 +158,17 @@ export class Minimap {
         ctx.fillRect(x - u * 2, top + u * 2, u, u);
         ctx.fillRect(x + u, top + u * 2, u, u);
       } else if (kind === 'cause') {
-        // 전면 장애의 원인: 분홍 마름모 (임시. 3갈래가 다듬는다)
-        this.diamond(x, y, u + 1, '#11111b');
-        this.diamond(x, y, u, '#f5c2e7');
+        // 전면 장애의 원인: 분홍 돋보기 (결전 동안 가장 먼저 찾아야 하는 것이라 다른 것보다 한 칸 크다)
+        const [L, T] = [x - Math.round(u * 2.5), y - Math.round(u * 2.5)];
+        ctx.fillStyle = '#11111b';
+        ctx.fillRect(L - 1, T - 1, u * 4 + 2, u * 4 + 2);
+        ctx.fillRect(L + u * 3 - 1, T + u * 3 - 1, u * 2 + 2, u * 2 + 2);
+        ctx.fillStyle = '#f5c2e7';
+        ctx.fillRect(L, T, u * 4, u * 4);
+        ctx.fillRect(L + u * 4, T + u * 4, u, u);
+        ctx.fillRect(L + u * 3, T + u * 3, u, u);
+        ctx.fillStyle = '#eff1f5';
+        ctx.fillRect(L + u, T + u, u * 2, u * 2);
       } else {
         // 백업: 하늘색 네모 (가장 드물다. 조금 크게)
         dot(x, y, u * 4 + 2, '#11111b');
@@ -169,14 +178,15 @@ export class Minimap {
     }
     for (const id of this.firstSeen.keys()) if (!present.has(id)) this.firstSeen.delete(id);
 
-    // 티켓과 쓰러진 동료 (임시로 테두리를 두른 네모. 3갈래가 다듬는다)
+    const pin = (m: Mark): [number, number] => [Math.min(px - u * 3, Math.max(u * 3, mx(m.x))), Math.min(px - u * 3, Math.max(u * 3, my(m.y)))];
+    // 티켓: 하늘색 과녁 (백업의 꽉 찬 하늘색 네모와 모양으로 갈린다). 시간이 얼마 남지 않았으면 깜빡인다
     for (const m of marks) {
-      if (m.blink && !this.calm && Math.floor(now / 250) % 2 === 0) continue;
-      const pad = u * 3;
-      const x = Math.min(px - pad, Math.max(pad, mx(m.x)));
-      const y = Math.min(px - pad, Math.max(pad, my(m.y)));
-      dot(x, y, u * 4 + 2, '#11111b');
-      dot(x, y, u * 4, m.color);
+      if (m.rank === EDGE_RANK.mate || (m.blink && !this.calm && Math.floor(now / 250) % 2 === 0)) continue;
+      const [x, y] = pin(m);
+      dot(x, y, u * 5 + 2, '#11111b');
+      dot(x, y, u * 5, m.color);
+      dot(x, y, u * 3, '#11111b');
+      dot(x, y, u, m.color);
     }
 
     // 동료: 범위를 벗어나면 가장자리에 붙여서 방향을 알려준다
@@ -187,6 +197,19 @@ export class Minimap {
       const y = Math.min(px - edge, Math.max(edge, my(p[2])));
       dot(x, y, u * 2 + 2, '#11111b');
       dot(x, y, u * 2, p[4] ? '#89b4fa' : '#6c7086');
+    }
+    // 살릴 수 있는 동료: 회색 점 대신 깜빡이는 초록 묘비 (동작 줄이기 설정에서는 그대로 켜져 있다)
+    for (const m of marks) {
+      if (m.rank !== EDGE_RANK.mate || (!this.calm && Math.floor(now / 350) % 3 === 0)) continue;
+      const [x, y] = pin(m);
+      const top = y - u * 2;
+      ctx.fillStyle = '#11111b';
+      ctx.fillRect(x - Math.round(u * 1.5) - 1, top - 1, u * 3 + 2, u * 4 + 2);
+      ctx.fillStyle = m.color;
+      ctx.fillRect(x - (u >> 1), top, u, u);
+      ctx.fillRect(x - Math.round(u * 1.5), top + u, u * 3, u * 3);
+      ctx.fillStyle = '#11111b';
+      ctx.fillRect(x - (u >> 1), top + u, u, u * 2);
     }
 
     dot(c | 0, c | 0, u * 2 + 2, '#11111b');

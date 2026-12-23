@@ -681,7 +681,7 @@ test('관전: 시점은 살아 있는 동료에게서 정해진 거리보다 멀
   const b = addPlayer(w, 'b');
   a.xpNext = b.xpNext = 1e9;
   a.x = a.y = b.y = 0;
-  b.x = 10;
+  b.x = 100; // 살리기가 닿지 않는 자리 (1.2.0: 60px 안에 동료가 서 있으면 다시 일어난다)
   fell(b);
   setInput(w, b.id, 1, 0);
   let far = 0;

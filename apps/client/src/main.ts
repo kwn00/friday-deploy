@@ -1801,6 +1801,11 @@ function onClose(reason: string, code: number): void {
     return;
   }
   const why = restarted && phase === 'lobby' ? 'restart_lobby' : reason;
+  // 초대받은 방이 이미 없다: 큰 버튼이 없는 방을 가리키지 않게 보통 첫 화면으로
+  if (err === 'room_not_found') {
+    tab.remove(INVITE_STORE);
+    paintInvited({ solo: el.solo, join: el.join }, null);
+  }
   renderer.reset();
   setPhase('title');
   setStatus(rejoin ?? ERRORS[err] ?? ERRORS[why] ?? `연결이 끊겼어요 (${reason}). 아마 누가 금요일에 배포했나 봐요.`);
@@ -2011,8 +2016,10 @@ async function start(m: GameMode, room?: string): Promise<void> {
   mode = m;
   gotResult = false;
   lastError = '';
-  // 비워 두면 재미있는 이름을 지어 준다 (names.ts. 지어 주지 않으면 예전처럼 anonymous)
-  const name = sanitizeName(el.name.value.trim() ? el.name.value : randomName());
+  // 비워 두면 재미있는 이름을 지어 준다 (names.ts)
+  // 지은 이름은 칸에도 적는다: 내가 누구인지 알고, 다음 판에도 같은 이름이고, 마음에 안 들면 고친다
+  if (!el.name.value.trim()) el.name.value = randomName();
+  const name = sanitizeName(el.name.value);
   store.set('name', name);
   setPhase('connecting');
   // 무료 서버는 한동안 접속이 없으면 잠든다. 깨어나는 동안 아무 반응이 없어 보이지 않게 알려준다.
@@ -2201,7 +2208,7 @@ const pendingInvite = invited ?? normalizeRoomCode(tab.get(INVITE_STORE));
 if (pendingInvite) {
   el.code.value = pendingInvite;
   paintInvited({ solo: el.solo, join: el.join }, pendingInvite);
-  setStatus(`초대받은 방 ${pendingInvite} — 닉네임을 넣고 참가를 누르세요.`, true);
+  setStatus(`초대받은 방 ${pendingInvite} · 닉네임은 비워도 돼요`, true);
 }
 
 // 새로고침했거나 휴대폰 브라우저가 탭을 다시 불러온 경우: 하던 자리가 남아 있으면 이어서 한다.

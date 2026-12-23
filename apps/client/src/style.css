@@ -685,6 +685,13 @@ body {
   gap: 8px;
   margin-top: 8px;
 }
+/* 초대받은 첫 화면: 참가 줄이 버튼들 위로 올라와 버튼 하나만 남는다 (invited.ts) */
+.join--invited {
+  grid-template-columns: minmax(0, 1fr);
+}
+.join--invited + .buttons {
+  margin-top: 8px;
+}
 .join input {
   min-width: 0;
   min-height: 48px;

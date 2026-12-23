@@ -25,13 +25,12 @@ export interface EdgeTarget {
   rank?: number;
 }
 
-/**
- * 표시의 차례 (1.2.0): 결전의 원인 > 티켓 > 쓰러진 동료 > 필드 아이템 > 보물상자.
- * 뼈대: 아직 아무 데서도 보지 않는다. 3갈래가 pickEdgeTargets 에서 모두 5개까지로 자를 때 쓴다
- */
+/** 표시의 차례 (1.2.0): 결전의 원인 > 티켓 > 쓰러진 동료 > 필드 아이템 > 보물상자. 자리가 모자라면 뒤의 것부터 빠진다 */
 export const EDGE_RANK = { cause: 0, ticket: 1, mate: 2, item: 3, chest: 4 } as const;
 
-/** 가장자리에 놓을 보물상자 표시의 최대 수 (가까운 것부터. 필드 아이템은 동시에 3개뿐이라 모두 표시한다) */
+/** 가장자리에 놓을 표시의 최대 수. 이보다 많으면 좁은 화면의 가장자리가 표시로 둘러싸인다 */
+export const EDGE_MAX = 5;
+/** 그 가운데 보물상자의 최대 수 (가까운 것부터) */
 export const EDGE_MAX_CHESTS = 3;
 
 /**
@@ -108,13 +107,18 @@ export function edgeSpot(cx: number, cy: number, tx: number, ty: number, bounds:
 }
 
 /**
- * 가장자리에 표시할 것을 고른다: 필드 아이템은 모두, 보물상자는 가까운 EDGE_MAX_CHESTS 개.
+ * 가장자리에 표시할 것을 고른다: 차례(rank)가 앞선 것부터, 같으면 가까운 것부터 EDGE_MAX 개. 보물상자는 그 가운데 EDGE_MAX_CHESTS 개까지.
  * 돌려주는 순서는 그리는 순서다 (먼 것부터: 겹치면 가까운 것이 위에 보인다).
  */
 export function pickEdgeTargets<T extends EdgeTarget>(items: readonly T[], isChest: (it: T) => boolean, cx: number, cy: number): T[] {
   const d2 = (it: T): number => (it.x - cx) ** 2 + (it.y - cy) ** 2;
-  const chests = items.filter(isChest).sort((a, b) => d2(a) - d2(b)).slice(0, EDGE_MAX_CHESTS);
-  return [...items.filter((it) => !isChest(it)), ...chests].sort((a, b) => d2(b) - d2(a) || a.id - b.id);
+  const rank = (it: T): number => it.rank ?? (isChest(it) ? EDGE_RANK.chest : EDGE_RANK.item);
+  let chests = 0;
+  return [...items]
+    .sort((a, b) => rank(a) - rank(b) || d2(a) - d2(b) || a.id - b.id)
+    .filter((it) => !isChest(it) || chests++ < EDGE_MAX_CHESTS)
+    .slice(0, EDGE_MAX)
+    .sort((a, b) => d2(b) - d2(a) || a.id - b.id);
 }
 
 /** 겹친 표시를 비킬 때 방향을 한 번에 돌리는 각도와 한쪽으로 돌려 보는 최대 횟수 (4° × 15 = 60°) */
