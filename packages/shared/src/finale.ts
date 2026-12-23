@@ -5,7 +5,7 @@
  * 무엇으로 때리는지는 hazards.ts 의 ATTACKS.outage 에 있다. 여기는 나타나기, 단계 바꾸기, 받는 피해의 상한, 원인, 쓰러진 뒤를 맡는다.
  * 이겼는지는 서버만 정한다: 화면이 이겼다고 말하는 메시지는 없다
  */
-import { putChest } from './combat';
+import { dropChest } from './combat';
 import { TICK_RATE } from './constants';
 import { ENEMIES, STAGES, STAGE_TIME } from './content';
 import { dropHazards } from './hazards';
@@ -80,7 +80,8 @@ function appear(world: World, alive: readonly Player[]): void {
   const each = alive.map((p) => p.level * curseOf(p));
   e.hp = e.maxHp = ENEMIES.outage.hp * STAGES[world.stage].hpMul * ((1 - FINALE.coop) * Math.max(...each) + FINALE.coop * each.reduce((a, b) => a + b, 0));
   e.phase = 0;
-  e.chest = [1, 3, 10, 100];
+  // 언제나 다섯 칸: 가장 센 적의 상자가 보통 보스의 것과 같으면 싱겁다 (곧 판이 끝나므로 세지는 것은 거의 없다)
+  e.chest = [3, 0, 0, 0];
   world.finale = { ...newFinale(), at: world.time, cause: FINALE.cause.first };
 }
 
@@ -141,7 +142,7 @@ export function outageFell(world: World, e: Enemy): void {
   for (const o of world.enemies) {
     if (o === e || o.hp <= 0) continue;
     o.hp = 0;
-    if (o.chest) putChest(world, o.x, o.y, o.chest);
+    dropChest(world, o);
   }
   dropHazards(world, () => true);
   world.items = world.items.filter((it) => it.kind !== 'cause');

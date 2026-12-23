@@ -23,7 +23,7 @@ export function parseEvolved(raw: unknown): Extract<ServerMsg, { t: 'evolved' }>
   return { t, by, id };
 }
 
-const TICKET_STATES = ['new', 'step', 'done', 'fail'] as const;
+const TICKET_STATES = ['new', 'step', 'done', 'fail', 'off'] as const;
 /** 티켓의 자리는 캐릭터에게서 수백 픽셀이다. 맵이 끝이 없어 좌표 자체는 클 수 있다 */
 const FAR = 1e7;
 

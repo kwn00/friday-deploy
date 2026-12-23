@@ -178,6 +178,14 @@
 .adr__line--cost .adr__label {
   color: var(--red);
 }
+/* 참고: 잃는 것이 없는 카드의 둘째 줄. 진짜 대가만 빨갛다 */
+.offer.offer--adr .adr__line--note {
+  background: rgb(166 173 200 / 0.1);
+  border-color: var(--muted);
+}
+.adr__line--note .adr__label {
+  color: var(--muted);
+}
 /* '승인됨' 도장: 위에서 쿵 찍힌다. 고르지 않은 카드는 물러난다 */
 .adr__stamp {
   position: absolute;

@@ -9,8 +9,8 @@ import { rankedSpots, spotsOf, ticketNewText, ticketStepText } from './ticket-te
 const msg = (kind: TicketMsg['kind'], got: number): TicketMsg => ({ t: 'ticket', state: 'step', kind, points: [[100, 0], [-300, 0], [0, 50]].slice(0, TICKETS[kind].spots) as [number, number][], r: 26, left: 30, got });
 
 test('티켓 문구: 이름과 할 일을 한 줄로, 자리를 들르면 다음에 할 일을', () => {
-  assert.equal(ticketNewText('guard'), '🎫 서버 지키기: 원 안에서 8초');
-  for (const k of TICKET_KINDS) assert.ok([...ticketNewText(k)].length <= 24, `${k}: 좁은 화면에서도 한 줄`);
+  assert.equal(ticketNewText('guard'), '🎫 서버 지키기: 원 안에서 8초 → 🎁 상자');
+  for (const k of TICKET_KINDS) assert.ok([...ticketNewText(k)].length <= 28, `${k}: 폭 320 에서도 한 줄`);
   assert.equal(ticketStepText(msg('guard', 5)), null, '고리가 보여 준다');
   assert.equal(ticketStepText(msg('deliver', 1)), '📦 핫픽스를 받았어요. 이제 배달해요!');
   assert.equal(ticketStepText(msg('collect', 0b010)), '📜 로그를 모았어요. 2곳 남았어요');

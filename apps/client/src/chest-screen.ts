@@ -1,6 +1,6 @@
 import { UPGRADES, evolutionOf, type Snapshot, type UpgradeId } from '@friday-deploy/shared';
 import { keep, type ChestMsg } from './chest';
-import { ChestPlay, FIRST_STOP, STRIP_SHOW, chestJoke, chestRow, chestSpoken, chestTitle, reelIcon, reelIcons, stopPitch, stripStops, type ChestCue } from './chest-reel';
+import { ChestPlay, FIRST_STOP, STRIP_SHOW, chestExtras, chestJoke, chestRow, chestSpoken, chestTitle, reelIcon, reelIcons, stopPitch, stripStops, type ChestCue } from './chest-reel';
 import { calmNow, icon, node } from './dom';
 import { EvolveScene } from './evolve-scene';
 import type { SfxId } from './sounds';
@@ -22,10 +22,10 @@ export interface ChestHost {
   /** 이 브라우저에서 이미 본 진화인지 (장면을 절반으로 줄인다) */
   seen: (id: UpgradeId) => boolean;
   /**
-   * 창을 닫았다 (받기를 눌렀거나 스스로 닫았다). 서버에 opened 를 보내고 캐릭터를 바로 움직이게 하는 것은 main.ts 가 한다.
-   * 서버가 먼저 풀어서 닫을 때도 부른다: 늦은 opened 는 서버가 조용히 무시한다
+   * no 번째 상자의 창을 닫았다 (받기를 눌렀거나 스스로 닫았다). 서버에 opened 를 보내고 캐릭터를 바로 움직이게 하는 것은 main.ts 가 한다.
+   * 서버가 먼저 풀어서 닫을 때도 부른다: 늦은 opened 는 번호가 달라 다음 상자의 창을 닫지 못하고, 서버가 조용히 무시한다
    */
-  closed: () => void;
+  closed: (no: number) => void;
 }
 
 interface Cell {
@@ -73,6 +73,9 @@ export class ChestScreen {
   /** 멈춘 장면을 본 적이 있는지 (상자를 연 틱의 스냅샷은 아직 멈추기 전이다) */
   private paused = false;
   private evos: UpgradeId[] = [];
+  /** 지금 창이 보여 주는 상자의 번호와, 화면 낭독기에 읽어 줄 글 */
+  private no = 0;
+  private said = '';
 
   /** 함께 하기의 띠 */
   private strip: { cells: Cell[]; stops: number[]; stopped: number; from: number; icons: string[]; note: HTMLElement; text: string; calm: boolean } | null = null;
@@ -112,7 +115,7 @@ export class ChestScreen {
     const order = msg.items.map((id, i) => ({ id, level: msg.levels[i] ?? 1 })).sort((a, b) => Number(evolutionOf(b.id) !== undefined) - Number(evolutionOf(a.id) !== undefined));
     const items = order.map((o) => o.id);
     const levels = order.map((o) => o.level);
-    if (!solo) return this.showStrip(items, levels, msg.heal, now);
+    if (!solo) return this.showStrip(items, levels, msg.pay, now);
 
     const calm = calmNow();
     // 본 적이 있는지는 지금 묻는다: 다음 스냅샷이 오면 이번에 이룬 것도 도감에 적혀 있다
@@ -120,25 +123,26 @@ export class ChestScreen {
     this.play = new ChestPlay(items, (id) => known.has(id), calm);
     this.evos = items.filter((id) => evolutionOf(id));
     this.icons = reelIcons(this.host.owned(), items);
+    this.no = msg.no;
+    this.said = chestSpoken(items, levels, msg.pay, msg.heal);
     this.from = this.lastNow = now;
     this.paused = false;
-    this.title.textContent = chestTitle(items.length);
-    this.joke.textContent = items.length === 0 && msg.heal > 0 ? `체력을 가득 채웠어요 (+${Math.round(msg.heal)})` : chestJoke(items.length, Math.random());
+    this.title.textContent = chestTitle(items.length + msg.pay);
+    this.joke.textContent = chestJoke(Math.random());
     this.spoken.textContent = '';
     this.cells = order.map((o) => cellOf(o.id, o.level));
     this.reel.replaceChildren(...this.cells.map((c) => c.root));
-    this.reel.classList.toggle('hidden', items.length === 0);
     // 줄은 처음부터 자리를 차지하고 숨어 있다: 칸이 멈출 때마다 창이 자라면 버튼이 손가락 밑으로 움직인다
     this.rows = order.map((o) => this.rowOf(o.id, o.level));
-    if (msg.heal > 0 && items.length > 0) {
-      const li = node('li', 'chest__row chest__row--on');
-      li.append(node('span', 'chest__name', '❤️ 체력'), node('span', 'chest__step', `+${Math.round(msg.heal)}`));
-      this.list.replaceChildren(...this.rows, li);
-    } else this.list.replaceChildren(...this.rows);
-    this.list.classList.toggle('hidden', items.length === 0);
+    const extras = chestExtras(msg.pay, msg.heal).map((e) => {
+      const li = node('li', 'chest__row');
+      li.append(node('span', 'chest__name', e.name), ' ', node('span', 'chest__step', e.step));
+      return li;
+    });
+    this.list.replaceChildren(...this.rows, ...extras);
     this.panel.dataset.n = String(items.length);
     this.panel.classList.remove('chest--done');
-    this.setButton(items.length === 0 ? '받기' : '모두 멈추기');
+    this.setButton('모두 멈추기');
     this.scene.hide();
     this.panel.classList.remove('hidden');
     this.host.root.classList.remove('hidden');
@@ -260,20 +264,22 @@ export class ChestScreen {
 
   private settled(): void {
     this.panel.classList.add('chest--done');
+    // 빈 칸 대신 받은 것(야근 수당, 체력)은 칸이 모두 멈춘 뒤에
+    for (const li of this.list.children) li.classList.add('chest__row--on');
     this.setButton(this.evos.length > 0 ? '✨ 진화시키기' : '받기');
     if (this.cells.length >= 5) this.host.play('backup');
     else if (this.cells.length >= 3) this.host.play('pickup');
-    this.spoken.textContent = this.cells.length > 0 ? chestSpoken(this.cells.map((c) => c.id), this.cells.map((c) => c.level), 0) : (this.joke.textContent ?? '');
+    this.spoken.textContent = this.said;
   }
 
   private close(): void {
     this.reset();
-    this.host.closed();
+    this.host.closed(this.no);
   }
 
   /* ───────────── 함께 하기의 띠 ───────────── */
 
-  private showStrip(items: UpgradeId[], levels: number[], heal: number, now: number): boolean {
+  private showStrip(items: UpgradeId[], levels: number[], pay: number, now: number): boolean {
     const calm = calmNow();
     const note = node('p', 'strip__text');
     const cells = items.map((id, i) => cellOf(id, levels[i]!));
@@ -282,8 +288,9 @@ export class ChestScreen {
     reel.append(...cells.map((c) => c.root));
     const evo = items.filter((id) => evolutionOf(id));
     // 칸 옆에 이름까지 다 적으면 두세 줄이 된다: 진화했으면 그것만, 아니면 무엇이 올랐는지
-    const text = items.length === 0 ? `❤️ 체력을 가득 채웠어요${heal > 0 ? ` (+${Math.round(heal)})` : ''}` : evo.length > 0 ? evo.map((id) => keep(`✨ ${UPGRADES[id].name} 진화!`)).join(' ') : [...new Map(items.map((id, i) => [id, levels[i]!]))].map(([id, lv]) => keep(`${UPGRADES[id].name} ${lv}단계`)).join(' · ');
-    this.host.strip.replaceChildren(...(items.length > 0 ? [reel, note] : [note]));
+    const got = evo.length > 0 ? evo.map((id) => keep(`✨ ${UPGRADES[id].name} 진화!`)).join(' ') : [...new Map(items.map((id, i) => [id, levels[i]!]))].map(([id, lv]) => keep(`${UPGRADES[id].name} ${lv}단계`)).join(' · ');
+    const text = [got, ...chestExtras(pay, 0).map((e) => keep(`${e.name} ${e.step}`))].join(' · ');
+    this.host.strip.replaceChildren(reel, note);
     this.strip = { cells, stops: stripStops(items.length), stopped: 0, from: now, icons: reelIcons(this.host.owned(), items), note, text, calm };
     this.lastNow = now;
     this.host.strip.classList.remove('hidden');

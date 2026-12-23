@@ -256,9 +256,9 @@ export class Net {
     this.send({ t: 'reroll', level });
   }
 
-  /** 보물상자 창을 다 봤다: 멈춰 둔 월드를 이어 달라고 한다 (열린 상자가 없으면 서버가 무시한다) */
-  sendOpened(): void {
-    this.send({ t: 'opened' });
+  /** 보물상자 창을 다 봤다: 멈춰 둔 월드를 이어 달라고 한다. no: 그 상자의 번호 (서버가 chest 의 no 에 실어 준 값. 지금 열린 상자의 것이 아니면 서버가 무시한다) */
+  sendOpened(no: number): void {
+    this.send({ t: 'opened', no });
   }
 
   sendStart(): void {

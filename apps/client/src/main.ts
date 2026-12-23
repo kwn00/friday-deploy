@@ -239,8 +239,8 @@ const chest = new ChestScreen({
   owned: () => myUp,
   // 도감에 이미 있으면 본 것이다. 상자 소식은 그 틱의 스냅샷보다 먼저 와서, 이번에 처음 이룬 것은 아직 없다
   seen: (id) => codex.u.has(id),
-  closed: () => {
-    net.sendOpened();
+  closed: (no) => {
+    net.sendOpened(no);
     resumeUntil = performance.now() + RESUME_GRACE_MS;
   },
 });
@@ -952,7 +952,7 @@ function renderPauseItems(): void {
       const li = node('li', 'item item--adr');
       const head = node('p', 'item__head');
       head.append(node('span', 'item__name', a.name));
-      li.append(node('span', 'item__icon', a.icon), head, node('p', 'item__desc', `👍 ${a.good}`), node('p', 'item__desc', `👎 ${a.cost}`));
+      li.append(node('span', 'item__icon', a.icon), head, node('p', 'item__desc', `👍 ${a.good}`), node('p', 'item__desc', `${a.downside ? '👎' : '📝'} ${a.cost}`));
       list.append(li);
     }
     group.append(list);
@@ -1755,10 +1755,10 @@ function onMessage(msg: ServerMsg): void {
       // 상자가 열렸으면 서버에서는 고르던 것이 끝났다: 이쪽 시계가 늦어 남아 있던 선택창은 치운다 (상자 창 아래에 겹치지 않게)
       hideLevelup();
       if (phase === 'playing' && !chest.show(msg, mode === 'solo', performance.now())) {
-        if (mode === 'solo') net.sendOpened();
+        if (mode === 'solo') net.sendOpened(msg.no);
         // 진화는 덮이지 않게 (첫 진화는 바로 다음 스냅샷에서 업적 알림이 이어진다)
         const evolved = msg.items.some((id) => evolutionOf(id));
-        toast(chestText(msg.items, msg.heal), 'item', { pinned: evolved });
+        toast(chestText(msg.items, msg.pay, msg.heal), 'item', { pinned: evolved });
         // 진화했으면 한 번 더 축하한다 (상자 여는 소리는 화면의 상자가 사라질 때 이미 났다)
         if (evolved) ring('evolve');
       }
@@ -1776,10 +1776,11 @@ function onMessage(msg: ServerMsg): void {
       }
       break;
     case 'refill':
-      // 강화를 모두 마친 뒤의 레벨업: 야근 수당을 받았고 체력이 가득 찼다 (체력과 수당 횟수는 다음 스냅샷이 그린다)
+      // 강화를 모두 마친 뒤의 레벨업이나 보물상자: 야근 수당을 받았고 체력이 가득 찼다 (체력과 수당 횟수는 다음 스냅샷이 그린다).
+      // 상자의 것은 찾아가서 연 것이라 다른 알림에 묻히지 않게 한다 (상자 여는 소리는 화면의 상자가 사라질 때 이미 났다)
       if (phase === 'playing') {
-        toast(refillText(msg.hp, msg.overtimePay), 'item', { minor: true });
-        sound.play('heal');
+        toast(refillText(msg.hp, msg.overtimePay, msg.chest), 'item', { minor: msg.chest === undefined });
+        sound.play((msg.chest ?? 0) >= 3 ? 'backup' : 'heal');
       }
       break;
     case 'pause':

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CHEST_OPENING_SECONDS, EVOLUTIONS, UPGRADES, UPGRADE_IDS, evolutionOf, type UpgradeId } from '@friday-deploy/shared';
-import { AUTO_CLOSE, ChestPlay, PRESS_AFTER, STRIP_REEL, chestJoke, chestRow, chestSpoken, chestTitle, evolvePlan, reelIcon, reelIcons, stopAt, stopPitch, stripStops, type ChestCue } from './chest-reel';
+import { AUTO_CLOSE, ChestPlay, PRESS_AFTER, STRIP_REEL, chestExtras, chestJoke, chestRow, chestSpoken, chestTitle, evolvePlan, reelIcon, reelIcons, stopAt, stopPitch, stripStops, type ChestCue } from './chest-reel';
 
 const FIVE: UpgradeId[] = ['regex', 'coffee', 'regex', 'ping_pong', 'hotfix'];
 const EVO: UpgradeId[] = ['debugger', 'regex', 'coffee'];
@@ -37,7 +37,7 @@ test('상자 릴: 첫 칸은 0.5초에, 그다음은 0.38초 간격으로 하나
 });
 
 test('상자 릴: 누르지 않아도 서버가 이어 가기 전에 진화 장면까지 다 보이고 닫힌다', () => {
-  for (const items of [FIVE, EVO, [], ['debugger', 'websocket', 'regex', 'coffee', 'hotfix'] as UpgradeId[], ['debugger', 'websocket', 'friday_deploy'] as UpgradeId[]])
+  for (const items of [FIVE, EVO, ['debugger', 'websocket', 'regex', 'coffee', 'hotfix'] as UpgradeId[], ['debugger', 'websocket', 'friday_deploy'] as UpgradeId[]])
     for (const seen of [true, false])
       for (const calm of [true, false]) {
         const log = run(new ChestPlay(items, () => seen, calm));
@@ -86,7 +86,7 @@ test('상자 릴: 도는 동안 보이는 그림은 내가 가진 것뿐이고(�
 });
 
 test('함께 하기의 띠: 칸이 몇 개든 1.2초 안에 모두 멈춘다', () => {
-  for (const n of [0, 1, 3, 5]) {
+  for (const n of [1, 3, 5]) {
     const stops = stripStops(n);
     assert.equal(stops.length, n);
     assert.ok(stops.every((t, i) => t + 180 <= STRIP_REEL && (i === 0 || t > stops[i - 1]!)), stops.join());
@@ -94,14 +94,16 @@ test('함께 하기의 띠: 칸이 몇 개든 1.2초 안에 모두 멈춘다', (
 });
 
 test('상자 문구: 개수에 맞는 제목, 오른 단계와 좋아지는 것, 진화는 재료', () => {
-  assert.deepEqual([1, 3, 5, 0].map(chestTitle), ['🔧 패치 릴리즈', '📦 마이너 릴리즈!', '🎉 메이저 릴리즈!', 'already up to date']);
-  assert.equal(chestJoke(0, 0.9), '체력을 가득 채웠어요');
-  for (const r of [0, 0.3, 0.999, 1]) assert.ok(chestJoke(3, r).length > 5);
+  assert.deepEqual([1, 2, 3, 5].map(chestTitle), ['🔧 패치 릴리즈', '🔧 패치 릴리즈', '📦 마이너 릴리즈!', '🎉 메이저 릴리즈!']);
+  assert.deepEqual(chestExtras(0, 0), []);
+  assert.deepEqual(chestExtras(2, 30.4), [{ name: '💼 야근 수당', step: '피해량 +4%' }, { name: '❤️ 체력', step: '+30' }]);
+  for (const r of [0, 0.3, 0.999, 1]) assert.ok(chestJoke(r).length > 5);
   assert.deepEqual(chestRow('regex', 4), { name: '정규표현식', step: '3 → 4단계', text: chestRow('regex', 4).text });
   assert.ok(chestRow('regex', 4).text.length > 0);
   assert.deepEqual(chestRow('debugger', 1), { name: '디버거', step: '진화!', text: 'console.log() + 테스트 커버리지' });
   assert.equal(chestRow('monitoring', 1).text, '카나리아 + 야근 부엉이');
   for (const id of UPGRADE_IDS) for (let lv = 1; lv <= UPGRADES[id].max; lv++) assert.ok(chestRow(id, lv).text, `${id} ${lv}`);
   for (const e of EVOLUTIONS) assert.equal(chestRow(e.id, 1).step, '진화!');
-  assert.equal(chestSpoken(['debugger', 'regex'], [1, 4], 30.4), '디버거 진화!, 정규표현식 3 → 4단계, 체력 +30');
+  assert.equal(chestSpoken(['debugger', 'regex'], [1, 4], 0, 0), '디버거 진화!, 정규표현식 3 → 4단계');
+  assert.equal(chestSpoken(['regex'], [4], 2, 30.4), '정규표현식 3 → 4단계, 야근 수당 피해량 +4%, 체력 +30');
 });

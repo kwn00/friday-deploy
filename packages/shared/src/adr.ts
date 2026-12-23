@@ -9,7 +9,7 @@
  */
 import { RUNNING, addZone, damage, flash, type Grid } from './combat';
 import { DT } from './constants';
-import { UPGRADES, WEAPON_IDS, WEAPON_SLOTS, evolutionOf, type EnemyId, type UpgradeId, type WeaponDef, type WeaponId } from './content';
+import { ENEMIES, UPGRADES, WEAPON_IDS, WEAPON_SLOTS, evolutionOf, type EnemyId, type UpgradeId, type WeaponDef, type WeaponId } from './content';
 import { noteAdr } from './report';
 import type { Enemy, Player, World } from './sim';
 import { areaMultOf, lv, maxHpOf, type HasUpgrades } from './stats';
@@ -22,9 +22,11 @@ export const isAdr = (v: unknown): v is AdrId => typeof v === 'string' && (ADR_I
 export interface AdrDef {
   name: string;
   icon: string;
-  /** 카드의 두 줄: 좋은 점과 대가 */
+  /** 카드의 두 줄: 좋은 점과 대가 (대가가 없으면 알아 둘 것) */
   good: string;
   cost: string;
+  /** 둘째 줄이 진짜 대가인지: 고르면 잃는 것이 있다. 아니면 화면이 '대가'가 아니라 '참고'로 적는다 */
+  downside: boolean;
   /** 이 가운데 하나라도 가지고 있으면 잘 맞는 카드다 (뽑힐 무게 ADR_FIT_WEIGHT 배). 비어 있으면 '아무 빌드나' 인 카드 */
   fits: readonly UpgradeId[];
 }
@@ -37,18 +39,18 @@ export const ADR_PIERCING = ['console_log', 'regex', 'ai_agent', 'brick_book', '
 
 /** 카드의 두 줄에 적힌 수는 아래 ADR_NUMBERS 와 같아야 한다 (adr.test.ts 가 견준다) */
 export const ADRS: Record<AdrId, AdrDef> = {
-  micro: { name: '마이크로서비스', icon: '🧩', good: '쏘고 던지고 부르는 것이 하나씩 더 나가요', cost: '잘게 쪼갠 만큼 모든 피해 -15%', fits: [] },
-  monorepo: { name: '모노레포', icon: '🗄️', good: '한곳에 모으니 모든 무기의 피해 +35%', cost: '무기는 3개까지만 가질 수 있어요', fits: [] },
-  legacy: { name: '레거시 존중', icon: '🏺', good: '돌아가면 안 건드려요. 진화하지 않은 무기의 피해 +35%', cost: '진화한 무기에는 붙지 않아요', fits: [] },
-  pets: { name: '사내 동물 정책', icon: '🐾', good: '오리·새·고양이 무기의 피해와 크기 +20%, 개수 +1', cost: '다른 무기와 코드 리뷰의 오리 수는 그대로예요', fits: ADR_PETS },
-  retry: { name: '재시도 정책', icon: '🔁', good: '날아가는 공격이 버그를 2마리 더 꿰뚫어요', cost: '베거나 태우는 무기는 그대로예요', fits: ADR_PIERCING },
-  event_queue: { name: '이벤트 큐', icon: '📨', good: '잡은 버그 10마리에 하나가 터져 옆의 버그도 다쳐요', cost: '어느 버그가 터질지는 아무도 몰라요', fits: [] },
-  gc: { name: '가비지 컬렉션', icon: '🗑️', good: '경험치를 60개 주울 때마다 둘레로 물결이 퍼져요', cost: '줍지 않으면 아무 일도 없어요', fits: ['npm_install', 'side_project'] },
-  agile: { name: '애자일', icon: '🚴', good: '쉬지 않고 걸으면 피해가 1초에 +4%, 최대 +30%', cost: '1초 넘게 멈추면 처음부터 다시', fits: ['coffee', 'sprint', 'hackathon', 'commit_history', 'grass'] },
-  tdd: { name: '테스트 주도 개발', icon: '🧪', good: '안 맞고 10초를 버틸 때마다 피해 +10%, 최대 +40%', cost: '한 대 맞으면 처음부터 다시', fits: ['two_factor', 'security_key', 'test_coverage'] },
-  serverless: { name: '서버리스', icon: '☁️', good: '가만히 서 있으면 더 자주 쏴요 (쿨다운 -28%)', cost: '걷는 동안에는 붙지 않아요', fits: ['firewall', 'do_not_disturb', 'hotfix', 'friday_deploy'] },
-  crunch: { name: '크런치 모드', icon: '🥵', good: '체력이 절반 아래면 더 자주 쏴요 (쿨다운 -28%)', cost: '체력을 채우면 원래대로 돌아가요', fits: ['dark_mode', 'work_life'] },
-  yolo: { name: 'YOLO 배포', icon: '🚨', good: '보스의 상자가 한 단계 좋아져요 (1개 → 3개 → 5개)', cost: '보스의 체력 +60%', fits: [] },
+  micro: { name: '마이크로서비스', icon: '🧩', good: '쏘고 던지고 부르는 것이 하나씩 더 나가요', cost: '잘게 쪼갠 만큼 모든 피해 -15%', downside: true, fits: [] },
+  monorepo: { name: '모노레포', icon: '🗄️', good: '한곳에 모으니 모든 무기의 피해 +35%', cost: '무기는 3개까지만 가질 수 있어요', downside: true, fits: [] },
+  legacy: { name: '레거시 존중', icon: '🏺', good: '돌아가면 안 건드려요. 진화하지 않은 무기의 피해 +35%', cost: '진화한 무기에는 붙지 않아요', downside: false, fits: [] },
+  pets: { name: '사내 동물 정책', icon: '🐾', good: '오리·새·고양이 무기의 피해와 크기 +20%, 개수 +1', cost: '다른 무기와 코드 리뷰의 오리 수는 그대로예요', downside: false, fits: ADR_PETS },
+  retry: { name: '재시도 정책', icon: '🔁', good: '날아가는 공격이 버그를 2마리 더 꿰뚫어요', cost: '베거나 태우는 무기는 그대로예요', downside: false, fits: ADR_PIERCING },
+  event_queue: { name: '이벤트 큐', icon: '📨', good: '잡은 버그 10마리에 하나가 터져 옆의 버그도 다쳐요', cost: '어느 버그가 터질지는 아무도 몰라요', downside: false, fits: [] },
+  gc: { name: '가비지 컬렉션', icon: '🗑️', good: '경험치를 60개 주울 때마다 둘레로 물결이 퍼져요', cost: '줍지 않으면 아무 일도 없어요', downside: false, fits: ['npm_install', 'side_project'] },
+  agile: { name: '애자일', icon: '🚴', good: '쉬지 않고 걸으면 피해가 1초에 +4%, 최대 +30%', cost: '1초 넘게 멈추면 처음부터 다시', downside: true, fits: ['coffee', 'sprint', 'hackathon', 'commit_history', 'grass'] },
+  tdd: { name: '테스트 주도 개발', icon: '🧪', good: '안 맞고 10초를 버틸 때마다 피해 +10%, 최대 +40%', cost: '한 대 맞으면 처음부터 다시', downside: true, fits: ['two_factor', 'security_key', 'test_coverage'] },
+  serverless: { name: '서버리스', icon: '☁️', good: '가만히 서 있으면 더 자주 쏴요 (쿨다운 -28%)', cost: '걷는 동안에는 붙지 않아요', downside: true, fits: ['firewall', 'do_not_disturb', 'hotfix', 'friday_deploy'] },
+  crunch: { name: '크런치 모드', icon: '🥵', good: '체력이 절반 아래면 더 자주 쏴요 (쿨다운 -28%)', cost: '체력을 채우면 원래대로 돌아가요', downside: false, fits: ['dark_mode', 'work_life'] },
+  yolo: { name: 'YOLO 배포', icon: '🚨', good: '내 곁에 나오는 보스의 상자가 한 단계 좋아요 (1개 → 3개 → 5개)', cost: '그 보스는 체력 +60%', downside: true, fits: [] },
 };
 
 /** 결정의 수치. 합친 시제품에서 잰 값이다 */
@@ -95,8 +97,10 @@ export interface AdrState {
   gap: number;
   /** 다음 틱에 터질 자리 (이벤트 큐) */
   booms: [number, number][];
+  /** 돌고 있는 쿨다운에 이미 곱해 둔 배율 (서버리스, 크런치 모드. paceCooldowns) */
+  cd: number;
 }
-export const newAdrState = (): AdrState => ({ still: 0, walk: 0, noHit: 0, gems: 0, gap: 0, booms: [] });
+export const newAdrState = (): AdrState => ({ still: 0, walk: 0, noHit: 0, gems: 0, gap: 0, booms: [], cd: 1 });
 
 /** 시간 비교의 오차 (소수 덧셈으로 쌓이는 아주 작은 값) */
 const EPS = 1e-9;
@@ -167,7 +171,9 @@ function drawAdrs(world: World, p: Player, shown: readonly AdrId[]): AdrId[] {
 
 /**
  * 때가 된 결정을 p.adrDue 에 쌓고(들어온 뒤의 것만: p.joined), 살아 있고 다른 창이 없으면 하나를 연다(openAdr).
- * 틱의 맨 끝(살리기 뒤)에 부른다: 막 일어난 사람도 그동안 지난 것을 차례로 받는다. 카드는 비밀 난수로 뽑는다
+ * 틱의 맨 끝(살리기 뒤)에 부른다: 일어난 사람도 그동안 지난 것을 차례로 받는다. 카드는 비밀 난수로 뽑는다.
+ * 막 일어난 사람의 무적(shield 2초)이 도는 동안에는 묻지 않는다: 함께 하기에서는 고르는 동안에도 월드가 돌아,
+ * 창을 읽다 보면 떼에서 빠져나올 시간이 다 닳는다
  */
 export function askAdr(world: World, players: readonly Player[]): void {
   if (world.time < ADR_TIMES[0]) return;
@@ -177,7 +183,7 @@ export function askAdr(world: World, players: readonly Player[]): void {
       const at = ADR_TIMES[n - 1]!;
       if (world.time >= at && p.joined < at && n > p.adrNo && !p.adrDue.includes(n)) p.adrDue.push(n);
     }
-    if (p.adrDue.length === 0 || !p.alive || p.offers !== null || p.opening > 0) continue;
+    if (p.adrDue.length === 0 || !p.alive || p.shield > 0 || p.offers !== null || p.opening > 0) continue;
     const n = p.adrDue.shift()!;
     openAdr(world, p, n, drawAdrs(world, p, []));
   }
@@ -264,6 +270,30 @@ export interface AdrMods {
 }
 const NO_MODS: Readonly<AdrMods> = { dmg: 1, cd: 1, area: 1, amount: 0, pierce: 0 };
 
+/** 모든 무기의 쿨다운에 곱하는 몫: 서버리스(서 있는 동안)와 크런치 모드(체력이 절반 아래인 동안) */
+function adrCd(p: HasUpgrades): number {
+  const { serverless, crunch } = ADR_NUMBERS;
+  let cd = 1;
+  if (hasAdr(p, 'serverless') && (p.adrState?.still ?? 0) > serverless.still + EPS) cd *= serverless.cd;
+  if (hasAdr(p, 'crunch') && p.hp !== undefined && p.hp < maxHpOf(p) * crunch.hp) cd *= crunch.cd;
+  return cd;
+}
+
+/**
+ * 서버리스·크런치의 상태가 바뀌었으면 돌고 있는 쿨다운의 남은 시간을 그만큼 줄이거나 늘린다. combat.ts 의 runWeapons 가 맨 앞에서 부른다.
+ * 무기는 쏠 때의 배율로 다음 쿨다운을 정한다: 이것이 없으면 쏘기 직전에만 잠깐 서도 온전히 빨라지고, 쏜 뒤에 내내 서 있어도 하나도 빨라지지 않는다.
+ * 커밋 히스토리와 잔디 심기는 발자국의 간격을 on 에 센다 (다른 무기의 on 은 켜져 있는 시간이라 그대로 둔다)
+ */
+export function paceCooldowns(p: Player): void {
+  if (p.adr.length === 0) return;
+  const now = adrCd(p);
+  const k = now / p.adrState.cd;
+  if (k === 1) return;
+  p.adrState.cd = now;
+  for (const w of WEAPON_IDS) if (p.cd[w]) p.cd[w] *= k;
+  for (const w of ['commit_history', 'grass'] as const) if (p.on[w]) p.on[w] *= k;
+}
+
 /**
  * 무기마다 붙는 것 (stats.ts 의 effectiveStats 가 부른다). 상태를 보는 카드는 HasUpgrades 에 그 칸이 없으면 붙지 않는다.
  * 무기가 받지 않는 능력치(ignores)는 패시브처럼 건너뛴다: 방화벽·코드 리뷰처럼 개수가 정해진 무기는 늘지 않는다
@@ -273,6 +303,7 @@ export function adrMods(p: HasUpgrades, id: WeaponId): Readonly<AdrMods> {
   const N = ADR_NUMBERS;
   const counted = !(UPGRADES[id] as WeaponDef).ignores?.includes('amount');
   const m: AdrMods = { ...NO_MODS };
+  m.cd = adrCd(p);
   for (const adr of p.adr) {
     if (adr === 'micro') {
       m.dmg *= N.micro.dmg;
@@ -287,10 +318,6 @@ export function adrMods(p: HasUpgrades, id: WeaponId): Readonly<AdrMods> {
       if (counted) m.amount += N.pets.amount;
     } else if (adr === 'retry') {
       if ((ADR_PIERCING as readonly WeaponId[]).includes(id)) m.pierce += N.retry.pierce;
-    } else if (adr === 'serverless') {
-      if ((p.adrState?.still ?? 0) > N.serverless.still + EPS) m.cd *= N.serverless.cd;
-    } else if (adr === 'crunch') {
-      if (p.hp !== undefined && p.hp < maxHpOf(p) * N.crunch.hp) m.cd *= N.crunch.cd;
     }
   }
   return m;
@@ -310,10 +337,8 @@ export function adrMight(p: HasUpgrades): number {
 export const weaponSlotsOf = (p: { adr?: readonly AdrId[] }): number => (hasAdr(p, 'monorepo') ? ADR_NUMBERS.monorepo.slots : WEAPON_SLOTS);
 
 /**
- * 보스가 나올 때의 체력 배율 (YOLO 배포. 그 보스가 따라 나온 사람의 결정을 본다). sim.ts 의 spawnEnemy 가 보스에만 부른다.
+ * YOLO 배포로 세진 보스인지: 그 보스가 따라 나온 사람의 결정을 본다 (sim.ts 의 spawnEnemy 가 나올 때 한 번 정해 적에 적어 둔다: Enemy.yolo).
+ * 체력이 늘어난 바로 그 보스의 상자가 한 단계 좋다. 누가 잡고 누가 열어도 같아서, 함께 하기에서 대가 없이 상자만 좋아지지 않는다.
  * 상자를 떨구지 않는 월요일 아침과, 이미 가장 좋은 상자를 가진 전면 장애(체력을 finale.ts 가 따로 정한다)에는 붙지 않는다
  */
-export const adrBossHp = (anchor: Player, type: EnemyId): number => (type !== 'monday' && type !== 'outage' && hasAdr(anchor, 'yolo') ? ADR_NUMBERS.yolo.bossHp : 1);
-
-/** 보물상자의 단계(1~3) (YOLO 배포는 보스가 떨군 상자를 한 단계 위로. 티켓의 상자에는 붙지 않는다). sim.ts 의 openChest 가 부른다 */
-export const adrChestTier = (p: Player, fromTicket: boolean, tier: number): number => (!fromTicket && hasAdr(p, 'yolo') ? Math.min(3, tier + ADR_NUMBERS.yolo.tier) : tier);
+export const isYoloBoss = (anchor: Player, type: EnemyId): boolean => ENEMIES[type].boss === true && type !== 'monday' && type !== 'outage' && hasAdr(anchor, 'yolo');

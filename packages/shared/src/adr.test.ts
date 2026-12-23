@@ -15,6 +15,8 @@ import {
   EVOLUTIONS,
   MAX_ZONES,
   OFFER_TIMEOUT,
+  OVERTIME_PAY_MAX,
+  REVIVE_SHIELD_SECONDS,
   UPGRADES,
   WEAPON_IDS,
   WEAPON_SLOTS,
@@ -49,6 +51,7 @@ import {
   type WeaponId,
   type World,
 } from './index';
+import { dropChest } from './combat';
 
 const enemy = (id: number, x: number, y: number, hp = 1e9, type: EnemyId = 'merge_conflict'): Enemy => ({
   id, type, x, y, hp, spd: 0, frozen: 0, kbTaken: 0, resFreeze: ENEMIES[type].resFreeze, kbTime: 0, kbMult: 0, vx: 0, vy: 0, life: 0, hit: false,
@@ -97,7 +100,7 @@ test('2·5·12·20분에 하나씩, 모두 네 번 묻는다. 같은 결정은 �
   const asked: [number, number][] = [];
   for (const at of ADR_TIMES) {
     jump(w, at - 0.2);
-    p.shield = 1e9;
+    p.iframe = 1e9;
     run(w, 1);
     asked.push([p.adrNo, Math.round(w.time)]);
     assert.equal(p.offerKind, 'adr');
@@ -120,7 +123,7 @@ test('2·5·12·20분에 하나씩, 모두 네 번 묻는다. 같은 결정은 �
 test('다른 창이 떠 있거나 쓰러져 있으면 기다렸다가, 지난 것까지 차례로 묻는다. 도중에 들어온 사람에게는 들어온 뒤의 것만', () => {
   const { w, ps } = quiet(2, 3);
   const [a, b, c] = ps as [Player, Player, Player];
-  for (const p of ps) p.shield = 1e9;
+  for (const p of ps) p.iframe = 1e9;
   jump(w, 119);
   a.offers = ['coffee'];
   a.offerKind = 'up';
@@ -139,13 +142,16 @@ test('다른 창이 떠 있거나 쓰러져 있으면 기다렸다가, 지난 �
   tick(w);
   assert.deepEqual([b.adrDue, b.offers], [[1, 2], null]);
   standUp(w, b);
-  tick(w);
+  run(w, REVIVE_SHIELD_SECONDS - 0.1);
+  assert.deepEqual([b.offers, b.adrDue], [null, [1, 2]], '일어난 직후의 무적이 도는 동안에는 묻지 않는다: 빠져나올 시간이다');
+  run(w, 0.15);
   assert.deepEqual([b.adrNo, b.adrDue], [1, [2]]);
+  b.iframe = 1e9;
   assert.ok(pickOffer(w, b.id, 0));
   tick(w);
   assert.deepEqual([b.adrNo, b.adrDue, b.offers], [2, [], []]);
   const late = addPlayer(w, 'late');
-  late.shield = 1e9;
+  late.iframe = 1e9;
   late.xpNext = 1e12;
   run(w, 2);
   assert.deepEqual([late.offers, late.adrDue], [null, []]);
@@ -501,6 +507,43 @@ test('서버리스: 0.4초 넘게 서 있어야 붙는다. 틱이 끝나기 직�
   assert.ok(stand / walk > 1.3 && stand / walk < 1.45, `${walk} → ${stand}`);
 });
 
+test('서버리스·크런치는 그 상태로 있은 시간만큼만 붙는다: 쏘기 직전에만 서도, 쏜 뒤에 내내 서 있어도', () => {
+  // 8초마다 채우는 2단계 인증을 5분 동안 몇 번 채우는지. on: 남은 쿨다운을 보고 그 상태일지 정한다
+  const count = (adr: AdrId, on: (cd: number) => boolean): number => {
+    const { w, p } = quiet(27, 1, { two_factor: 1 });
+    take(w, p, adr);
+    let n = 0;
+    for (let i = 0; i < 20 * 300; i++) {
+      p.charges = 0;
+      const cd = p.cd.two_factor ?? 0;
+      const yes = on(cd);
+      if (adr === 'serverless') setInput(w, p.id, yes ? 0 : 1, 0);
+      else p.hp = yes ? 40 : 100;
+      tick(w);
+      if (cd < 0.1 && p.cd.two_factor! > 1) n++;
+    }
+    return n;
+  };
+  for (const adr of ['serverless', 'crunch'] as const) {
+    const [never, always, before, after] = [count(adr, () => false), count(adr, () => true), count(adr, (cd) => cd <= 0.5), count(adr, (cd) => cd > 0.5)];
+    assert.ok(always / never > 1.33 && always / never < 1.43, `${adr}: ${never} → ${always}`);
+    assert.ok(before - never <= 2, `${adr}: 쏘기 직전에만은 ${before}`);
+    assert.ok(always - after <= 3, `${adr}: 쏜 뒤에는 내내 ${after}`);
+  }
+  // 상태가 바뀐 틱에 남은 시간이 한 번만 바뀌고, 되돌아오면 처음과 같다
+  const { w, p } = quiet(27, 1, { rm_rf: 1 });
+  take(w, p, 'crunch');
+  p.cd.rm_rf = 20;
+  p.hp = 10;
+  tick(w);
+  assert.ok(Math.abs(p.cd.rm_rf - (20 * 0.72 - DT)) < 1e-9);
+  tick(w);
+  assert.ok(Math.abs(p.cd.rm_rf - (20 * 0.72 - 2 * DT)) < 1e-9);
+  p.hp = 100;
+  tick(w);
+  assert.ok(Math.abs(p.cd.rm_rf - (20 - (2 * DT) / 0.72 - DT)) < 1e-9);
+});
+
 test('쿨다운을 줄이는 결정은 러버덕의 주기와 커밋 히스토리의 간격에도 붙는다 (둘은 쿨다운을 따로 센다)', () => {
   const duty = (adr: AdrId[]): number => {
     const { w, p } = quiet(27, 1, { rubber_duck: 1 });
@@ -598,7 +641,7 @@ test('쓰러졌다가 동료가 살리면 상태는 처음부터, 고른 결정�
   assert.deepEqual([a.moveTime, a.adr], [0, ['agile', 'tdd']]);
 });
 
-test('YOLO 배포: 보스 체력 ×1.6 과 한 단계 좋은 상자. 월요일 아침·전면 장애·티켓 상자에는 붙지 않는다', () => {
+test('YOLO 배포: 보스 체력 ×1.6 과 한 단계 좋은 상자는 같은 보스에 붙는다. 월요일 아침·전면 장애·티켓 상자에는 붙지 않는다', () => {
   const { w, p } = quiet(33);
   const hp = (type: EnemyId): number => {
     const e = spawnEnemy(w, type, p);
@@ -609,17 +652,29 @@ test('YOLO 배포: 보스 체력 ×1.6 과 한 단계 좋은 상자. 월요일 �
   const before = kinds.map(hp);
   take(w, p, 'yolo');
   assert.deepEqual(kinds.map(hp).map((x, i) => Math.round((x / before[i]!) * 100) / 100), [1.6, 1.6, 1.6, 1, 1, 1]);
-  const open = (tier: 1 | 2 | 3, ticket: boolean): number => {
-    p.up = { console_log: 1, regex: 1, hotfix: 1 };
-    w.items = [{ id: w.nextId++, kind: 'chest', x: p.x, y: p.y, ttl: 9, chest: [tier, 0, 0, 0], ...(ticket ? { ticket: true as const } : {}) }];
-    w.events = [];
-    tick(w);
-    p.opening = 0;
-    const ev = w.events.find((e) => e.type === 'chest');
+  /** by 를 따라 나온 보스를 잡고 opener 가 연다: 든 강화의 수 */
+  const open = (world: World, by: Player, opener: Player, tier: 1 | 2 | 3): number => {
+    opener.up = { console_log: 1, regex: 1, hotfix: 1 };
+    const e = spawnEnemy(world, 'god_class', by);
+    world.enemies = [];
+    e.chest = [tier, 0, 0, 0];
+    world.items = [];
+    dropChest(world, e);
+    Object.assign(world.items[0]!, { x: opener.x, y: opener.y });
+    world.events = [];
+    tick(world);
+    const ev = world.events.find((x) => x.type === 'chest');
     return ev?.type === 'chest' ? ev.items.length : -1;
   };
-  assert.deepEqual([open(1, false), open(2, false), open(3, false)], [3, 5, 5]);
-  assert.deepEqual([open(1, true), open(2, true)], [1, 3]);
+  assert.deepEqual([open(w, p, p, 1), open(w, p, p, 2), open(w, p, p, 3)], [3, 5, 5]);
+  // 티켓의 상자, 고르기 전에 떨어져 있던 상자
+  assert.equal(chest(w, p, 1).length, 1);
+  // 함께 하기: 한 사람만 골랐으면 그 사람을 따라 나온 보스만 세고, 그 상자는 누가 열어도 좋다. 다른 보스의 상자는 그 사람이 열어도 그대로다
+  const c = quiet(33, 2);
+  const [a, b] = c.ps as [Player, Player];
+  b.x = a.x + 500;
+  take(c.w, a, 'yolo');
+  assert.deepEqual([open(c.w, a, a, 1), open(c.w, a, b, 1), open(c.w, b, a, 1), open(c.w, b, b, 1)], [3, 3, 1, 1]);
 });
 
 test('러버덕은 결정으로 개수가 늘어도 6마리까지다: 화면이 7마리를 코드 리뷰로 그린다', () => {
@@ -699,15 +754,37 @@ test('상자 창: 혼자 하는 판만 6초 멈춘다. 저절로 이어지고, �
   run(w, 0.15);
   assert.ok(w.tick > at && p.iframe > 0);
   assert.equal(Number(p.opening), 0);
-  // 올릴 것이 없어 체력만 채운 상자도 창을 보여 준다
-  const full = quiet(41, 1, { grep_r: 1 });
-  full.w.solo = true;
-  full.p.hp = 10;
-  assert.deepEqual(chest(full.w, full.p, 1), []);
-  assert.deepEqual([full.p.opening, full.p.hp], [6, maxHpOf(full.p)]);
+  assert.equal(p.chestNo, 1);
   const coop = quiet(42, 2, { regex: 1 });
   chest(coop.w, coop.p, 1);
   assert.deepEqual([coop.p.opening, coop.w.paused], [0, false]);
+});
+
+test('상자: 올릴 것이 없는 칸은 저마다 야근 수당이다. 강화가 하나도 없으면 창을 열지 않고(멈추지 않고) 알리기만 한다', () => {
+  const { w, p } = quiet(41, 1, { grep_r: 1 });
+  w.solo = true;
+  p.hp = 10;
+  const max = maxHpOf(p);
+  assert.deepEqual(chest(w, p, 3), []);
+  assert.deepEqual([p.opening, p.chestNo, p.hp, p.overtimePay], [0, 0, max, 5]);
+  assert.deepEqual(w.events, [{ type: 'refill', pid: p.id, hp: max - 10, chest: 5, overtimePay: 5 }]);
+  const at = w.tick;
+  tick(w);
+  assert.equal(w.tick, at + 1, '월드가 멈추지 않는다');
+  // 상한까지만
+  p.overtimePay = OVERTIME_PAY_MAX - 2;
+  chest(w, p, 3);
+  assert.deepEqual([p.overtimePay, w.events], [OVERTIME_PAY_MAX, [{ type: 'refill', pid: p.id, hp: 0, chest: 2, overtimePay: OVERTIME_PAY_MAX }]]);
+  // 다 받은 뒤에도 연 것은 알린다 (레벨업은 조용하다)
+  chest(w, p, 1);
+  assert.deepEqual([p.overtimePay, w.events], [OVERTIME_PAY_MAX, [{ type: 'refill', pid: p.id, hp: 0, chest: 0 }]]);
+  // 몇 칸은 강화이고 몇 칸이 비었으면: 창에 함께 보인다
+  const some = quiet(42, 1, { regex: 7, coffee: 4 });
+  some.w.solo = true;
+  assert.deepEqual(chest(some.w, some.p, 3).sort(), ['coffee', 'regex']);
+  const ev = some.w.events.find((e) => e.type === 'chest');
+  assert.ok(ev?.type === 'chest' && ev.pay === 3 && ev.no === 1);
+  assert.deepEqual([some.p.opening, some.p.overtimePay], [6, 3]);
 });
 
 test('상자와 결정이 같은 틱: 상자 창이 먼저고, 닫힌 뒤에 결정을 묻는다', () => {

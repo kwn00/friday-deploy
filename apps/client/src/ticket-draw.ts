@@ -78,9 +78,11 @@ export class TicketView implements WorldLayer {
   /** 티켓 소식을 받았다 (모양은 net.ts 가 확인했다). state 가 'step' 인데 모르던 티켓이면 이어서 그린다 (알림과 소리 없이) */
   receive(msg: TicketMsg, now: number): void {
     const was = this.cur;
-    if (msg.state === 'done' || msg.state === 'fail') {
+    if (msg.state === 'done' || msg.state === 'fail' || msg.state === 'off') {
       this.cur = null;
       this.until = null;
+      // 결전이 시작돼서 치웠다: 놓친 것이 아니니 조용히 지운다
+      if (msg.state === 'off') return;
       if (msg.state === 'fail') {
         this.host.toast(TICKET_FAIL, 'item', { key: 'ticket' });
         this.host.play('ticketFail');

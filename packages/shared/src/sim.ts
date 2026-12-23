@@ -78,7 +78,7 @@ import {
 } from './content';
 import { DEFAULT_STARTER, isStarter, type StarterId } from './content';
 import { DEFAULT_CHARACTER, isCharacter, type CharacterId } from './characters';
-import { adrBossHp, adrChestTier, adrGem, adrHurt, askAdr, canRerollAdr, newAdrState, rerollAdr, takeAdr, tickAdr, weaponSlotsOf, type AdrId, type AdrState } from './adr';
+import { ADR_NUMBERS, adrGem, adrHurt, askAdr, canRerollAdr, isYoloBoss, newAdrState, rerollAdr, takeAdr, tickAdr, weaponSlotsOf, type AdrId, type AdrState } from './adr';
 import { CAUSE_REACH, FINALE, FINALE_TIME, causeReady, endWon, finaleWave, newFinale, takeCause, tickFinale, type FinaleState } from './finale';
 import { HAZARD_KINDS, brainFor, dropHazards, hitInvuln, interrupt, newThreatClock, pickInvuln, runHazards, spawnThreats, think, tickAlerts, type Brain, type Hazard, type ThreatClock } from './hazards';
 import { raiseGauge, tickRaise } from './raise';
@@ -197,6 +197,8 @@ export interface Player {
    * 화면이 다 봤다고 알리거나(closeChest) 시간이 지나면 0 이 된다. 그사이 뜬 선택지는 창이 닫힌 뒤에 보여 준다 (room.ts)
    */
   opening: number;
+  /** 이번 판에 연 상자의 수 (강화가 든 것만). 마지막에 연 상자의 번호이기도 하다: 늦게 온 opened 가 다음 상자의 창을 닫지 않게 견준다 (room.ts) */
+  chestNo: number;
   /** 고른 결정 (고른 순서), 떠 있는 결정 창의 카드, 때가 됐지만 아직 묻지 못한 결정의 번호(1~4), 마지막으로 물은 번호 (adr.ts) */
   adr: AdrId[];
   adrOffers: AdrId[];
@@ -241,6 +243,8 @@ export interface Enemy {
   life: number;
   /** 보스: 쓰러지면 떨어뜨릴 보물상자 설정 */
   chest?: ChestOdds;
+  /** YOLO 배포로 세진 보스다: 체력이 늘었고 상자가 한 단계 좋다 (adr.ts 의 isYoloBoss) */
+  yolo?: true;
   /** 예고하고 때리는 적의 생각 (1.2.0. hazards.ts). 없으면 걷기만 한다 */
   brain?: Brain;
   /** 전면 장애: 지금 단계(0~2)와, 단계가 바뀌어 다치지 않는 마지막 틱 (finale.ts) */
@@ -355,8 +359,8 @@ export interface FieldItem {
   ttl: number;
   /** 보물상자: 떨어뜨린 보스의 상자 설정 */
   chest?: ChestOdds;
-  /** 보물상자: 보스가 떨어뜨린 것이 아니라 티켓의 보상이다 */
-  ticket?: true;
+  /** 보물상자: YOLO 배포로 세진 보스의 것이라 한 단계 좋다 */
+  yolo?: true;
 }
 
 export type WorldEvent =
@@ -365,12 +369,15 @@ export type WorldEvent =
   | { type: 'over' }
   /** 티켓이 생겼거나, 찼거나, 끝났다: 방의 모두에게 그대로 보낸다 (ticket.ts) */
   | { type: 'ticket'; msg: TicketMsg }
-  /** 보물상자를 열었다: 오른 것들 (같은 것이 여러 번 있을 수 있다)과 저마다 오른 뒤의 단계 (items 와 같은 차례), 대신 찬 체력 */
-  | { type: 'chest'; pid: number; items: UpgradeId[]; levels: number[]; heal: number }
+  /** 보물상자를 열었다: 상자의 번호(Player.chestNo), 오른 것들 (같은 것이 여러 번 있을 수 있다)과 저마다 오른 뒤의 단계 (items 와 같은 차례), 빈 칸 대신 받은 야근 수당과 찬 체력 */
+  | { type: 'chest'; pid: number; no: number; items: UpgradeId[]; levels: number[]; pay: number; heal: number }
   /** 자석을 주웠다: 이번에 끌어당기기 시작한 경험치의 수 (이미 내게 끌려오던 것은 세지 않는다) */
   | { type: 'magnet'; pid: number; gems: number }
-  /** 더 올릴 것이 없는 레벨업이라 체력을 가득 채웠다: 찬 양 (올림. 이미 가득이었으면 이벤트가 없다) */
-  | { type: 'refill'; pid: number; hp: number; overtimePay?: number };
+  /**
+   * 더 올릴 것이 없는 레벨업이나 보물상자라 체력을 가득 채웠다: 찬 양 (올림)과, 야근 수당을 받았으면 지금까지 받은 횟수.
+   * chest: 보물상자에서 받은 수당의 횟수 (다 받았으면 0). 레벨업이면 없다. 줄 것이 하나도 없으면 레벨업은 조용하고, 상자는 알린다
+   */
+  | { type: 'refill'; pid: number; hp: number; overtimePay?: number; chest?: number };
 
 /** 예약된 맵 이벤트 (버그 떼, 깨지는 테스트 포위) */
 interface PendingEvent {
@@ -575,6 +582,7 @@ export function addPlayer(
     offerTimer: 0,
     rerolls: OFFER_REROLLS,
     opening: 0,
+    chestNo: 0,
     adr: [],
     adrOffers: [],
     adrDue: [],
@@ -809,7 +817,7 @@ function takeItem(world: World, p: Player, it: FieldItem): void {
   if (kind === 'heal') {
     heal(p);
   } else if (kind === 'chest') {
-    openChest(world, p, it.chest ?? [1, 0, 0, 0], it.ticket === true);
+    openChest(world, p, it.chest ?? [1, 0, 0, 0], it.yolo === true);
   } else if (kind === 'revive') {
     p.revives++;
     p.backups++;
@@ -864,22 +872,23 @@ export function pullGems(world: World, p: Player, mine?: (g: Gem) => boolean): n
  * 확률에는 운을 곱한다. 들어 있는 것은 가진 무기·패시브 중 아직 최대가 아닌 것을 하나씩 무작위로 (같은 것이 또 나올 수 있다).
  * 다만 진화할 수 있는 것이 있으면 그 몫은 진화가 먼저 차지한다 (EVOLUTIONS 순서, 한 상자에서 여러 번도 된다).
  * 진화할 것이 없으면 재료부터 올린다 (1.2.0. materialsOf): 진화의 조건은 그대로 두고 상자가 진화 쪽으로 데려가게.
- * 올릴 것이 하나도 없으면(강화를 모두 마쳤다) 체력을 가득 채운다 (레벨업과 같은 규칙. 0.3.5 전에는 한 몫에 피자 하나만큼).
+ * 올릴 것이 없는 몫(강화를 모두 마쳤다)은 저마다 야근 수당 하나다 (1.2.0). 체력도 가득 찬다: 레벨업과 같은 규칙이다 (payOvertime).
+ * yolo: YOLO 배포로 세진 보스의 상자는 굴린 결과보다 한 단계 좋다.
  * 모두 비밀 난수로 정한다 (진화와 체력 채우기는 난수를 쓰지 않는다).
- * 혼자 하는 판은 상자 창을 보여 주는 동안 멈춘다 (p.opening. 화면이 다 봤다고 알리거나 시간이 지나면 이어진다: closeChest)
+ * 혼자 하는 판은 상자 창을 보여 주는 동안 멈춘다 (p.opening. 화면이 다 봤다고 알리거나 시간이 지나면 이어진다: closeChest).
+ * 강화가 하나도 들지 않은 상자는 멈추지 않는다: 레벨업의 야근 수당처럼 알리기만 한다 (refill)
  */
-function openChest(world: World, p: Player, odds: ChestOdds, fromTicket: boolean): void {
+function openChest(world: World, p: Player, odds: ChestOdds, yolo: boolean): void {
   const [base, p5, p3, p1] = odds;
   const luck = luckOf(p);
   const roll = (pct: number): boolean => world.secret() * 100 < pct * luck;
   // 굴리는 순서와 횟수는 예전과 같다 (처음 성공한 데서 멈춘다)
   const rolled = roll(p5) ? 3 : roll(p3) ? 2 : roll(p1) ? 1 : 0;
-  const tier = adrChestTier(p, fromTicket, Math.max(base, rolled));
+  const tier = Math.min(3, Math.max(base, rolled) + (yolo ? ADR_NUMBERS.yolo.tier : 0));
   const n = tier === 3 ? 5 : tier === 2 ? 3 : 1;
   const items: UpgradeId[] = [];
   // 오른 뒤의 단계도 함께 알린다: 화면이 마지막으로 본 단계는 한 장 늦을 수 있다 (선택지를 고르자마자 옆의 상자가 열리면 고른 것이 아직 없다)
   const levels: number[] = [];
-  let healed = 0;
   for (let i = 0; i < n; i++) {
     const evo = readyEvolutions(p.up)[0];
     if (evo) {
@@ -891,13 +900,7 @@ function openChest(world: World, p: Player, odds: ChestOdds, fromTicket: boolean
     }
     // 한 번만 고르는 것(PICK_ONCE: 저주)은 올리지 않는다
     const owned = UPGRADE_IDS.filter((u) => lv(p, u) > 0 && lv(p, u) < UPGRADES[u].max && !PICK_ONCE.includes(u));
-    if (owned.length === 0) {
-      // 찬 양은 화면에 보이는 체력(올림)으로 센다 (레벨업의 refill 과 같다). 남은 몫은 이미 가득이라 더할 것이 없다
-      const max = maxHpOf(p);
-      healed += Math.max(0, Math.ceil(max) - Math.ceil(p.hp));
-      p.hp = Math.max(p.hp, max);
-      continue;
-    }
+    if (owned.length === 0) break;
     const materials = materialsOf(p, owned);
     const pool = materials.length > 0 ? materials : owned;
     const up = pool[Math.floor(world.secret() * pool.length)]!;
@@ -907,8 +910,15 @@ function openChest(world: World, p: Player, odds: ChestOdds, fromTicket: boolean
     levels.push(lv(p, up));
   }
   p.iframe = Math.max(p.iframe, INVULN_SECONDS);
+  const empty = n - items.length;
+  const { pay, hp } = empty > 0 ? payOvertime(p, empty) : { pay: 0, hp: 0 };
+  if (items.length === 0) {
+    world.events.push({ type: 'refill', pid: p.id, hp, chest: pay, ...(pay > 0 ? { overtimePay: p.overtimePay } : {}) });
+    return;
+  }
+  p.chestNo++;
   if (world.solo) p.opening = CHEST_OPENING_SECONDS;
-  world.events.push({ type: 'chest', pid: p.id, items, levels, heal: Math.round(healed) });
+  world.events.push({ type: 'chest', pid: p.id, no: p.chestNo, items, levels, pay, heal: hp });
 }
 
 /** owned(올릴 수 있는 것) 가운데 진화의 재료 무기: 그 진화에 함께 쓰이는 다른 재료와 짝 패시브를 이미 모두 가지고 있어, 단계만 채우면 진화한다 */
@@ -1008,19 +1018,28 @@ export function closeChest(world: World, id: number): boolean {
 }
 
 /**
+ * 올릴 강화가 없을 때 대신 주는 것 (레벨업과 보물상자): 야근 수당 times 번(모두 합쳐 OVERTIME_PAY_MAX 까지)과 가득 찬 체력.
+ * 실제로 받은 횟수와, 화면에 보이는 체력(올림)으로 센 찬 양을 돌려준다
+ */
+function payOvertime(p: Player, times: number): { pay: number; hp: number } {
+  const max = maxHpOf(p);
+  const pay = Math.min(times, OVERTIME_PAY_MAX - p.overtimePay);
+  const hp = Math.max(0, Math.ceil(max) - Math.ceil(p.hp));
+  p.overtimePay += pay;
+  p.hp = Math.max(p.hp, max);
+  return { pay, hp };
+}
+
+/**
  * 강화를 모두 마친 뒤의 레벨업: 야근 수당을 하나 더 받고(OVERTIME_PAY_MAX 까지) 체력을 가득 채운다.
  * 수당을 다 받았고 화면에 보이는 체력(올림)도 이미 가득이면 아무것도 하지 않는다 (알림도 없다).
  * 쓰러진 사람에게는 오지 않는다 (경험치는 살아 있는 사람만 줍는다)
  */
 function refill(world: World, p: Player): void {
   if (!p.alive) return;
-  const max = maxHpOf(p);
-  const paid = p.overtimePay < OVERTIME_PAY_MAX;
-  const hp = Math.max(0, Math.ceil(max) - Math.ceil(p.hp));
-  if (!paid && hp === 0) return;
-  if (paid) p.overtimePay++;
-  p.hp = Math.max(p.hp, max);
-  world.events.push(paid ? { type: 'refill', pid: p.id, hp, overtimePay: p.overtimePay } : { type: 'refill', pid: p.id, hp });
+  const { pay, hp } = payOvertime(p, 1);
+  if (pay === 0 && hp === 0) return;
+  world.events.push({ type: 'refill', pid: p.id, hp, ...(pay > 0 ? { overtimePay: p.overtimePay } : {}) });
 }
 
 /** 선택지에 나올 수 있는 것: 가진 것은 최대 단계 전까지(한 번만 고르는 것은 가진 뒤에는 나오지 않는다), 새 것은 칸이 남아 있을 때만 */
@@ -1088,6 +1107,7 @@ const RECALL_DIST = 520;
  */
 export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: number, y?: number): Enemy {
   const def = EN[type];
+  const yolo = isYoloBoss(anchor, type);
   if (x === undefined || y === undefined) {
     const a = world.rng() * Math.PI * 2;
     const d = 300 + world.rng() * 60;
@@ -1099,7 +1119,7 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
     type,
     x,
     y,
-    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? adrBossHp(anchor, type) : mobGrowth(world)),
+    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? (yolo ? ADR_NUMBERS.yolo.bossHp : 1) : mobGrowth(world)),
     spd: world.waveCurse,
     frozen: 0,
     kbTaken: def.kb,
@@ -1112,6 +1132,7 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
     hit: false,
   };
   e.maxHp = e.hp;
+  if (yolo) e.yolo = true;
   const brain = brainFor(world, type);
   if (brain) e.brain = brain;
   world.enemies.push(e);

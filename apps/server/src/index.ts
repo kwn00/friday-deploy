@@ -446,7 +446,7 @@ function onConnection(ws: WebSocket, ip: string): void {
         break;
       case 'opened':
         // 보물상자 창을 다 봤다. 열린 창이 없을 때 온 것은 Room 이 조용히 무시한다
-        room.onOpened(conn);
+        room.onOpened(conn, msg.no);
         break;
       case 'start':
         room.onStart(conn);

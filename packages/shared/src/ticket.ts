@@ -34,7 +34,7 @@ export const TICKETS: Record<TicketKind, TicketDef> = {
   /** 두 곳을 차례로 */
   deliver: { name: '핫픽스 배달', icon: '📦', goal: '두 곳을 차례로', dist: 200, spots: 2, r: 34 },
   /** 세 곳을 아무 차례로 */
-  collect: { name: '로그 수집', icon: '📜', goal: '흩어진 세 곳을 들르기', dist: 150, spots: 3, r: 34 },
+  collect: { name: '로그 수집', icon: '📜', goal: '흩어진 세 곳 들르기', dist: 150, spots: 3, r: 34 },
 };
 
 /** 처음 생기는 때와 간격, 마지막으로 생길 수 있는 때 (게임 시간, 초) */
@@ -137,7 +137,7 @@ function close(world: World, t: Ticket, at: readonly [number, number]): void {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
     const r = n > 1 ? CHEST_RING : 0;
-    putChest(world, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, [1, 0, 0, 0], true);
+    putChest(world, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, [1, 0, 0, 0]);
   }
   say(world, t, 'done');
 }
@@ -150,9 +150,10 @@ function close(world: World, t: Ticket, at: readonly [number, number]): void {
 export function tickTicket(world: World, active: readonly Player[], dt: number): void {
   const t = world.ticket;
   if (!t) return open(world);
+  // 결전이 시작됐다: 남은 시간은 처음부터 그때까지였다. 놓친 것이 아니라 치우는 것이라 조용히 (결전의 첫 장면에 실패 알림이 끼어들지 않게)
   if (inFinale(world) || world.overtime) {
     world.ticket = null;
-    return say(world, t, 'fail');
+    return say(world, t, 'off');
   }
   const { r } = TICKETS[t.kind];
   const here = ([x, y]: readonly [number, number]): number => {

@@ -229,15 +229,17 @@ test('화면 안에 있을 때만 시작한다: 시전자의 자리에서 나가
       assert.equal(w.hazards.length > 0, starts, `${type} (${dx}, ${dy})`);
     }
   }
-  // 사람 자리에 놓는 것은 멀리서도 시작한다. God Class 와 전면 장애는 화면 밖에 있으면 탄 고리 대신 원을 놓는다
-  for (const type of ['god_class', 'legacy_code', 'spaghetti', 'mainframe', 'outage'] as const) {
-    const { w, p } = quiet(3, 28);
-    const e = foe(w, p, type, 200, 0);
-    e.brain!.n = 1;
-    tick(w, [e]);
-    assert.ok(w.hazards.length > 0, type);
-    assert.ok(w.hazards.every((h) => h.kind !== 'ball' && (h.kind !== 'blast' || Math.hypot(h.x - p.x, h.y - p.y) < 1)), `${type}: 사람 자리에`);
-  }
+  // 사람 자리에 놓는 것은 멀리서도 시작한다. God Class 와 전면 장애는 화면 밖에 있으면 제 자리에서 나오는 것(탄 고리, 광선, 고리) 대신 원을 놓는다:
+  // 전면 장애는 어느 단계에서도, 옆으로 비켜 걷는 것만으로 공격을 멈추게 할 수 없다
+  for (const [type, phase] of [['god_class', 0], ['legacy_code', 0], ['spaghetti', 0], ['mainframe', 0], ['outage', 0], ['outage', 1], ['outage', 2]] as const)
+    for (const n of [0, 1]) {
+      const { w, p } = quiet(3, 28);
+      const e = foe(w, p, type, 200, 0, phase);
+      e.brain!.n = n;
+      tick(w, [e]);
+      assert.ok(w.hazards.length > 0, `${type} ${phase}`);
+      assert.ok(w.hazards.every((h) => ['blast', 'lane', 'pool'].includes(h.kind) && (h.kind !== 'blast' || Math.hypot(h.x - p.x, h.y - p.y) < 1)), `${type} ${phase}: 사람 자리에`);
+    }
 });
 
 test('시전자가 쓰러지면 아직 안 터진 구역이 사라지고 화면에도 알린다. 날아간 탄만 남는다', () => {

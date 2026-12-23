@@ -317,9 +317,12 @@ const outage: Attack = (world, e, brain, target, dist) => {
       stripes(world, e, target, { side: 3, reach: 200, delay: 15, power: 20, across: brain.n % 2 === 1 });
       pace(world, brain, 40, 82);
       break;
-    default: // 롤백 불가: 마주 보는 광선 둘 / 고리 두 겹
-      if (!near) return false;
-      if (brain.n % 2 === 0) {
+    default: // 롤백 불가: 마주 보는 광선 둘 / 고리 두 겹. 둘 다 보스에게서 나오니, 화면 밖에 있으면 첫 단계처럼 원이 온다
+      if (!near) {
+        if (!hasRoom(world, 4)) return false;
+        chase(world, e, target, { n: 4, r: 34, power: 20 });
+        pace(world, brain, 36, 76);
+      } else if (brain.n % 2 === 0) {
         beams(world, e, target, { beams: 2, len: 210, warn: 20, live: 86, power: 20 });
         pace(world, brain, 108, 116);
       } else {

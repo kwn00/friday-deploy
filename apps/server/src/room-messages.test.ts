@@ -87,9 +87,10 @@ test('상자 창: 보는 동안 월드가 멈추고, 그사이 뜬 선택지는 
   play(room, [conn], 5);
   assert.equal(room.world.solo, true);
   const p = room.world.players.get(conn.pid)!;
-  room.onOpened(conn); // 열린 상자가 없다
+  room.onOpened(conn, 0); // 열린 상자가 없다
   const open = (): void => {
     p.opening = CHEST_OPENING_SECONDS;
+    p.chestNo++;
     p.offers = ['coffee'];
     p.offerKind = 'up';
     p.offerTimer = 0;
@@ -108,11 +109,14 @@ test('상자 창: 보는 동안 월드가 멈추고, 그사이 뜬 선택지는 
   const still = peer.snaps.length;
   play(room, [conn], 40);
   assert.deepEqual([peer.snaps.length - still, peer.snaps.slice(still).every((s) => s.paused)], [2, true]);
-  room.onOpened(conn);
+  // 앞 상자를 닫으며 보낸 것이 이제야 왔다: 지금 창은 그대로다
+  room.onOpened(conn, 0);
+  assert.ok(p.opening > 0 && p.chestNo === 1);
+  room.onOpened(conn, 1);
   play(room, [conn], 1);
   assert.deepEqual(peer.of('levelup').map((m) => m.timeout), [20], '닫히자 선택지가 처음부터 센 시간으로 온다');
   assert.equal(room.onPick(conn, 0), true);
-  room.onOpened(conn);
+  room.onOpened(conn, 1);
   play(room, [conn], 1);
   assert.equal(room.world.tick, at + 1, '고르면 이어진다');
   // 알리지 않아도 시간이 지나면 저절로
@@ -148,7 +152,7 @@ test('상자 창을 보다가 메뉴를 열면 상자의 시간도 멈춘다. �
   room.onPause(conn, true);
   mock.timers.tick(10_000);
   assert.equal(p.opening, left);
-  room.onOpened(conn);
+  room.onOpened(conn, p.chestNo);
   assert.deepEqual([p.opening, peer.of('levelup').length], [0, 1]);
   room.onPause(conn, false);
   play(room, [conn], 1);
@@ -162,9 +166,9 @@ test('동료의 진화: 함께 하는 사람에게만 알린다. 연 사람에�
   const b = join(room, 'b');
   room.onStart(a.conn);
   play(room, [a.conn, b.conn], 2);
-  room.world.events.push({ type: 'chest', pid: a.conn.pid, items: ['debugger', 'coffee'], levels: [1, 3], heal: 0 });
+  room.world.events.push({ type: 'chest', pid: a.conn.pid, no: 1, items: ['debugger', 'coffee'], levels: [1, 3], pay: 0, heal: 0 });
   play(room, [a.conn, b.conn], 1);
-  assert.deepEqual([a.peer.of('chest'), b.peer.of('chest')], [[{ t: 'chest', items: ['debugger', 'coffee'], levels: [1, 3], heal: 0 }], []]);
+  assert.deepEqual([a.peer.of('chest'), b.peer.of('chest')], [[{ t: 'chest', no: 1, items: ['debugger', 'coffee'], levels: [1, 3], pay: 0, heal: 0 }], []]);
   assert.deepEqual([a.peer.of('evolved'), b.peer.of('evolved')], [[], [{ t: 'evolved', by: a.conn.pid, id: 'debugger' }]]);
   room.leave(a.conn);
   room.leave(b.conn);

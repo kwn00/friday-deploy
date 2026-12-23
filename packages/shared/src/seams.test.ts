@@ -92,8 +92,8 @@ test('결정 창: 레벨업과 같은 길로 고르고, 그동안 강화 선택�
 });
 
 test('opened: 싣는 값이 없는 메시지. 더 실어 보낸 것은 버린다', () => {
-  assert.deepEqual(parseClientMsg('{"t":"opened"}'), { t: 'opened' });
-  assert.deepEqual(parseClientMsg('{"t":"opened","items":["debugger"],"pid":3}'), { t: 'opened' });
+  assert.deepEqual(parseClientMsg('{"t":"opened","no":3,"items":["debugger"],"pid":3}'), { t: 'opened', no: 3 });
+  for (const no of ['', ',"no":-1', ',"no":1.5', ',"no":"1"', ',"no":1e9']) assert.equal(parseClientMsg(`{"t":"opened"${no}}`), null, no);
 });
 
 const shape = (h: Partial<HazardShape> & Pick<HazardShape, 'kind'>): HazardShape => ({ x: 0, y: 0, r: 10, a: 0, len: 0, ex: 0, born: 100, warn: 20, live: 1, ...h });

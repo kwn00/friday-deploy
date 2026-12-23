@@ -11,7 +11,7 @@ export const GAME_TAGLINE = '금요일 저녁 배포에서 살아남기';
  * 19 (0.9.0): 캐릭터 (hello.char, 대기실의 char 메시지, roster 의 char)
  * 20 (1.1.0): 스냅샷은 앞 장과 달라진 것만 보낸다 (스냅샷 형식 13), 진화한 무기 다섯을 무기 뒤에 붙여 패시브의 통신 번호가 밀렸다
  * 21 (1.2.0): 적의 예고 공격(스냅샷의 d), 고른 결정(me.adr), 쓰러진 동료 살리기의 게이지(p 줄의 맨 뒤) (스냅샷 형식 14).
- *   새 메시지 adr·ticket(서버)과 opened(화면), 판 끝(over)의 won·report. 적 셋과 필드 아이템 '원인'을 목록 뒤에 붙였다
+ *   새 메시지 adr·ticket(서버)과 opened(화면. chest 가 실어 준 상자 번호를 돌려보낸다), 판 끝(over)의 won·report. 적 셋과 필드 아이템 '원인'을 목록 뒤에 붙였다
  */
 export const PROTOCOL_VERSION = 21;
 
