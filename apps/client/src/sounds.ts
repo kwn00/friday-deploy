@@ -174,8 +174,8 @@ const SFX_DEFS = {
   /** 위험 구역이 내 가까이에 생김 (짧은 톡). 후반에는 1초에 몇 번이나 나므로 아주 짧고 작게 */
   hazardWarn: {
     tones: [
-      { wave: 'triangle', f: noteHz('E6'), dur: 0.035, vol: 0.13 },
-      { wave: 'triangle', f: noteHz('A6'), at: 0.03, dur: 0.03, vol: 0.09 },
+      { wave: 'triangle', f: noteHz('E6'), dur: 0.045, vol: 0.22 },
+      { wave: 'triangle', f: noteHz('A6'), at: 0.035, dur: 0.04, vol: 0.16 },
     ],
     gap: 120,
     voices: 2,
@@ -210,7 +210,7 @@ const SFX_DEFS = {
   },
   /** 전면 장애의 원인을 주움: 찾았다! (돋보기가 반짝하고, 보스가 한 방 먹는다) */
   cause: {
-    tones: [...seq('triangle', ['A5', 'E6', 'A6'], 0.055, 0.24, 0.3), { wave: 'sine', f: 180, to: 55, at: 0.16, dur: 0.3, vol: 0.34 }, { wave: 'noise', f: 900, at: 0.16, dur: 0.14, vol: 0.2 }],
+    tones: [...seq('triangle', ['A5', 'E6', 'A6'], 0.055, 0.24, 0.3), { wave: 'sine', f: 180, to: 55, at: 0.16, dur: 0.3, vol: 0.27 }, { wave: 'noise', f: 900, at: 0.16, dur: 0.14, vol: 0.2 }],
     gap: 300,
     voices: 1,
   },
@@ -414,13 +414,13 @@ const GAME_C: Part = {
   arp: CHORDS,
 };
 
-/** 큰 보스: 네 마디. 낮은 데서 맴돌며 쫓아온다 */
+/** 큰 보스: 네 마디. 낮은 데서 튀어 올라 반음씩 쫓아 내려온다 (D# 하나만 음계 밖: 지나가는 음이다) */
 const BOSS_PART: Part = {
   lead: [
-    'A4:2 A4 C5 A4:2 E5:2 D#5:2 D5:2 C5:2 A4:2',
-    'A4:2 A4 C5 A4:2 G5:2 F5:2 E5:2 C5:2 A4:2',
-    'F4:2 F4 A4 C5:2 F5:2 E5:2 C5:2 A4:2 C5:2',
-    'E4:2 E4 G#4 B4:2 E5:2 F5:2 E5:2 D5:2 B4:2',
+    'A4:2 A4 C5 A4:2 C5:2 E5:2 D#5:2 D5:2 C5:2',
+    'A4:2 A4 C5 E5:2 G5:2 A5:2 G5:2 E5:2 C5:2',
+    'F4:2 F4 A4 C5:2 E5:2 F5:2 C5:2 A4:2 C5:2',
+    'E4:2 E4 G#4 B4:2 D5:2 E5:2 F5:2 E5:2 B4:2',
   ].join(' '),
   bass: [gallop('A2', 'A2'), gallop('A2', 'G3'), gallop('F2', 'F2'), gallop('E2', 'E3')].join(' '),
   drums: 'k k h:2 s:2 k:2 k k h:2 s:2 h h '.repeat(4),

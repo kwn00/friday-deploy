@@ -75,6 +75,8 @@ const ARP_VOL = 0.03;
 const HIGH_VOL = 0.4;
 const TRIM_ARP = 0.94;
 const TRIM_HIGH = 0.93;
+/** 보스와 결전의 악절은 베이스와 북이 촘촘해서 조금 줄인다 */
+const TRIM_PART: Partial<Record<PartId, number>> = { boss: 0.84, finale: 0.9 };
 
 /** 한 칸(16분음표)을 낸다. step: 마디 안의 칸 (0~15) */
 export function playStep(ctx: BaseAudioContext, noise: AudioBuffer | null, bus: AudioNode, song: Song, bar: Bar, step: number, t: number): void {
@@ -83,7 +85,7 @@ export function playStep(ctx: BaseAudioContext, noise: AudioBuffer | null, bus: 
   const s = bar.bar * BAR_STEPS + step;
   const stepLen = 60 / bar.bpm / 4;
   const { layers, pitch } = bar;
-  const trim = (layers.arp ? TRIM_ARP : 1) * (layers.high ? TRIM_HIGH : 1);
+  const trim = (layers.arp ? TRIM_ARP : 1) * (layers.high ? TRIM_HIGH : 1) * (TRIM_PART[bar.part] ?? 1);
   const lead = part.lead.get(s);
   if (lead && layers.lead) {
     playLead(ctx, noise, tr.leadVoice, noteHz(lead.note) * pitch, t, lead.len * stepLen, tr.leadVol * trim, bus);
@@ -122,7 +124,7 @@ function playDrum(ctx: BaseAudioContext, noise: AudioBuffer | null, d: Drum, t: 
 
 /** 위태로울 때의 심장 소리 한 번 (쿵, 쿵). 60Hz 를 못 내는 작은 스피커를 위해 두 배 높은 소리를 조금 섞는다 */
 export function playHeart(ctx: BaseAudioContext, t: number, bus: AudioNode): void {
-  for (const [at, vol] of [[0, 0.3], [0.2, 0.2]] as const) {
+  for (const [at, vol] of [[0, 0.2], [0.2, 0.13]] as const) {
     playTone(ctx, null, { wave: 'sine', f: 66, to: 54, at, dur: 0.17, vol }, t, 1, 1, bus);
     playTone(ctx, null, { wave: 'triangle', f: 132, to: 100, at, dur: 0.1, vol: vol * 0.4 }, t, 1, 1, bus);
   }
