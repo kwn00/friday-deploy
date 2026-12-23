@@ -1217,6 +1217,10 @@
   .report {
     gap: 6px;
   }
+  /* 버튼 넷이 한 줄이라 다시 하기는 짧은 말만 */
+  .panel--over .btn__cmd {
+    display: none;
+  }
   /* 설정: 두 열로 여섯 줄이 스크롤 없이 */
   .panel.panel--settings {
     gap: 6px;
@@ -1238,14 +1242,11 @@
     display: none;
   }
 }
-/* 가로로 든 작은 휴대폰: 제목(Segmentation fault, 248px)이 왼쪽 열에 한 줄로, 네 버튼이 한 줄에 */
+/* 가로로 든 작은 휴대폰: 제목(Segmentation fault, 248px)이 왼쪽 열에 한 줄로 */
 @media (orientation: landscape) and (max-height: 480px) and (max-width: 767px) {
   .over__body:has(.report:not(.hidden)) {
     grid-template-columns: minmax(0, 256px) minmax(0, 1fr);
     column-gap: 12px;
-  }
-  .panel--over .btn__cmd {
-    display: none;
   }
 }
 
