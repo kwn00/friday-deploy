@@ -312,17 +312,24 @@ test('codec: 이어지는 장은 처음부터 보내는 장의 6분의 1보다 �
   let full = 0;
   let sent = 0;
   let zone = -1;
-  enc.encode(buildSnapshot(w, pid, zone)!);
+  // 방(room.ts)처럼 예고 공격은 한 번씩만 보낸다
+  const seen = new Set<number>();
+  const shot = (): Snapshot => {
+    const s = buildSnapshot(w, pid, zone, seen)!;
+    for (const row of s.d) seen.add(row[0]);
+    return s;
+  };
+  enc.encode(shot());
   for (let i = 0; i < 400; i++) {
     p.hp = maxHpOf(p);
     setInput(w, pid, Math.cos(i / 60), Math.sin(i / 60));
     step(w, DT);
-    const s = buildSnapshot(w, pid, zone)!;
+    const s = shot();
     zone = w.tick;
     full += encodeSnapshot(s).length;
     sent += enc.encode(s).length;
   }
-  const s = buildSnapshot(w, pid, zone)!;
+  const s = shot();
   assert.ok(s.e.length > 60 && s.g.length > 60, `적 ${s.e.length}, 경험치 ${s.g.length}`);
   assert.ok(sent < full / 6, `이어지는 장 ${sent} / 처음부터 ${full} = ${((sent / full) * 100).toFixed(0)}%`);
   // 월드가 멈추면 적 한 마리에 2비트만 든다 (자리의 차이 0, 0)

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  ADR_TIMES,
   BOARD_IDS,
   DEFAULT_STAGE,
   DT,
@@ -24,7 +25,10 @@ import {
   setInput,
   stageAt,
   step,
+  type ChestOdds,
+  type EnemyId,
   type StageId,
+  type World,
 } from './index';
 
 const tok = 'a'.repeat(24);
@@ -91,6 +95,57 @@ test('지하실은 어느 분에도 사무실보다 적이 적거나 무르지 �
     // 깨지는 테스트(lvHp)는 두 스테이지에 같이 나오므로 레벨 1 의 체력으로 견줘도 된다
     assert.ok(hpPerSecond('basement', m) >= hpPerSecond('office', m), `${m}분: 1초에 체력 ${hpPerSecond('basement', m).toFixed(0)} < 사무실 ${hpPerSecond('office', m).toFixed(0)}`);
   }
+});
+
+/** m 분이 시작되는 틱까지 돌린 월드 (1레벨, 무기 없음) */
+function atMinute(stage: StageId, m: number, seed = 21): World {
+  const w = createWorld(seed);
+  w.stage = stage;
+  const p = addPlayer(w, 'a');
+  p.up = {};
+  p.xpNext = 1e9;
+  p.hp = 1e9;
+  p.adrNo = ADR_TIMES.length; // 결정이 끼어들지 않게
+  w.itemCd = w.magnetCd = 1e9;
+  w.tick = Math.round((m * 60) / DT) - 1;
+  w.time = w.tick * DT;
+  w.wave = m - 1;
+  step(w, DT);
+  return w;
+}
+
+test('졸개는 5분부터 1분마다 질겨진다 (사무실 17%, 지하실 8%). 보스는 그대로다', () => {
+  assert.deepEqual(STAGE_IDS.map((id) => STAGES[id].growth), [0.17, 0.08]);
+  for (const id of STAGE_IDS) {
+    for (const m of [1, 5, 6, 13, 27]) {
+      const mult = 1 + STAGES[id].growth * Math.max(0, m - 5);
+      const mobs = atMinute(id, m).enemies.filter((e) => !ENEMIES[e.type].boss);
+      assert.ok(mobs.length > 0);
+      for (const e of mobs) assert.ok(Math.abs(e.hp - ENEMIES[e.type].hp * STAGES[id].hpMul * mult) < 1e-6 && e.hp === e.maxHp, `${id} ${m}분 ${e.type} ${e.hp}`);
+    }
+  }
+});
+
+test('후반 보스: 14분부터 체력 1.6배(모놀리스·메인프레임은 1.3배). 16~26분에는 짝수 분마다 보스가 더 온다 (보통의 0.96배, 가장 작은 상자)', () => {
+  const extra = { 16: 'legacy_code', 18: 'spaghetti', 20: 'monolith', 22: 'god_class', 24: 'y2k', 26: 'mainframe' } as Partial<Record<number, EnemyId>>;
+  for (const id of STAGE_IDS) {
+    for (let m = 1; m < 28; m++) {
+      const table = STAGES[id].waves[m]!.boss;
+      const want: [EnemyId, number, ChestOdds][] = [];
+      const hp = (t: EnemyId, mult: number): number => ENEMIES[t].hp * STAGES[id].hpMul * mult;
+      if (table) want.push([table.type, hp(table.type, m < 14 ? 1 : table.type === 'monolith' || table.type === 'mainframe' ? 1.3 : 1.6), table.chest]);
+      const more = extra[m];
+      if (more) want.push([more, hp(more, 0.96), [1, 0, 0, 0]]);
+      const got = atMinute(id, m).enemies.filter((e) => ENEMIES[e.type].boss);
+      assert.deepEqual(got.map((e) => [e.type, e.chest]), want.map(([t, , c]) => [t, c]), `${id} ${m}분`);
+      got.forEach((e, i) => assert.ok(Math.abs(e.hp - want[i]![1]) < 1e-6 && e.maxHp === e.hp, `${id} ${m}분 ${e.type} ${e.hp}`));
+    }
+  }
+});
+
+test('보스에 닿아서 다치는 양은 예고하고 때리는 공격보다 작다. 새 버그 셋은 웨이브 표에 섞이지 않는다', () => {
+  for (const t of ENEMY_IDS) if (ENEMIES[t].boss && !ENEMIES[t].killRes) assert.ok(ENEMIES[t].power <= 12, `${t} ${ENEMIES[t].power}`);
+  for (const id of STAGE_IDS) for (const w of STAGES[id].waves) for (const t of [...w.types, w.boss?.type]) assert.ok(t !== 'stack_trace' && t !== 'oom' && t !== 'outage');
 });
 
 test('hello.stage 와 stage 메시지: 목록 안의 정수만 받는다', () => {

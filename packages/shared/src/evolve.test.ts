@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  ADR_TIMES,
   CHARACTER_IDS,
   DND_HEAL_PER_BURN,
   DND_HEAL_PER_SECOND,
@@ -14,6 +15,7 @@ import {
   GRASS_STAGE_SECONDS,
   HACKATHON_BONUS_MAX,
   HACKATHON_BONUS_RATE,
+  EARLY_TIME,
   INVULN_SECONDS,
   MAX_GEMS,
   PASSIVE_IDS,
@@ -1155,6 +1157,9 @@ function guardUptime(up: Partial<Record<UpgradeId, number>>, seconds: number, ch
   const { w, p } = quietWorld(407);
   p.char = char;
   p.up = { ...up };
+  // 처음 3분은 맞은 뒤의 무적이 길다: 그 뒤의 규칙으로 잰다
+  w.tick = EARLY_TIME / DT;
+  p.adrNo = ADR_TIMES.length;
   let hurt = 0;
   let safe = 0;
   let longest = 0;
