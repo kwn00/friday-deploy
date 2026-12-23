@@ -115,7 +115,9 @@ export class ChestScreen {
     if (!solo) return this.showStrip(items, levels, msg.heal, now);
 
     const calm = calmNow();
-    this.play = new ChestPlay(items, this.host.seen, calm);
+    // 본 적이 있는지는 지금 묻는다: 다음 스냅샷이 오면 이번에 이룬 것도 도감에 적혀 있다
+    const known = new Set(items.filter((id) => this.host.seen(id)));
+    this.play = new ChestPlay(items, (id) => known.has(id), calm);
     this.evos = items.filter((id) => evolutionOf(id));
     this.icons = reelIcons(this.host.owned(), items);
     this.from = this.lastNow = now;

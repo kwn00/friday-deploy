@@ -1103,6 +1103,9 @@
     max-width: 560px;
     padding-block: 18px;
   }
+  .panel--over .btn:not(.btn--primary) {
+    flex: 1 1 0;
+  }
   .set,
   .set--range {
     column-gap: 14px;
