@@ -159,6 +159,8 @@ const input = new Input(el.canvas, () => {
   const covered = menuOpen || !el.levelup.classList.contains('hidden') || reconnecting || board.isOpen || notes.isOpen || codexScreen.isOpen || achvScreen.isOpen;
   return covered ? 'hold' : 'move';
 });
+// 여기까지 왔으면 게임 코드는 다 받았다: 이제 픽셀 글꼴을 받는다 (style.css 의 :root.pixel)
+document.documentElement.classList.add('pixel');
 const renderer = new Renderer(el.canvas, input);
 const minimap = new Minimap(el.minimap);
 // 계절·행사 테마 (색, 바닥, 눈, 캐릭터 장식, 타이틀 문구). 날짜로 고른다: packages/shared/src/theme.ts 의 THEME_SCHEDULE

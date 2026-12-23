@@ -53,6 +53,9 @@ const px = (v: string | undefined, what: string): number => {
   return Number(m[1]);
 };
 
+/** 줄 높이: 픽셀 글꼴이 또렷하게 px 로 적은 곳이 많다. 숫자만 적었으면 글자 크기의 배수 */
+const line = (v: string | undefined, font: number, what: string): number => (/^[\d.]+$/.test(v ?? '') ? Number(v) * font : px(v, what));
+
 const LOW_LANDSCAPE = '@media (orientation: landscape) and (max-height: 480px)';
 /** 세로가 모자란 화면의 타이틀과 대기실 (style.css 의 "세로가 모자란 화면"). 모두 함께 쓰는 것 · 세로 · 짧은 세로 · 가로 · 가로로 든 휴대폰 */
 const SHORT = '@media (max-height: 799px)';
@@ -192,11 +195,14 @@ test('화면: 세로가 모자란 화면의 타이틀은 360×640 과 568×320 �
   assert.deepEqual(kids, ['prompt', 'title-text', 'tagline-text', 'setup', 'picks', 'pick-desc', 'buttons', 'join', 'title__foot']);
 
   const top = rules();
-  const lh = Number(top.get('body')?.['line-height']);
+  const text = line(top.get('body')?.['line-height'], px(top.get(':root')?.['--fs'], '--fs'), 'body');
   const border = 2 * 2 * px(top.get(':root')?.['--px'], '--px');
-  const small = px(top.get('.picks__desc')?.['font-size'], '.picks__desc font-size') * lh;
+  const small = px(top.get('.picks__desc')?.['line-height'], '.picks__desc');
   // 캐릭터·스테이지 타일: 테두리와 안쪽 여백, 아이콘 한 줄, 사이, 이름 한 줄
-  const tile = Math.max(44, 4 + 2 * 4 + 18 + 2 + 11 * 1.2);
+  const tile = Math.max(44, 4 + 2 * 4 + px(top.get('.starter--stage .starter__icon')?.['font-size'], '아이콘') + 2 + px(top.get('.starter--stage .starter__name')?.['line-height'], '이름'));
+  // 로고의 줄 높이는 글꼴의 키(14/12)다
+  assert.equal(top.get('.logo')?.['line-height'], 'calc(14em / 12)');
+  const logo = (size: string | undefined): number => (px(size, '로고') * 14) / 12;
 
   const pt = rules(SHORT_PORTRAIT);
   const mb = (sel: string): number => px(pt.get(sel)?.['margin-bottom'], `${sel} margin-bottom`);
@@ -206,8 +212,8 @@ test('화면: 세로가 모자란 화면의 타이틀은 360×640 과 568×320 �
   assert.ok(row >= 44 && solo >= 44);
   const portrait =
     2 * 8 + border + (8 + 2) + // 화면과 패널의 둘레
-    11 * lh + (2 * 2 + 0.09 * 360 * 1.1) + (13 * lh + 2 * 8) + // ~/prod, 로고, 문구
-    (11 * lh + 4 + 44 + mb('.panel--title .field')) + // 닉네임
+    text + (2 * 2 + logo(rules('@media (min-width: 360px)').get('.logo')?.['font-size'])) + (text + 2 * 8) + // ~/prod, 로고, 문구
+    (text + 4 + 44 + mb('.panel--title .field')) + // 닉네임
     (44 + 2 * tile + 3 * mb('.panel--title .starter')) + // 고르기 셋
     (small + mb('.picks__desc')) +
     (solo + 2 * row + 2 * gap) + (px(pt.get('.panel--title .join')?.['margin-top'], '.join margin-top') + row) + 44;
@@ -216,8 +222,8 @@ test('화면: 세로가 모자란 화면의 타이틀은 360×640 과 568×320 �
   const ph = rules(PHONE_LANDSCAPE);
   const g = px(ph.get('.panel--title')?.['row-gap'], '.panel--title row-gap');
   const r = px(ph.get('.panel--title')?.['--row'], '--row');
-  // 둘레 · 빈 두 줄의 사이 · 로고(8vh) · 설명 줄(아래로 4px 겹친다) · 네 줄 · 맨 아래 줄
-  const landscape = 2 * 2 + border + 2 * g + 0.08 * 320 * 1.1 + g + (small - 4) + g + 4 * (r + g) + 44;
+  // 둘레 · 빈 두 줄의 사이 · 로고 · 설명 줄(아래로 4px 겹친다) · 네 줄 · 맨 아래 줄
+  const landscape = 2 * 2 + border + 2 * g + logo(ph.get('.panel--title .logo')?.['font-size']) + g + (small - 4) + g + 4 * (r + g) + 44;
   assert.ok(landscape <= 320 - 8, `568×320: ${landscape.toFixed(1)}px`);
 
   // 짧은 세로 화면의 줄인 크기도 손가락 크기(44px) 이상
@@ -227,19 +233,20 @@ test('화면: 세로가 모자란 화면의 타이틀은 360×640 과 568×320 �
 
 test('화면: 레벨업 카드 네 장이 모두 진화 안내 두 줄인 패시브여도 320×568 과 568×320 에 스크롤 없이 들어가는 높이다 (1.1.0)', () => {
   const top = rules();
-  const lh = Number(top.get('body')?.['line-height']);
+  const text = line(top.get('body')?.['line-height'], px(top.get(':root')?.['--fs'], '--fs'), 'body');
   const border = 2 * px(top.get(':root')?.['--px'], '--px');
   const pad = (v: string | undefined, what: string): number => px(v?.split(' ')[0], what);
-  const font = (sel: string): number => px(top.get(sel)?.['font-size'], `${sel} font-size`);
+  for (const sel of ['.offer__name', '.offer__desc', '.offer__evo', '.panel__sub']) assert.equal(top.get(sel)?.['font-size'], '12px', sel);
   // 카드: 테두리, 위아래 여백, 이름 줄, 설명 세 줄(320px 에서 가장 긴 패시브), 안내 두 줄, 줄 사이 3개. 폭 때문에 안내가 저마다 한 줄인지는 브라우저로 잰다
-  const card = (padding: number, desc: number, evo: number, lines: number): number => border + 2 * padding + font('.offer__name') * lh + lines * font('.offer__desc') * desc + 2 * font('.offer__evo') * evo + 3;
+  const card = (padding: number, desc: number, evo: number, lines: number): number => border + 2 * padding + text + lines * desc + 2 * evo + 3;
   const btn = px(top.get('.btn')?.['min-height'], '.btn');
 
   const p = rules('@media (orientation: portrait) and (max-height: 699px), (max-width: 479px) and (max-height: 699px)');
-  const title = (r: Map<string, Record<string, string>>): number => px(r.get('.panel--levelup .panel__title')?.['font-size'], '제목') * Number(r.get('.panel--levelup .panel__title')?.['line-height']);
+  const lines = (r: Map<string, Record<string, string>>, sel: string): number => px(r.get(sel)?.['line-height'], `${sel} line-height`);
+  const title = (r: Map<string, Record<string, string>>): number => lines(r, '.panel--levelup .panel__title');
   const portrait =
-    2 * pad(p.get('.panel--levelup')?.padding, '패널 여백') + 2 * border + title(p) + (font('.panel__sub') * lh + 2 + 6) +
-    4 * card(pad(p.get('.panel--levelup .offer')?.padding, '카드 여백'), Number(p.get('.panel--levelup .offer__desc')?.['line-height']), Number(p.get('.panel--levelup .offer__evo')?.['line-height']), 3) +
+    2 * pad(p.get('.panel--levelup')?.padding, '패널 여백') + 2 * border + title(p) + (text + 2 + 6) +
+    4 * card(pad(p.get('.panel--levelup .offer')?.padding, '카드 여백'), lines(p, '.panel--levelup .offer__desc'), lines(p, '.panel--levelup .offer__evo'), 3) +
     3 * px(p.get('.panel--levelup .offers')?.gap, '카드 사이') + 4 + btn;
   assert.ok(portrait <= 568 - 24, `320×568: ${portrait.toFixed(1)}px`);
   // 칸 수(무기 3/6 · 패시브 2/6)는 새로고침 버튼과 같은 줄에 (따로 한 줄을 쓰지 않는다)
@@ -247,8 +254,8 @@ test('화면: 레벨업 카드 네 장이 모두 진화 안내 두 줄인 패시
 
   const l = rules(LOW_LANDSCAPE);
   const landscape =
-    2 * pad(l.get('.panel--levelup')?.padding, '패널 여백') + 2 * border + title(l) + (font('.panel__sub') * lh + 1 + 4) +
-    2 * card(pad(l.get(".offers[data-n='4'] .offer")?.padding, '카드 여백'), Number(l.get(".offers[data-n='4'] .offer__desc")?.['line-height']), Number(top.get('.offer__evo')?.['line-height']), 3) +
+    2 * pad(l.get('.panel--levelup')?.padding, '패널 여백') + 2 * border + title(l) + (text + 1 + 4) +
+    2 * card(pad(l.get(".offers[data-n='4'] .offer")?.padding, '카드 여백'), lines(l, ".offers[data-n='4'] .offer__desc"), lines(l, ".offers[data-n='4'] .offer__evo"), 3) +
     px(l.get(".offers[data-n='4']")?.['row-gap'], '카드 사이');
   assert.ok(landscape <= 320 - 24, `568×320: ${landscape.toFixed(1)}px`);
 });
@@ -267,19 +274,20 @@ test('화면: 캐릭터·스테이지 이름이 320px 폭에서도 타일에 다
   assert.equal(top.get('.starter--stage .starter__tile')?.['flex-direction'], undefined);
   assert.equal([...CSS.matchAll(/flex-direction:\s*row/g)].length, 1);
   assert.equal(rules('@media (min-width: 768px) and (min-height: 800px)').get('.starter--stage .starter__tile')?.['flex-direction'], 'row');
-  // 이름표: 가장 긴 '스테이지' 네 글자 (한글은 한 글자가 최대 1em)
+  // 이름표: 가장 긴 '스테이지' 네 글자 (픽셀 글꼴의 한글은 꼭 1em, 기기의 글꼴은 그보다 넓지 않다)
   const em = Number(/^([\d.]+)em$/.exec(top.get('.starter__label')?.width ?? '')?.[1]);
   assert.ok(em >= 4, `이름표 폭 ${em}em`);
-  // 폭 320: 화면 둘레 8×2, 패널 테두리 4×2 와 안쪽 여백 14×2, 이름표와 사이 8, 타일 사이, 타일 테두리 2×2
+  // 폭 320: 화면 둘레 8×2, 패널 테두리 4×2 와 안쪽 여백, 이름표와 사이 8, 타일 사이, 타일 테두리 2×2
   const narrow = rules('@media (max-width: 359px)');
-  const label = em * px(narrow.get('.starter__label')?.['font-size'], '이름표 글자');
+  const side = px(narrow.get('.panel')?.['padding-inline'], '패널 여백');
+  const label = em * px(top.get('.starter__label')?.['font-size'], '이름표 글자');
   const gap = px(narrow.get('.starter--stage .starter__tiles')?.gap, '타일 사이');
   assert.equal(top.get('.starter--stage .starter__tile')?.padding, '4px 0');
   const size = px(top.get('.starter--stage .starter__name')?.['font-size'], '이름 글자');
-  const room = (n: number): number => (320 - 16 - 8 - 28 - label - 8 - gap * (n - 1)) / n - 4;
-  const width = (s: string): number => [...s].reduce((w, c) => w + (c === ' ' ? 0.6 : 1), 0) * size;
-  for (const id of CHARACTER_IDS) assert.ok(width(CHARACTERS[id].short) * 1.05 <= room(CHARACTER_IDS.length), `${CHARACTERS[id].short}: ${width(CHARACTERS[id].short)} / ${room(CHARACTER_IDS.length).toFixed(1)}px`);
-  for (const id of STAGE_IDS) assert.ok(width(STAGES[id].name) * 1.05 <= room(STAGE_IDS.length), STAGES[id].name);
+  const room = (n: number): number => (320 - 16 - 8 - 2 * side - label - 8 - gap * (n - 1)) / n - 4;
+  const width = (s: string): number => [...s].reduce((w, c) => w + (c === ' ' ? 0.5 : 1), 0) * size;
+  for (const id of CHARACTER_IDS) assert.ok(width(CHARACTERS[id].short) <= room(CHARACTER_IDS.length), `${CHARACTERS[id].short}: ${width(CHARACTERS[id].short)} / ${room(CHARACTER_IDS.length).toFixed(1)}px`);
+  for (const id of STAGE_IDS) assert.ok(width(STAGES[id].name) <= room(STAGE_IDS.length), STAGES[id].name);
 });
 
 test('화면: 잠긴 타일의 여는 방법이 보이는 자리가 어느 화면에나 있고, 화면 낭독기에도 전해진다', () => {

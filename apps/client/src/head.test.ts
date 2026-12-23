@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { build } from 'vite';
-import { assetsOf, isOurPage } from './saved-page';
+import { assetsOf, fontsOf, isOurPage } from './saved-page';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const pub = (name: string): Buffer => readFileSync(path.join(ROOT, 'public', name));
@@ -44,7 +44,10 @@ test('빌드: 서비스 워커가 알아보는 첫 화면이고, 미리보기 �
     // 여기서 걸리면 큰일이다: 서비스 워커가 새 화면을 남의 것으로 보고 옛 저장본만 보여 준다 (public/sw.js 의 isOurPage)
     assert.ok(isOurPage(html));
     const list = assetsOf(html);
-    assert.deepEqual(readdirSync(path.join(dir, 'assets')).filter((f) => !/\.(br|gz)$/.test(f)).sort(), list.map((a) => path.basename(a)).sort(), '첫 화면이 가리키는 것이 전부다 (저장본에 빠지는 파일이 없다)');
+    const fonts = list.filter((a) => a.endsWith('.css')).flatMap((a) => fontsOf(readFileSync(path.join(dir, a), 'utf8')));
+    assert.equal(fonts.length, 2, '보통체와 굵은체');
+    assert.ok(statSync(path.join(dir, 'fonts/OFL.txt')).size > 4000, '글꼴의 라이선스가 함께 나간다');
+    assert.deepEqual(readdirSync(path.join(dir, 'assets')).filter((f) => !/\.(br|gz)$/.test(f)).sort(), [...list, ...fonts].map((a) => path.basename(a)).sort(), '첫 화면과 그 CSS 가 가리키는 것이 전부다 (저장본에 빠지는 파일이 없다)');
     const meta = (p: string): string | undefined => new RegExp(`<meta (?:property|name)="${p}" content="([^"]*)"`).exec(html)?.[1];
     assert.match(meta('og:url') ?? '', /^https:\/\/[^/]+\/$/);
     assert.equal(meta('og:image'), `${meta('og:url')}share.png`);
