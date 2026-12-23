@@ -36,13 +36,13 @@ test('키보드로 고르기: 되풀이 입력과 브라우저 단축키는 받�
   for (const k of ['repeat', 'ctrlKey', 'metaKey', 'altKey'] as const) assert.equal(freshKey({ ...key, [k]: true }), false, k);
 });
 
-test('누르기 막기: 막는 동안 이어 누르면 그만큼 더 막고, 1초(결정은 1.5초)를 넘기지 않는다. 막지 않는 때의 누르기는 아무것도 바꾸지 않는다', () => {
+test('누르기 막기: 앞의 창에 바로 이어서 뜬 창에서 막는 동안 이어 누르면 그만큼 더 막고, 1초(결정은 1.5초)를 넘기지 않는다. 막지 않는 때의 누르기는 아무것도 바꾸지 않는다', () => {
   /** 창이 0 에 뜨고 gap 마다 누를 때, 처음으로 받아들여지는 누르기의 때 */
-  const picked = (gap: number, adr: boolean): number => {
+  const picked = (gap: number, adr: boolean, chain = true): number => {
     let ready = OFFER_GUARD_MS;
     for (let t = gap; ; t += gap) {
       if (t >= ready) return t;
-      ready = guardUntil(0, ready, t, adr);
+      ready = guardUntil(0, ready, t, adr, chain);
     }
   };
   for (const gap of [130, 170, 220, 300]) {
@@ -50,8 +50,10 @@ test('누르기 막기: 막는 동안 이어 누르면 그만큼 더 막고, 1�
     assert.ok(picked(gap, true) >= 1500 && picked(gap, true) < 1500 + gap, `결정 ${gap}: ${picked(gap, true)}`);
   }
   // 한 번 잘못 누른 것은 짧게만 늘고, 손을 뗐다가 고르는 사람은 기다리지 않는다
-  assert.equal(guardUntil(0, 400, 20, false), 400);
-  assert.equal(guardUntil(0, 400, 200, false), 550);
-  assert.equal(guardUntil(0, 400, 401, false), 400);
-  assert.equal(guardUntil(0, 400, 5000, true), 400);
+  assert.equal(guardUntil(0, 400, 20, false, true), 400);
+  assert.equal(guardUntil(0, 400, 200, false, true), 550);
+  assert.equal(guardUntil(0, 400, 401, false, true), 400);
+  assert.equal(guardUntil(0, 400, 5000, true, true), 400);
+  // 이어진 창이 아니면 언제나 0.4초: 막는 동안 몇 번을 눌렀어도 그다음 누르기는 받는다
+  for (const gap of [130, 170, 220, 300]) for (const adr of [false, true]) assert.ok(picked(gap, adr, false) < OFFER_GUARD_MS + gap, String(gap));
 });
