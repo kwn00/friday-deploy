@@ -853,16 +853,15 @@
   top: -16px;
   left: 50%;
   display: grid;
+  justify-content: center; /* 폭이 0 이라 칸(track)째로 가운데에 놓아야 한다. justify-items 만으로는 6px 오른쪽으로 밀려 마지막 칸에서 잘렸다 */
   justify-items: center;
   width: 0;
   line-height: 12px;
 }
-/* 마지막 칸(29분대)의 표시는 스크롤 칸의 끝에서 잘리지 않게 안쪽으로 붙인다 */
+/* 마지막 칸(29분대)은 칸의 오른쪽 끝에 맞춘다: 넘치면 결과 창이 옆으로 밀린다 */
 .pace__col:last-child .pace__marks {
-  right: 0;
-  left: auto;
-  justify-items: end;
-  width: auto;
+  left: 100%;
+  justify-content: end;
 }
 .pace__icon {
   font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', var(--font);
