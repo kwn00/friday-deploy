@@ -533,6 +533,7 @@ test('쿨다운을 줄이는 결정은 러버덕의 주기와 커밋 히스토�
 
 test('테스트 주도 개발: 맞으면 처음부터. 방패가 막은 것은 맞은 것이 아니다', () => {
   const { w, p } = quiet(29);
+  take(w, p, 'yolo'); // 결정이 하나라도 있으면 시간은 흐른다
   run(w, 30);
   take(w, p, 'tdd');
   assert.equal(p.adrState.noHit, 0, '고른 때부터 센다');
@@ -787,7 +788,9 @@ test('포크 폭탄: 버그를 잡은 스레드가 좌우 40도로 갈라진다.
   };
   const kids = (): number[] => w.shots.filter((s) => Math.abs(s.vy) > 1).map((s) => Math.round((Math.atan2(s.vy, s.vx) * 180) / Math.PI)).sort((a, b) => a - b);
   shoot();
-  tick(w, [enemy(1, p.x + 30, p.y, 10), enemy(2, p.x + 31, p.y, 10)]);
+  const two = [enemy(1, p.x + 24, p.y, 10), enemy(2, p.x + 26, p.y, 10)];
+  tick(w, two);
+  assert.ok(two.every((e) => e.hp <= 0));
   assert.deepEqual(kids(), [-40, 40], '둘을 잡아도 한 번만 갈라진다');
   assert.ok(w.shots.filter((s) => s.gen === 1).every((s) => s.dmg === 45 && s.pierce <= 3));
   shoot(2);
