@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import {
   DT,
   ENEMIES,
+  EARLY_INVULN,
+  EARLY_TIME,
   INVULN_SECONDS,
   MAX_ENEMIES_ALL,
   MAX_ENEMIES_REGULAR,
@@ -13,8 +15,10 @@ import {
   OPENING_START,
   OPENING_TIME,
   STAGE,
+  MONDAY_GRACE,
   STAGE_TIME,
   UPGRADES,
+  addHazard,
   addPlayer,
   buildSnapshot,
   createWorld,
@@ -114,9 +118,10 @@ test('경험치가 너무 많으면 (400개) 가장 먼 경험치를 새 경험�
   assert.ok(!w.gems.some((g) => g.x === p.x + 5000 + MAX_GEMS - 1), '가장 먼 것부터 없어진다');
 });
 
-test('맞는 방식 (뱀서): 닿아 있는 적 중 가장 센 한 대만 맞고 0.24초 무적. 많이 붙어도 그대로다', () => {
-  const run = (n: number): number => {
+test('맞는 방식 (뱀서): 닿아 있는 적 중 가장 센 한 대만 맞고 0.24초 무적. 많이 붙어도 그대로다. 처음 3분은 무적이 0.5초다', () => {
+  const run = (n: number, from: number): number => {
     const { w, p } = quiet(3);
+    w.tick = Math.round(from / DT);
     const crowd = Array.from({ length: n }, (_, i) => enemy(9100 + i, p.x + Math.cos(i) * 4, p.y + Math.sin(i) * 4, 'off_by_one'));
     for (let t = 0; t < 20; t++) {
       crowd.forEach((e, i) => {
@@ -128,9 +133,12 @@ test('맞는 방식 (뱀서): 닿아 있는 적 중 가장 센 한 대만 맞고
     }
     return 100 - p.hp;
   };
-  assert.equal(run(1), 40, 'Off-by-one(공격력 10) × 1초에 4대');
-  assert.equal(run(12), 40, '12마리가 붙어도 같다');
-  assert.equal(INVULN_SECONDS, 0.24);
+  assert.equal(run(1, EARLY_TIME), 40, 'Off-by-one(공격력 10) × 1초에 4대');
+  assert.equal(run(12, EARLY_TIME), 40, '12마리가 붙어도 같다');
+  // 1.2.0: 처음 온 사람이 버그 떼에 닿은 채로 까닭 모르고 쓰러지지 않게
+  assert.equal(run(12, 0), 20, '처음 3분: 1초에 2대');
+  assert.equal(run(1, EARLY_TIME - 2), 20, '3분 직전까지');
+  assert.deepEqual([INVULN_SECONDS, EARLY_INVULN, EARLY_TIME], [0.24, 0.5, 180]);
 });
 
 test('빠른 적(사신 420px/s)도 가만히 선 플레이어를 지나치지 않고 맞힌다', () => {
@@ -209,16 +217,25 @@ test('시작 직후에는 적이 천천히 늘어난다: 처음에는 최소의 
   assert.equal(w.enemies.length, STAGE[0]!.min);
 });
 
-test('30분이 되면 화면의 적이 모두 경험치 없이 사라지고, 1분마다 월요일 아침(사신)이 온다', () => {
+test('못 이기고 30분이 되면 화면의 적과 예고 공격이 모두 경험치 없이 사라지고, 6초 뒤부터 1분마다 월요일 아침(사신)이 온다', () => {
   const { w, p } = quiet(8);
   p.hp = 1e9;
   w.tick = 20 * STAGE_TIME - 1;
   w.time = w.tick * DT;
   w.wave = STAGE.length - 1;
   for (let i = 0; i < 50; i++) w.enemies.push(enemy(w.nextId++, p.x + 200, p.y, 'bug'));
-  const kills = p.kills;
+  addHazard(w, { kind: 'blast', x: p.x, y: p.y, r: 40, warn: 1, live: 1, power: 50 });
+  w.items.push({ id: w.nextId++, kind: 'cause', x: p.x + 90, y: p.y, ttl: Infinity });
+  const [kills, hp] = [p.kills, p.hp];
   step(w, DT);
-  assert.deepEqual(w.enemies.map((e) => e.type), ['monday']);
+  assert.equal(w.time, STAGE_TIME);
+  assert.deepEqual([w.enemies.length, w.hazards.length, w.items.length, p.hp], [0, 0, 0, hp], '숨 돌릴 틈');
+  while (w.time < STAGE_TIME + MONDAY_GRACE - DT * 1.5) {
+    step(w, DT);
+    assert.equal(w.enemies.length, 0, `${(w.time - STAGE_TIME).toFixed(2)}초: 아직 아무도 없다`);
+  }
+  step(w, DT);
+  assert.deepEqual(w.enemies.map((e) => e.type), ['monday'], '6초');
   assert.equal(p.kills, kills, '사라진 적은 처치로 세지 않는다');
   assert.equal(w.gems.length, 0);
   const reaper = w.enemies[0]!;
@@ -230,7 +247,7 @@ test('30분이 되면 화면의 적이 모두 경험치 없이 사라지고, 1�
   assert.equal(w.enemies.filter((e) => e.type === 'monday').length, 2, '1분 뒤 하나 더');
 });
 
-test('월요일 아침(사신)은 버틸 수 없는 끝이다: 코드 프리즈·keep-alive 최대에 방화벽·디버거·2단계 인증을 가진 60레벨도 30분 뒤 10초 안에 쓰러진다', () => {
+test('월요일 아침(사신)은 버틸 수 없는 끝이다: 코드 프리즈·keep-alive 최대에 방화벽·디버거·2단계 인증을 가진 60레벨도 온 지 10초 안에 쓰러진다', () => {
   // 예전에는 사신이 코드 프리즈에 얼어서(빙결 저항 1) 이 장비로 30분 뒤 1~6분을 더 버텼다
   // 시드 506~508: 진화한 방화벽·2단계 인증·코드 프리즈(1.1.0, 방패 5개와 회복)로도 마찬가지다
   for (const seed of [501, 502, 503, 506, 507, 508]) {
@@ -254,7 +271,7 @@ test('월요일 아침(사신)은 버틸 수 없는 끝이다: 코드 프리즈�
       }
     }
     assert.equal(p.alive, false, `시드 ${seed}: 1분 안에 쓰러진다`);
-    assert.ok(w.time - start < 10, `시드 ${seed}: 10초 안에 쓰러진다 (${(w.time - start).toFixed(2)}초)`);
+    assert.ok(w.time - start < MONDAY_GRACE + 10, `시드 ${seed}: 사신이 온 뒤 10초 안에 쓰러진다 (${(w.time - start).toFixed(2)}초)`);
     assert.equal(frozen, 0, '사신은 한 번도 얼지 않는다');
     assert.equal(weakened, 0, '방화벽에 맞아도 빙결 저항이 줄지 않는다');
   }
@@ -485,6 +502,7 @@ test('보물상자는 기본 단계보다 적게 나오지 않는다: 굴리는 
           calls = 0;
           w.items.push({ id: w.nextId++, kind: 'chest', x: p.x + 3, y: p.y, ttl: Infinity, chest: o });
           w.events.length = 0;
+          w.tick = 0; // 경우가 많아 몇 분이 지난다: 3분부터 저절로 나오는 적이 끼어들지 않게
           still(w);
           const ev = w.events.find((e) => e.type === 'chest');
           assert.ok(ev && ev.type === 'chest', '열렸다');

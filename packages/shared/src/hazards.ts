@@ -8,12 +8,13 @@
  * hazards.test.ts 가 패턴마다 네 캐릭터로 실제 시뮬레이션을 돌려 확인한다: 패턴이나 수치를 바꾸면 그 테스트가 먼저 안다
  */
 import { damage } from './combat';
-import { EARLY_INVULN, EARLY_TIME, INVULN_SECONDS, MAX_ENEMIES_ALL, PICK_INVULN_SECONDS, PLAYER_BASE_SPEED, TICK_RATE } from './constants';
+import { EARLY_INVULN, EARLY_TIME, INVULN_SECONDS, MAX_ENEMIES_ALL, PICK_INVULN_SECONDS, TICK_RATE } from './constants';
 import { ENEMIES, type EnemyId } from './content';
 import { FINALE_TIME } from './finale';
 import type { Snapshot } from './protocol';
 import { strike, type Blow } from './report';
 import { spawnEnemy, type Enemy, type Player, type World } from './sim';
+import { moveSpeedOf } from './stats';
 
 /**
  * 구역의 종류. 순서가 곧 통신에서 쓰는 번호다 (4비트, 16종까지): 뒤에만 붙인다. 지난 틱 k = 지금 틱 - born - warn (0 에 때리기 시작한다)
@@ -239,13 +240,16 @@ function pace(world: World, brain: Brain, rest: number, next: number): void {
   brain.next = world.tick + next;
 }
 
-const towards = (e: Enemy, p: Player): number => Math.atan2(p.y - e.y, p.x - e.x);
-/** 사람이 가는 쪽으로 seconds 초 앞 (기본 속도로. 서 있으면 그 자리) */
-const ahead = (p: Player, seconds: number): { x: number; y: number } => ({ x: p.x + p.dx * PLAYER_BASE_SPEED * seconds, y: p.y + p.dy * PLAYER_BASE_SPEED * seconds });
+const towards = (e: Enemy, p: { x: number; y: number }): number => Math.atan2(p.y - e.y, p.x - e.x);
+/** 지금 가는 대로 계속 가면 seconds 초 뒤에 있을 자리 (서 있으면 그 자리) */
+function ahead(p: Player, seconds: number): { x: number; y: number } {
+  const far = moveSpeedOf(p) * seconds;
+  return { x: p.x + p.dx * far, y: p.y + p.dy * far };
+}
 
-/** 돌진: 멈춰서 띠를 긋고, 띠를 따라 speed(px/s)로 달리고(think 가 몸을 옮긴다), rest 틱 쉰다 */
-function dash(world: World, e: Enemy, brain: Brain, target: Player, s: { r: number; len: number; speed: number; power: number; rest: number }): boolean {
-  const h = cast(world, e, { kind: 'lane', x: e.x, y: e.y, r: s.r, a: hazardByte(towards(e, target)), len: s.len, warn: warnFor(s.r), live: Math.max(2, Math.round((s.len / s.speed) * TICK_RATE)), power: s.power });
+/** 돌진: 멈춰서 at 쪽으로 띠를 긋고, 띠를 따라 speed(px/s)로 달리고(think 가 몸을 옮긴다), rest 틱 쉰다 */
+function dash(world: World, e: Enemy, brain: Brain, at: { x: number; y: number }, s: { r: number; len: number; speed: number; power: number; rest: number }): boolean {
+  const h = cast(world, e, { kind: 'lane', x: e.x, y: e.y, r: s.r, a: hazardByte(towards(e, at)), len: s.len, warn: warnFor(s.r), live: Math.max(2, Math.round((s.len / s.speed) * TICK_RATE)), power: s.power });
   if (!h) return false;
   brain.dash = h;
   brain.rest = world.tick + h.warn + h.live + s.rest;
@@ -258,9 +262,16 @@ function ring(world: World, e: Enemy, target: Player, s: { n: number; len: numbe
   for (let i = 0; i < s.n; i++) cast(world, e, { kind: 'ball', x: e.x, y: e.y, r: 5, a: hazardByte(a + (i / s.n) * TAU), len: s.len, warn: 14, live: s.live, power: s.power });
 }
 
-/** 가는 쪽 앞으로 이어지는 원 n 개: 0.45초(9틱)씩 늦게 터진다. 가던 대로 가면 차례로 밟는다 */
-function chase(world: World, e: Enemy, target: Player, s: { n: number; r: number; gap: number; power: number }): void {
-  for (let i = 0; i < s.n; i++) cast(world, e, { kind: 'blast', ...ahead(target, i * s.gap), r: s.r, warn: warnFor(s.r), delay: i * 9, live: 1, power: s.power });
+/**
+ * 원 n 개가 0.45초(9틱)씩 늦게 터진다. 첫 원은 발밑, 나머지는 가던 대로 가면 터질 때 딱 밟는 자리다:
+ * 서 있어도 맞고 곧게 가도 맞으니 길을 꺾어야 한다
+ */
+function chase(world: World, e: Enemy, target: Player, s: { n: number; r: number; power: number }): void {
+  const warn = warnFor(s.r);
+  for (let i = 0; i < s.n; i++) {
+    const delay = i * 9;
+    cast(world, e, { kind: 'blast', ...ahead(target, i === 0 ? 0 : (warn + delay) / TICK_RATE), r: s.r, warn, delay, live: 1, power: s.power });
+  }
 }
 
 /** 사람을 가운데 둔 줄 2 × side + 1 개(간격 52px). delay 틱 뒤에 반 칸 옮겨 한 번 더 온다: 줄 사이에 섰다가, 터지면 방금 터진 줄로 옮겨 선다 */
@@ -294,7 +305,7 @@ const outage: Attack = (world, e, brain, target, dist) => {
     case 0: // 알림 폭주: 가는 쪽 앞에 원 넷 / 탄 열 발. 화면 밖에 있으면 원만 온다
       if (brain.n % 2 === 0 || !near) {
         if (!hasRoom(world, 4)) return false;
-        chase(world, e, target, { n: 4, r: 34, gap: 0.5, power: 20 });
+        chase(world, e, target, { n: 4, r: 34, power: 20 });
         pace(world, brain, 36, 76);
       } else {
         ring(world, e, target, { n: 10, len: 280, live: 62, power: 14 });
@@ -322,10 +333,11 @@ const outage: Attack = (world, e, brain, target, dist) => {
 
 /** 생각하는 적과 그 공격. 여기에 없는 적은 걷기만 한다. 보스마다 읽는 법이 다르다 */
 const ATTACKS: Partial<Record<EnemyId, Attack>> = {
-  /** 급발진: 나를 보고 곧게 달려온다. 시간이 갈수록 이어서 두 번, 세 번 → 옆으로 비킨다 */
+  /** 급발진: 나를 보고 곧게 달려온다. 시간이 갈수록 이어서 두 번, 세 번이고, 이어지는 것은 내가 갈 자리를 노린다 → 옆으로 비키고, 다시 꺾는다 */
   boss_bug(world, e, brain, target, dist) {
     if (dist > 180 || !ready(world, e, target, 1)) return false;
-    if (!dash(world, e, brain, target, { r: 14, len: 150, speed: 300, power: 18, rest: 8 })) return false;
+    const at = brain.dashes === 0 ? target : ahead(target, warnFor(14) / TICK_RATE + dist / 300);
+    if (!dash(world, e, brain, at, { r: 14, len: 150, speed: 300, power: 18, rest: 8 })) return false;
     const minute = world.time / 60;
     if (++brain.dashes >= (minute < 8 ? 1 : minute < 17 ? 2 : 3)) {
       brain.dashes = 0;
@@ -339,7 +351,7 @@ const ATTACKS: Partial<Record<EnemyId, Attack>> = {
     if (dist > 230) return false;
     if (brain.n % 2 === 0 || !ready(world, e, target, 8)) {
       if (!hasRoom(world, 3)) return false;
-      chase(world, e, target, { n: 3, r: 32, gap: 0.55, power: 15 });
+      chase(world, e, target, { n: 3, r: 32, power: 15 });
       pace(world, brain, 30, 80);
     } else {
       ring(world, e, target, { n: 8, len: 260, live: 58, power: 10 });
@@ -351,7 +363,7 @@ const ATTACKS: Partial<Record<EnemyId, Attack>> = {
   /** 한 덩어리 배포: 크게 내리찍고(졸개도 다친다) 고리가 퍼진다 → 물러난 다음 빈틈에 선다 */
   monolith(world, e, brain, target, dist) {
     if (dist > 120 || !ready(world, e, target, 2)) return false;
-    const warn = warnFor(66 - 14);
+    const warn = warnFor(66);
     cast(world, e, { kind: 'blast', x: e.x, y: e.y, r: 66, warn, live: 1, power: 22, mob: 40 + 20 * (world.time / 60) });
     wave(world, e, { len: 240, warn, live: 48, power: 12 });
     pace(world, brain, 50, 120);
