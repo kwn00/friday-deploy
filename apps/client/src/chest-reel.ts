@@ -6,6 +6,7 @@
  * 더 많이 나올 뻔했다거나 아깝게 놓쳤다고 믿게 하는 연출은 하지 않는다.
  */
 import { CHEST_OPENING_SECONDS, UPGRADES, evolutionOf, upgradeText, type Evolution, type UpgradeId } from '@friday-deploy/shared';
+import { payPercent } from './chest';
 
 /** 도는 동안 아이콘을 바꾸는 간격, 첫 칸이 멈추는 때, 칸과 칸 사이 (ms) */
 export const SPIN_MS = 60;
@@ -16,8 +17,6 @@ export const PRESS_AFTER = 250;
 /** 함께 하기의 띠: 릴은 이 안에 모두 멈추고, 읽을 틈을 두고 사라진다 */
 export const STRIP_REEL = 1200;
 export const STRIP_SHOW = 3200;
-/** 올릴 것이 없어 체력만 채운 상자는 볼 것이 한 줄뿐이다: 누르지 않아도 닫힌다 */
-const HEAL_SHOW = 1800;
 /** 서버가 저절로 이어 가기(CHEST_OPENING_SECONDS) 전에 스스로 닫는다. 이만큼은 통신에 걸리는 시간으로 남긴다 */
 export const AUTO_CLOSE = CHEST_OPENING_SECONDS * 1000 - 400;
 
@@ -149,7 +148,6 @@ export class ChestPlay {
 
   /** 누르지 않았을 때 저절로 받는 때: 진화 장면이 있으면 그것까지 다 보이게 앞당긴다 */
   private autoAt(): number {
-    if (this.items.length === 0) return HEAL_SHOW;
     const scenes = this.evos.reduce((ms, id) => ms + evolvePlan(this.seen(id), this.calm).end, 0);
     return Math.max(this.settledAt + (this.evos.length > 0 ? 600 : PRESS_AFTER), AUTO_CLOSE - scenes);
   }
@@ -202,16 +200,21 @@ export class ChestPlay {
 
 /* ───────────── 문구 ───────────── */
 
-/** 창의 제목: 몇 개가 들었는지. 0 개면 체력만 채웠다 */
-export function chestTitle(n: number): string {
-  if (n === 0) return 'already up to date';
-  return n >= 5 ? '🎉 메이저 릴리즈!' : n >= 3 ? '📦 마이너 릴리즈!' : '🔧 패치 릴리즈';
-}
+/** 창의 제목: 몇 칸짜리 상자였는지 (강화와 야근 수당) */
+export const chestTitle = (n: number): string => (n >= 5 ? '🎉 메이저 릴리즈!' : n >= 3 ? '📦 마이너 릴리즈!' : '🔧 패치 릴리즈');
 
 const JOKES = ['0 vulnerabilities (아직은요)', 'peer dependency 경고 12개는 못 본 걸로', 'node_modules 가 조금 더 무거워졌다', 'README 는 읽지 않았다'] as const;
 
 /** 제목 아래의 농담 한 줄. rnd: 0 이상 1 미만 */
-export const chestJoke = (n: number, rnd: number): string => (n === 0 ? '체력을 가득 채웠어요' : JOKES[Math.min(JOKES.length - 1, Math.floor(rnd * JOKES.length))]!);
+export const chestJoke = (rnd: number): string => JOKES[Math.min(JOKES.length - 1, Math.floor(rnd * JOKES.length))]!;
+
+/** 빈 칸 대신 받은 것 (강화를 모두 마쳤다): 야근 수당과 찬 체력. 목록의 맨 아래에 적는다 */
+export function chestExtras(pay: number, heal: number): { name: string; step: string }[] {
+  const out: { name: string; step: string }[] = [];
+  if (pay > 0) out.push({ name: '💼 야근 수당', step: `피해량 +${payPercent(pay)}%` });
+  if (heal > 0) out.push({ name: '❤️ 체력', step: `+${Math.round(heal)}` });
+  return out;
+}
 
 /** 칸 하나의 설명: 무엇이 몇 단계에서 몇 단계가 됐는지, 그래서 무엇이 좋아졌는지 */
 export function chestRow(id: UpgradeId, level: number): { name: string; step: string; text: string } {
@@ -236,11 +239,12 @@ export function reelIcons(up: Partial<Record<UpgradeId, number>>, items: readonl
 export const reelIcon = (t: number, cell: number, count: number): number => (Math.floor(Math.max(0, t) / SPIN_MS) + cell * (count > 4 ? 2 : 1)) % Math.max(1, count);
 
 /** 화면 낭독기에 한 번에 읽어 줄 요약 */
-export function chestSpoken(items: readonly UpgradeId[], levels: readonly number[], heal: number): string {
+export function chestSpoken(items: readonly UpgradeId[], levels: readonly number[], pay: number, heal: number): string {
   const parts = items.map((id, i) => {
     const row = chestRow(id, levels[i] ?? 1);
     return `${row.name} ${row.step}`;
   });
-  if (heal > 0) parts.push(`체력 +${Math.round(heal)}`);
+  // 이모지는 읽어도 뜻이 없다
+  for (const e of chestExtras(pay, heal)) parts.push(`${e.name.replace(/^\S+ /, '')} ${e.step}`);
   return parts.join(', ');
 }

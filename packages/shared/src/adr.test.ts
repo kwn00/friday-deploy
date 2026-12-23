@@ -754,15 +754,37 @@ test('상자 창: 혼자 하는 판만 6초 멈춘다. 저절로 이어지고, �
   run(w, 0.15);
   assert.ok(w.tick > at && p.iframe > 0);
   assert.equal(Number(p.opening), 0);
-  // 올릴 것이 없어 체력만 채운 상자도 창을 보여 준다
-  const full = quiet(41, 1, { grep_r: 1 });
-  full.w.solo = true;
-  full.p.hp = 10;
-  assert.deepEqual(chest(full.w, full.p, 1), []);
-  assert.deepEqual([full.p.opening, full.p.hp], [6, maxHpOf(full.p)]);
+  assert.equal(p.chestNo, 1);
   const coop = quiet(42, 2, { regex: 1 });
   chest(coop.w, coop.p, 1);
   assert.deepEqual([coop.p.opening, coop.w.paused], [0, false]);
+});
+
+test('상자: 올릴 것이 없는 칸은 저마다 야근 수당이다. 강화가 하나도 없으면 창을 열지 않고(멈추지 않고) 알리기만 한다', () => {
+  const { w, p } = quiet(41, 1, { grep_r: 1 });
+  w.solo = true;
+  p.hp = 10;
+  const max = maxHpOf(p);
+  assert.deepEqual(chest(w, p, 3), []);
+  assert.deepEqual([p.opening, p.chestNo, p.hp, p.overtimePay], [0, 0, max, 5]);
+  assert.deepEqual(w.events, [{ type: 'refill', pid: p.id, hp: max - 10, chest: 5, overtimePay: 5 }]);
+  const at = w.tick;
+  tick(w);
+  assert.equal(w.tick, at + 1, '월드가 멈추지 않는다');
+  // 상한까지만
+  p.overtimePay = OVERTIME_PAY_MAX - 2;
+  chest(w, p, 3);
+  assert.deepEqual([p.overtimePay, w.events], [OVERTIME_PAY_MAX, [{ type: 'refill', pid: p.id, hp: 0, chest: 2, overtimePay: OVERTIME_PAY_MAX }]]);
+  // 다 받은 뒤에도 연 것은 알린다 (레벨업은 조용하다)
+  chest(w, p, 1);
+  assert.deepEqual([p.overtimePay, w.events], [OVERTIME_PAY_MAX, [{ type: 'refill', pid: p.id, hp: 0, chest: 0 }]]);
+  // 몇 칸은 강화이고 몇 칸이 비었으면: 창에 함께 보인다
+  const some = quiet(42, 1, { regex: 7, coffee: 4 });
+  some.w.solo = true;
+  assert.deepEqual(chest(some.w, some.p, 3).sort(), ['coffee', 'regex']);
+  const ev = some.w.events.find((e) => e.type === 'chest');
+  assert.ok(ev?.type === 'chest' && ev.pay === 3 && ev.no === 1);
+  assert.deepEqual([some.p.opening, some.p.overtimePay], [6, 3]);
 });
 
 test('상자와 결정이 같은 틱: 상자 창이 먼저고, 닫힌 뒤에 결정을 묻는다', () => {

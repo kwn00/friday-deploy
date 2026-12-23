@@ -111,15 +111,15 @@ test('운영 서버 직접 수정(저주): 가진 뒤에는 레벨업 선택지�
   tick(w, []);
   assert.equal(p.offers, null, '선택지가 뜨지 않는다');
   assert.ok(w.events.some((e) => e.type === 'refill'), '체력을 가득 채운다');
-  // 보물상자도 저주를 올리지 않고 체력을 채운다
+  // 보물상자도 저주를 올리지 않고 야근 수당을 주고 체력을 채운다
   full();
   p.hp = 10;
   w.items.push({ id: w.nextId++, kind: 'chest', x: p.x, y: p.y, ttl: Infinity, chest: [3, 0, 0, 0] });
   w.events.length = 0;
   tick(w, []);
   assert.equal(p.up.prod_hotfix, 1, '보물상자가 저주를 올리지 않는다');
-  const chest = w.events.find((e) => e.type === 'chest');
-  assert.ok(chest && chest.type === 'chest' && chest.items.length === 0 && chest.heal > 0, '대신 체력을 채운다');
+  const chest = w.events.find((e) => e.type === 'refill');
+  assert.ok(chest && chest.type === 'refill' && chest.chest === 5 && chest.hp > 0, '대신 야근 수당과 체력');
 });
 
 test('2단계 인증: 방패가 한 대를 막으면 둘레(48)의 버그를 때리고(Stack Overflow 를 받는다) 밀쳐 낸다. 방패가 없으면 반격도 없다', () => {

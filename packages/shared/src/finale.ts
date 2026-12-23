@@ -80,7 +80,8 @@ function appear(world: World, alive: readonly Player[]): void {
   const each = alive.map((p) => p.level * curseOf(p));
   e.hp = e.maxHp = ENEMIES.outage.hp * STAGES[world.stage].hpMul * ((1 - FINALE.coop) * Math.max(...each) + FINALE.coop * each.reduce((a, b) => a + b, 0));
   e.phase = 0;
-  e.chest = [1, 3, 10, 100];
+  // 언제나 다섯 칸: 가장 센 적의 상자가 보통 보스의 것과 같으면 싱겁다 (곧 판이 끝나므로 세지는 것은 거의 없다)
+  e.chest = [3, 0, 0, 0];
   world.finale = { ...newFinale(), at: world.time, cause: FINALE.cause.first };
 }
 

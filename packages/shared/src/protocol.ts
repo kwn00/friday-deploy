@@ -34,10 +34,11 @@ export type ClientMsg =
    */
   | { t: 'reroll'; level: number }
   /**
-   * 보물상자 창을 다 봤다 (1.2.0, 혼자 하는 판): 멈춰 둔 월드를 바로 이어 달라는 뜻이다. 싣는 값이 없다.
+   * 보물상자 창을 다 봤다 (1.2.0, 혼자 하는 판): 멈춰 둔 월드를 바로 이어 달라는 뜻이다.
+   * no: 그 상자의 번호 (서버가 chest 의 no 에 실어 준 값 그대로). 늦게 도착한 것이 그사이 열린 다음 상자의 창을 닫지 않게 한다 (서버는 자기 값과 같을 때만 받는다).
    * 보내지 않아도 CHEST_OPENING_SECONDS 뒤에 저절로 이어진다. 열린 상자가 없을 때 온 것은 서버가 조용히 무시한다 (늦게 왔거나 두 번 누른 것)
    */
-  | { t: 'opened' }
+  | { t: 'opened'; no: number }
   /** 페어 방의 호스트가 대기실에서 게임을 시작한다. */
   | { t: 'start' }
   /**
@@ -404,10 +405,10 @@ export type ServerMsg =
   | AdrMsg
   | TicketMsg
   /**
-   * 보물상자를 열었다: 한 단계씩 오른 것들 (같은 것이 여러 번 있을 수 있다)과 저마다 오른 뒤의 단계 (items 와 같은 차례. 진화는 1),
-   * 올릴 것이 없어 대신 찬 체력 (가득 채운 양)
+   * 보물상자를 열었다 (강화가 하나라도 든 것. 빈 상자는 refill 로 알린다). no: 이번 판에 연 몇 번째 상자인지 (다 봤다고 알릴 때 돌려보낸다). 한 단계씩 오른 것들 (같은 것이 여러 번 있을 수 있다)과 저마다 오른 뒤의 단계 (items 와 같은 차례. 진화는 1),
+   * 올릴 것이 모자라 빈 칸 대신 받은 야근 수당의 횟수(pay)와 그때 찬 체력 (가득 채운 양)
    */
-  | { t: 'chest'; items: UpgradeId[]; levels: number[]; heal: number }
+  | { t: 'chest'; no: number; items: UpgradeId[]; levels: number[]; pay: number; heal: number }
   /** 동료가 보물상자에서 무기를 진화시켰다 (1.2.0, 함께 하기. 화면의 축하용): 누가(플레이어 id), 무엇으로. 나 자신의 것은 chest 로만 온다 */
   | { t: 'evolved'; by: number; id: WeaponId }
   /**
@@ -416,10 +417,11 @@ export type ServerMsg =
    */
   | { t: 'magnet'; by: number; gems: number }
   /**
-   * 강화를 모두 마친 뒤 레벨업했다: 체력을 가득 채운 양(hp)과, 이번에 야근 수당을 받았으면 지금까지 받은 횟수(overtimePay).
+   * 강화를 모두 마친 뒤 레벨업했거나 보물상자를 열었다: 체력을 가득 채운 양(hp)과, 이번에 야근 수당을 받았으면 지금까지 받은 횟수(overtimePay).
+   * chest: 보물상자면 이번에 받은 수당의 횟수 (수당을 다 받은 뒤면 0). 레벨업이면 없다 (한 번에 하나다).
    * 화면의 알림용이다 (체력과 수당 횟수는 스냅샷이 보낸다)
    */
-  | { t: 'refill'; hp: number; overtimePay?: number }
+  | { t: 'refill'; hp: number; overtimePay?: number; chest?: number }
   /**
    * stage: 이 판의 스테이지. 자리를 비운 사이 끝난 판의 결과는 사람 목록(roster)보다 먼저 가고, 그 목록에는 이미 다음 판의 스테이지가 있을 수 있다.
    * place: 이번 판이 순위표에 올랐을 때의 순위 (오르지 못했으면 없음).
@@ -565,7 +567,8 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       return { t: 'reroll', level: o.level };
     }
     case 'opened':
-      return { t: 'opened' };
+      if (!isInt(o.no, 0, 1_000_000)) return null;
+      return { t: 'opened', no: o.no };
     case 'start':
       return { t: 'start' };
     case 'starter': {

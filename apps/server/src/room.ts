@@ -474,11 +474,11 @@ export class Room {
   }
 
   /**
-   * 보물상자 창을 다 봤다 (혼자 하는 판): 멈춰 둔 월드를 이어 간다. 열린 창이 없을 때 온 것(늦게 왔거나, 두 번 왔거나, 함께 하는 판)은
-   * 조용히 넘긴다: 위반이 아니고, 방치된 방을 붙잡아 두는 '활동'으로도 세지 않는다
+   * 보물상자 창을 다 봤다 (혼자 하는 판): 멈춰 둔 월드를 이어 간다. 열린 창이 없을 때 온 것(늦게 왔거나, 두 번 왔거나, 함께 하는 판)과
+   * 지금 열린 상자의 것이 아닌 것(no 가 다르다: 앞 상자를 닫으며 보낸 것이 늦게 왔다)은 조용히 넘긴다: 위반이 아니고, 방치된 방을 붙잡아 두는 '활동'으로도 세지 않는다
    */
-  onOpened(conn: Conn): void {
-    if (this.conns.get(conn.pid) !== conn || !closeChest(this.world, conn.pid)) return;
+  onOpened(conn: Conn, no: number): void {
+    if (this.conns.get(conn.pid) !== conn || this.world.players.get(conn.pid)?.chestNo !== no || !closeChest(this.world, conn.pid)) return;
     const now = Date.now();
     if (this.started) this.lastActivity = now;
     this.active(conn, now);
@@ -682,7 +682,7 @@ export class Room {
       } else if (ev.type === 'chest') {
         // 보물상자: 연 사람에게만 무엇이 올랐는지 알려 준다 (끊겨 있으면 다음 스냅샷의 강화 단계로 알 수 있다)
         const conn = this.conns.get(ev.pid);
-        if (conn) this.send(conn, { t: 'chest', items: ev.items, levels: ev.levels, heal: ev.heal });
+        if (conn) this.send(conn, { t: 'chest', no: ev.no, items: ev.items, levels: ev.levels, pay: ev.pay, heal: ev.heal });
         // 진화는 동료들에게도 알린다 (드물고 큰 일이다. 스냅샷에는 남의 강화가 실리지 않아 화면이 스스로 알 수 없다)
         for (const id of ev.items) if (isWeapon(id) && evolutionOf(id)) for (const c of this.conns.values()) if (c !== conn) this.send(c, { t: 'evolved', by: ev.pid, id });
       } else if (ev.type === 'magnet') {
@@ -690,9 +690,10 @@ export class Room {
         // 화면의 알림용이다: 끌어당기는 것은 서버가 하고, 끊겨 있으면 보내지 않는다 (send 가 열린 연결에만 보낸다)
         for (const conn of this.conns.values()) this.send(conn, { t: 'magnet', by: ev.pid, gems: ev.gems });
       } else if (ev.type === 'refill') {
-        // 강화를 모두 마친 뒤의 레벨업으로 체력이 가득 찬 사람에게만 (화면의 알림용. 체력은 스냅샷이 보낸다)
+        // 강화를 모두 마친 뒤의 레벨업이나 보물상자로 야근 수당을 받고 체력이 가득 찬 사람에게만 (화면의 알림용. 체력은 스냅샷이 보낸다)
         const conn = this.conns.get(ev.pid);
-        if (conn) this.send(conn, ev.overtimePay !== undefined ? { t: 'refill', hp: ev.hp, overtimePay: ev.overtimePay } : { t: 'refill', hp: ev.hp });
+        const { hp, overtimePay, chest } = ev;
+        if (conn) this.send(conn, { t: 'refill', hp, ...(overtimePay !== undefined ? { overtimePay } : {}), ...(chest !== undefined ? { chest } : {}) });
       } else if (ev.type === 'over') {
         this.finish();
         return true;
