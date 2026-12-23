@@ -21,6 +21,12 @@ test('스테이지 고르기: 후보마다 번호·아이콘·이름·설명이 
   assert.equal(stageLocked(DEFAULT_STAGE), false, '첫 스테이지는 늘 열려 있다');
 });
 
+test('스테이지 고르기: 최고 기록이 있으면 설명 대신 그것을 보인다 (1.2.0)', () => {
+  assert.equal(stageLine('office', '내 최고 12:34 · 1,234마리'), '🏁 내 최고 12:34 · 1,234마리');
+  assert.equal(stageBrief('basement', '내 최고 12:34 · 1,234마리'), '🕯️ 레거시 지하실 · 내 최고 12:34 · 1,234마리');
+  assert.equal(stageLine('office', null), STAGES.office.blurb);
+});
+
 test('스테이지 고르기 (0.9.0): 처음 진행에서는 지하실이 잠겨 있고 여는 방법을 보인다. 잠긴 것을 기억했으면 첫 스테이지', () => {
   const p = emptyProgress();
   const basement = stageOptions(p).find((o) => o.id === 'basement')!;

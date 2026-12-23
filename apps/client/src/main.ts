@@ -41,7 +41,7 @@ import { Sound } from './audio';
 import { magnetPeerText, magnetText, noticeRank, refillText } from './alerts';
 import { Toasts, type ToastFn, type ToastKind, type ToastOptions } from './toasts';
 import { STAMP_MS, stampCard } from './adr-screen';
-import { BEST_KEY, goalsOf, noteBest, type Goal } from './best';
+import { BEST_KEY, bestLine, goalsOf, noteBest, type Goal } from './best';
 import { BossCard } from './boss-card';
 import { chestText, type ChestMsg } from './chest';
 import { ChestScreen } from './chest-screen';
@@ -534,6 +534,7 @@ function setPhase(next: Phase): void {
     pausedSince = 0;
   }
   if (next === 'over') guardResult();
+  if (next === 'title') showTitleBest();
   el.solo.disabled = el.create.disabled = el.join.disabled = next === 'connecting';
   offerReload();
 }
@@ -1299,14 +1300,21 @@ function showStagePicker(p: StagePicker, id: StageId): void {
     if (on && !radio.checked) radio.checked = true;
     radio.parentElement?.classList.toggle('starter__tile--on', on);
   }
-  if (p.desc) p.desc.textContent = stageLine(id);
+  if (p.desc) p.desc.textContent = stageLine(id, bestLine(store.get(BEST_KEY), id));
+}
+
+/** 첫 화면에 왔다: 고른 스테이지의 최고 기록이 있으면 설명 줄에. 세로가 모자란 화면은 한 줄뿐인 자리에 (무엇이든 고르면 그 설명으로 바뀐다) */
+function showTitleBest(): void {
+  showStagePicker(titleStage, myStage);
+  const best = bestLine(store.get(BEST_KEY), myStage);
+  if (best) el.pickDesc.textContent = stageBrief(myStage, best);
 }
 
 function chooseStage(id: StageId): void {
   myStage = id;
   store.set(STAGE_STORE, id);
   showStagePicker(titleStage, id);
-  el.pickDesc.textContent = stageBrief(id);
+  el.pickDesc.textContent = stageBrief(id, bestLine(store.get(BEST_KEY), id));
 }
 
 let titleStage = buildStagePicker('stage-title', chooseStage);
@@ -1318,7 +1326,7 @@ function pickLobbyStage(id: StageId): void {
   net.sendStage(stageIndex(id));
 }
 let lobbyStage = buildStagePicker('stage-lobby', pickLobbyStage, lobbySay);
-showStagePicker(titleStage, myStage);
+showTitleBest();
 
 /* ───────────── 캐릭터 (0.9.0) ─────────────
  * 타이틀(시작 무기 아래)과 대기실에서 고른다. 서버에는 번호만 보낸다 (hello.char, 대기실의 char).

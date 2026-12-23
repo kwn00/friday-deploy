@@ -2,7 +2,7 @@ import { ADR_TIMES, ENEMIES, FINALE_TIME, STAGES, STAGE_TIME, TICKET_FIRST, boar
 import type { AchievementId, NextGoal } from './achievements';
 
 /**
- * 이 브라우저의 내 최고 기록과, 그것으로 정하는 결과 화면의 다음 목표 (1.2.0): localStorage 'best' = {"v":1,"solo-office":{time,kills,level}, ...}.
+ * 이 브라우저의 내 최고 기록과, 그것으로 정하는 결과 화면의 다음 목표, 첫 화면의 최고 기록 한 줄 (1.2.0): localStorage 'best' = {"v":1,"solo-office":{time,kills,level}, ...}.
  * 견주는 규칙은 순위표와 같다 (버틴 시간은 30분까지만 세고, 30분을 버틴 판끼리는 처치 수. leaderboard.ts 의 compareRuns).
  * 서버로 보내지 않고, 판과 순위표에는 아무 영향이 없다.
  * 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다).
@@ -28,6 +28,17 @@ function bestOf(v: unknown): Best | null {
 /** 저장되는 이름: 스테이지를 늘 적는다 ('solo-office'). 순위표의 이름은 첫 스테이지면 스테이지를 뺀 것이라 그대로 쓰지 않는다 */
 const slotOf = (board: BoardId): string => `${boardKind(board)}-${boardStage(board)}`;
 
+/** 저장된 값 전체. 망가졌거나 모르는 형식이면 빈 것 */
+function readAll(raw: string | null): Record<string, unknown> {
+  try {
+    const o: unknown = JSON.parse(raw ?? 'null');
+    if (typeof o === 'object' && o !== null && !Array.isArray(o) && (o as { v?: unknown }).v === FORMAT) return o as Record<string, unknown>;
+  } catch {
+    /* 망가진 값 */
+  }
+  return {};
+}
+
 /** 0 보다 크면 a 가 낫다 (순위표와 같은 규칙) */
 export function compareBest(a: Best, b: Best): number {
   const cleared = a.time >= STAGE_TIME && b.time >= STAGE_TIME;
@@ -41,18 +52,23 @@ export function compareBest(a: Best, b: Best): number {
  * 망가졌거나 모르는 형식이면 처음부터. 다른 스테이지의 기록과, 모르는 칸은 그대로 둔다 (새 스테이지가 있는 버전에서 돌아와도 지워지지 않게)
  */
 export function noteBest(raw: string | null, board: BoardId, run: Best): { best: Best | null; save: string | null } {
-  let all: Record<string, unknown> = {};
-  try {
-    const o: unknown = JSON.parse(raw ?? 'null');
-    if (typeof o === 'object' && o !== null && !Array.isArray(o) && (o as { v?: unknown }).v === FORMAT) all = o as Record<string, unknown>;
-  } catch {
-    /* 망가진 값 */
-  }
+  const all = readAll(raw);
   if (!isBoardId(board)) return { best: null, save: null };
   const best = bestOf(all[slotOf(board)]);
   const mine = bestOf(run);
   if (!mine || (best && compareBest(mine, best) <= 0)) return { best, save: null };
   return { best, save: JSON.stringify({ ...all, v: FORMAT, [slotOf(board)]: mine }) };
+}
+
+/**
+ * 첫 화면에 보일 그 스테이지의 혼자 하기 최고: '내 최고 12:34 · 1,234마리'. 없거나 망가졌거나 1분도 못 버틴 것이면 null (그때는 스테이지 설명을 보인다).
+ * 같은 스테이지의 함께 하기 기록도 있으면 어느 쪽인지 적는다: 함께 30분을 버틴 사람에게 '내 최고 03:00' 이라고 하지 않게
+ */
+export function bestLine(raw: string | null, stage: StageId): string | null {
+  const all = readAll(raw);
+  const solo = bestOf(all[`solo-${stage}`]);
+  if (!solo || solo.time < 60) return null;
+  return `${bestOf(all[`coop-${stage}`]) ? '혼자' : '내'} 최고 ${clock(solo.time)} · ${comma(solo.kills)}마리`;
 }
 
 /** '1분 20초', '45초' */
