@@ -1,4 +1,4 @@
-import { TICKET_STEPS, type Snapshot, type TicketMsg } from '@friday-deploy/shared';
+import { GUARD_SECONDS, TICKET_STEPS, type Snapshot, type TicketMsg } from '@friday-deploy/shared';
 import type { Mark, WorldLayer, WorldView } from './layers';
 import type { SfxId } from './sounds';
 import { bake, labelSprite, upscale, type Sprite } from './sprites';
@@ -24,6 +24,8 @@ const DARK = '#11111b';
 const LATE = '#f9e2af';
 /** 남은 시간이 이만큼(초) 아래면 노랗게 깜빡인다 */
 const HURRY = 10;
+/** 서버 지키기의 글이 놓이는 높이: 원의 가운데에서 위로 (논리 픽셀) */
+const GUARD_WORD = -38;
 /** 진행 고리가 새 값으로 따라가는 빠르기 (초) */
 const EASE = 0.18;
 /** 자리를 들렀거나 해냈을 때 퍼지는 고리 (ms) */
@@ -148,6 +150,14 @@ export class TicketView implements WorldLayer {
     return this.until === null || this.time === null ? (this.cur?.left ?? 0) : Math.max(0, Math.ceil(this.until - this.time));
   }
 
+  /** 자리에 적는 글: 남은 시간. 서버 지키기에서 서 있거나 채워 둔 것이 있으면 앞으로 더 서 있을 시간 (알림의 '8초', 차오르는 고리와 같은 말. 시간이 얼마 없으면 밖에서는 남은 시간) */
+  private wordAt(v: WorldView, s: Spot, left: number, hurry: boolean): string {
+    const t = this.cur!;
+    const inside = Math.hypot(v.cx - s.x, v.cy - s.y) <= t.r;
+    if (t.kind !== 'guard' || (!inside && (t.got === 0 || hurry))) return `${left}초`;
+    return `앞으로 ${Math.max(1, Math.ceil((1 - this.goal(t)) * GUARD_SECONDS))}초`;
+  }
+
   private pulse(x: number, y: number, r: number, at: number, color: string): void {
     this.pulses.push({ x, y, r, at, color });
   }
@@ -194,8 +204,8 @@ export class TicketView implements WorldLayer {
         if (this.cur.kind === 'guard') {
           if (this.shown > 0.004) this.drawProgress(ctx, X, Y, R, S);
         } else if (s.open) this.drawBeam(v, X, Y, S, s.i, color);
-        // 원 안에 선 캐릭터의 발밑, 작은 원은 테두리 바로 아래에
-        if (s.open) drawWord(ctx, `${left}초`, color, X, Y + (this.cur.kind === 'guard' ? 14 : this.cur.r + 3) * S, S);
+        // 서버 그림의 위(가운데에 서도 얼굴과 이름을 덮지 않게), 작은 원은 테두리 바로 아래에
+        if (s.open) drawWord(ctx, this.wordAt(v, s, left, hurry), color, X, Y + (this.cur.kind === 'guard' ? GUARD_WORD : this.cur.r + 3) * S, S);
       }
       ctx.restore();
     }
