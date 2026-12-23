@@ -572,6 +572,7 @@ function startGuide(): void {
   firstRun = !guide.done && progress.a.size === 0;
   dangerTip = new DangerTip(store.get(DANGER_DONE_KEY) === '1');
   toldReady.clear();
+  pizzaTold = false;
   achvAt = -Infinity;
   myLevel = 1;
   myXp = 0;
@@ -677,6 +678,7 @@ function updateHud(s: Snapshot): void {
     el.loadout.replaceChildren(...groups);
   }
   noticeItems(s);
+  tellPizza(s);
 }
 
 /* ───────────── 아이템 알림 ───────────── */
@@ -763,6 +765,7 @@ function noticeItems(s: Snapshot): void {
     // 화면 밖에 놓였으면 화면 가장자리에 표시가 뜬다 (미니맵을 꺼 둬도). 화면 안이면 그대로 보인다
     const { w, h } = renderer.viewSize;
     const away = Math.abs(freshAt[0]! - s.view[0]) > w / 2 || Math.abs(freshAt[1]! - s.view[1]) > h / 2;
+    if (fresh === 'heal') pizzaTold = true;
     toast(`${FIELD_ITEMS[fresh].icon} ${ITEM_DROPPED[fresh]}${away ? ' · 화면 끝 화살표를 따라가요' : ''}`, 'item', fresh === 'cause' ? { pinned: true, key: 'cause' } : {});
   }
   // 30분: 화면의 버그가 모두 사라지고 1분마다 월요일 아침(닿으면 바로 쓰러진다)이 온다. 그 순간 한 번 알린다
@@ -774,10 +777,21 @@ function noticeItems(s: Snapshot): void {
   }
 }
 
+/** 첫 판에서 버그가 떨어뜨린 피자를 이미 알렸는지 (판을 시작할 때 startGuide 가 되돌린다) */
+let pizzaTold = false;
+/** 첫 판에서 체력이 깎여 있을 때 피자가 처음 화면에 들어오면 한 번: 그림만으로는 무엇에 좋은지 모른다 (가득 차 있으면 주워지지도 않는다) */
+function tellPizza(s: Snapshot): void {
+  if (!firstRun || pizzaTold || phase !== 'playing' || !s.me.alive || s.me.hp >= s.me.maxHp) return;
+  const { w, h } = renderer.viewSize;
+  if (!s.h.some((p) => Math.abs(p[1] - s.view[0]) < w / 2 && Math.abs(p[2] - s.view[1]) < h / 2)) return;
+  pizzaTold = true;
+  toast('🍕 피자를 주우면 체력이 차요');
+}
+
 /** 아이템이 놓였을 때의 문구 (이름마다 조사가 달라서 통째로 적는다) */
 const ITEM_DROPPED: Record<FieldItemKind, string> = {
-  heal: '야근 피자가 떨어졌어요',
-  levelup: 'LGTM 이 떨어졌어요',
+  heal: '야근 피자가 떨어졌어요! 주우면 체력이 차요',
+  levelup: 'LGTM 이 떨어졌어요! 주우면 레벨 업',
   revive: '백업이 떨어졌어요!',
   chest: '보물상자가 떨어졌어요! 닿으면 열려요',
   magnet: '자석이 떨어졌어요! 주우면 경험치가 모두 끌려와요',

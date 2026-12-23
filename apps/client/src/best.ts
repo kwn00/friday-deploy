@@ -101,8 +101,9 @@ const adrName = (n: number): string => `${n === ADR_TIMES.length ? '마지막' :
  */
 export function milestone(stage: StageId, time: number, done: ReadonlySet<AchievementId>): Next | null {
   const list: [number, string][] = [
-    ...ADR_TIMES.map((at, i): [number, string] => [at, `${spanText(at)}에 ${adrName(i + 1)}!`]),
-    [TICKET_FIRST, `${spanText(TICKET_FIRST)}에 첫 티켓!`],
+    // 첫 결정과 첫 티켓은 아직 본 적 없는 말일 수 있다 (2분도 못 버틴 판): 이름 대신 무엇이 기다리는지
+    ...ADR_TIMES.map((at, i): [number, string] => [at, i === 0 ? `${spanText(at)}에 특별한 규칙을 골라요!` : `${spanText(at)}에 ${adrName(i + 1)}!`]),
+    [TICKET_FIRST, `${spanText(TICKET_FIRST)}에 보물상자 임무!`],
     [FINALE_TIME, `${spanText(FINALE_TIME)}에 마지막 보스!`],
     [STAGE_TIME, stage === 'basement' ? `${spanText(STAGE_TIME)}이면 지하실에서도 퇴근!` : `${spanText(STAGE_TIME)}이면 퇴근!`],
   ];
