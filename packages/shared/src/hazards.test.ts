@@ -116,7 +116,7 @@ function escape(known: readonly Hazard[], t: number, x: number, y: number, v: nu
     const next = [...cells.values()];
     if (next.length === 0) return null;
     // 너무 많으면 고르게 솎는다
-    const each = Math.max(1, next.length / 220);
+    const each = Math.max(1, next.length / 90);
     front = next.filter((_, i) => Math.floor(i / each) !== Math.floor((i - 1) / each));
   }
   const path: Dir[] = [];

@@ -31,7 +31,7 @@ export const inFinale = (world: World): boolean => world.finale.at !== null && w
 export const FINALE_TIME = 28 * 60;
 /**
  * 결전의 수치 (봇으로 맞춘 값).
- * - coop: 사람 하나가 늘 때마다 더해지는 체력의 몫 / mobs: 싸우는 동안 졸개의 최소 수에 곱하는 값
+ * - coop: 사람 하나가 늘 때마다 더해지는 체력의 몫 (그 사람의 레벨로 센다) / mobs: 싸우는 동안 졸개의 최소 수에 곱하는 값
  * - cap: 1초에 깎이는 최대 체력의 몫. 빌드의 화력 차이가 몇십 배라, 상한이 없으면 센 빌드에서는 단계를 보기도 전에 끝난다
  * - immune: 단계가 바뀔 때 다치지 않는 시간(초) / clear: 그때 졸개를 치우는 반경(px)
  * - cause: 원인 하나가 깎는 최대 체력의 몫. first 초 뒤 처음 놓이고, 주우면 every 초 뒤 다음. 사람에게서 dist(px)
@@ -68,13 +68,14 @@ export function tickFinale(world: World, alive: readonly Player[], dt: number): 
 }
 
 /**
- * 전면 장애가 나타난다. 체력은 500 × 레벨 × 저주이고(살아 있는 사람들의 평균: 막 들어온 1레벨이 뽑혀 한 방에 끝나지 않게), 함께 하면 사람 수만큼 는다.
+ * 전면 장애가 나타난다. 체력은 500 × 레벨 × 저주이고, 함께 하면 한 사람이 늘 때마다 그 사람 몫의 60%가 더해진다 (레벨이 같으면 0.4 + 0.6 × 사람 수 배).
+ * 가장 센 사람을 기준으로 저마다의 몫을 더한다: 막 들어온 1레벨 때문에 약해지지도, 그 사람까지 센 것으로 치지도 않는다.
  * 지하실의 체력 배율과 결정(YOLO)의 배율은 곱하지 않는다: 어느 판에서나 같은 결전이다
  */
 function appear(world: World, alive: readonly Player[]): void {
   const e = spawnEnemy(world, 'outage', alive[Math.floor(world.rng() * alive.length)]!);
-  const each = alive.reduce((sum, p) => sum + p.level * curseOf(p), 0) / alive.length;
-  e.hp = e.maxHp = ENEMIES.outage.hp * each * (1 + FINALE.coop * (alive.length - 1));
+  const each = alive.map((p) => p.level * curseOf(p));
+  e.hp = e.maxHp = ENEMIES.outage.hp * ((1 - FINALE.coop) * Math.max(...each) + FINALE.coop * each.reduce((a, b) => a + b, 0));
   e.phase = 0;
   e.chest = [1, 3, 10, 100];
   world.finale = { ...newFinale(), at: world.time, cause: FINALE.cause.first };

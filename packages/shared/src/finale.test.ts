@@ -83,12 +83,12 @@ test('전면 장애는 28:00 에 두 스테이지 모두에서 그 분의 보스
   }
 });
 
-test('전면 장애의 체력: 저주를 곱하고, 함께 하면 사람마다 60%씩 는다. 레벨은 살아 있는 사람들의 평균이다', () => {
+test('전면 장애의 체력: 저주를 곱하고, 함께 하면 사람마다 60%씩 는다. 몫은 저마다의 레벨로 센다', () => {
   const cursed = begin(2, 1, (w) => [...w.players.values()].forEach((p) => (p.up = { prod_hotfix: 1 })));
   assert.ok(Math.abs(cursed.boss.hp - 25_000 * curseOf(cursed.p)) < 1e-6 && curseOf(cursed.p) > 1);
   for (const [people, mult] of [[2, 1.6], [4, 2.8]] as const) assert.ok(Math.abs(begin(2, people).boss.hp - 25_000 * mult) < 1e-6, `${people}명`);
   const mixed = begin(2, 2, (w) => ([...w.players.values()][1]!.level = 10));
-  assert.ok(Math.abs(mixed.boss.hp - 500 * 30 * 1.6) < 1e-6, '막 들어온 사람이 뽑혀도 한 방에 끝나지 않는다');
+  assert.ok(Math.abs(mixed.boss.hp - 500 * (50 + 0.6 * 10)) < 1e-6, '막 들어온 사람이 있어도 혼자일 때보다 약해지지 않는다');
 });
 
 test('싸우는 동안 졸개는 최소의 0.4배까지만 채우고 더 쌓이지 않는다. 쓰러뜨리면 보통 웨이브가 돌아온다', () => {
