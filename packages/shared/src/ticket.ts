@@ -137,7 +137,7 @@ function close(world: World, t: Ticket, at: readonly [number, number]): void {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
     const r = n > 1 ? CHEST_RING : 0;
-    putChest(world, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, [1, 0, 0, 0], true);
+    putChest(world, at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r, [1, 0, 0, 0]);
   }
   say(world, t, 'done');
 }

@@ -5,7 +5,7 @@
  * 무엇으로 때리는지는 hazards.ts 의 ATTACKS.outage 에 있다. 여기는 나타나기, 단계 바꾸기, 받는 피해의 상한, 원인, 쓰러진 뒤를 맡는다.
  * 이겼는지는 서버만 정한다: 화면이 이겼다고 말하는 메시지는 없다
  */
-import { putChest } from './combat';
+import { dropChest } from './combat';
 import { TICK_RATE } from './constants';
 import { ENEMIES, STAGES, STAGE_TIME } from './content';
 import { dropHazards } from './hazards';
@@ -141,7 +141,7 @@ export function outageFell(world: World, e: Enemy): void {
   for (const o of world.enemies) {
     if (o === e || o.hp <= 0) continue;
     o.hp = 0;
-    if (o.chest) putChest(world, o.x, o.y, o.chest);
+    dropChest(world, o);
   }
   dropHazards(world, () => true);
   world.items = world.items.filter((it) => it.kind !== 'cause');

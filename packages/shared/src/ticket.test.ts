@@ -266,17 +266,17 @@ test('보상: 산 사람 수만큼, 서로 떨어뜨려 놓는다. 1단계 상�
   assert.equal(tick(w)[0]!.state, 'done');
   const got = w.items.filter((it) => it.kind === 'chest');
   assert.equal(got.length, 3);
-  for (const it of got) assert.deepEqual([it.chest, it.ticket, it.ttl], [[1, 0, 0, 0], true, Infinity]);
+  for (const it of got) assert.deepEqual([it.chest, it.yolo, it.ttl], [[1, 0, 0, 0], undefined, Infinity]);
   for (const [i, a] of got.entries()) for (const b of got.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 28, '하나를 열다 옆의 것까지 열지 않는다');
 
   // 맵이 상자로 가득하면 넘치는 몫을 놓지 않는다 (오래된 보스 상자는 하나만 밀려난다)
   w.items.length = 0;
-  for (let i = 0; i < MAX_CHESTS; i++) putChest(w, 5000 + i * 50, 5000, [1, 3, 10, 100]);
+  for (let i = 0; i < MAX_CHESTS; i++) putChest(w, 5000 + i * 50, 5000, [2, 3, 10, 100]);
   open(w, 'guard');
   w.ticket!.got = GUARD_SECONDS - DT;
   tick(w);
   assert.equal(chests(w).length, MAX_CHESTS);
-  assert.equal(w.items.filter((it) => it.ticket).length, 1);
+  assert.equal(w.items.filter((it) => it.chest![0] === 2).length, MAX_CHESTS - 1);
 });
 
 test('도중에 온 사람에게 알리는 메시지: 지금까지 찬 만큼과 남은 시간. 티켓이 없으면 null', () => {

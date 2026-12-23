@@ -78,7 +78,7 @@ import {
 } from './content';
 import { DEFAULT_STARTER, isStarter, type StarterId } from './content';
 import { DEFAULT_CHARACTER, isCharacter, type CharacterId } from './characters';
-import { adrBossHp, adrChestTier, adrGem, adrHurt, askAdr, canRerollAdr, newAdrState, rerollAdr, takeAdr, tickAdr, weaponSlotsOf, type AdrId, type AdrState } from './adr';
+import { ADR_NUMBERS, adrGem, adrHurt, askAdr, canRerollAdr, isYoloBoss, newAdrState, rerollAdr, takeAdr, tickAdr, weaponSlotsOf, type AdrId, type AdrState } from './adr';
 import { CAUSE_REACH, FINALE, FINALE_TIME, causeReady, endWon, finaleWave, newFinale, takeCause, tickFinale, type FinaleState } from './finale';
 import { HAZARD_KINDS, brainFor, dropHazards, hitInvuln, interrupt, newThreatClock, pickInvuln, runHazards, spawnThreats, think, tickAlerts, type Brain, type Hazard, type ThreatClock } from './hazards';
 import { raiseGauge, tickRaise } from './raise';
@@ -241,6 +241,8 @@ export interface Enemy {
   life: number;
   /** 보스: 쓰러지면 떨어뜨릴 보물상자 설정 */
   chest?: ChestOdds;
+  /** YOLO 배포로 세진 보스다: 체력이 늘었고 상자가 한 단계 좋다 (adr.ts 의 isYoloBoss) */
+  yolo?: true;
   /** 예고하고 때리는 적의 생각 (1.2.0. hazards.ts). 없으면 걷기만 한다 */
   brain?: Brain;
   /** 전면 장애: 지금 단계(0~2)와, 단계가 바뀌어 다치지 않는 마지막 틱 (finale.ts) */
@@ -355,8 +357,8 @@ export interface FieldItem {
   ttl: number;
   /** 보물상자: 떨어뜨린 보스의 상자 설정 */
   chest?: ChestOdds;
-  /** 보물상자: 보스가 떨어뜨린 것이 아니라 티켓의 보상이다 */
-  ticket?: true;
+  /** 보물상자: YOLO 배포로 세진 보스의 것이라 한 단계 좋다 */
+  yolo?: true;
 }
 
 export type WorldEvent =
@@ -809,7 +811,7 @@ function takeItem(world: World, p: Player, it: FieldItem): void {
   if (kind === 'heal') {
     heal(p);
   } else if (kind === 'chest') {
-    openChest(world, p, it.chest ?? [1, 0, 0, 0], it.ticket === true);
+    openChest(world, p, it.chest ?? [1, 0, 0, 0], it.yolo === true);
   } else if (kind === 'revive') {
     p.revives++;
     p.backups++;
@@ -868,13 +870,13 @@ export function pullGems(world: World, p: Player, mine?: (g: Gem) => boolean): n
  * 모두 비밀 난수로 정한다 (진화와 체력 채우기는 난수를 쓰지 않는다).
  * 혼자 하는 판은 상자 창을 보여 주는 동안 멈춘다 (p.opening. 화면이 다 봤다고 알리거나 시간이 지나면 이어진다: closeChest)
  */
-function openChest(world: World, p: Player, odds: ChestOdds, fromTicket: boolean): void {
+function openChest(world: World, p: Player, odds: ChestOdds, yolo: boolean): void {
   const [base, p5, p3, p1] = odds;
   const luck = luckOf(p);
   const roll = (pct: number): boolean => world.secret() * 100 < pct * luck;
   // 굴리는 순서와 횟수는 예전과 같다 (처음 성공한 데서 멈춘다)
   const rolled = roll(p5) ? 3 : roll(p3) ? 2 : roll(p1) ? 1 : 0;
-  const tier = adrChestTier(p, fromTicket, Math.max(base, rolled));
+  const tier = Math.min(3, Math.max(base, rolled) + (yolo ? ADR_NUMBERS.yolo.tier : 0));
   const n = tier === 3 ? 5 : tier === 2 ? 3 : 1;
   const items: UpgradeId[] = [];
   // 오른 뒤의 단계도 함께 알린다: 화면이 마지막으로 본 단계는 한 장 늦을 수 있다 (선택지를 고르자마자 옆의 상자가 열리면 고른 것이 아직 없다)
@@ -1088,6 +1090,7 @@ const RECALL_DIST = 520;
  */
 export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: number, y?: number): Enemy {
   const def = EN[type];
+  const yolo = isYoloBoss(anchor, type);
   if (x === undefined || y === undefined) {
     const a = world.rng() * Math.PI * 2;
     const d = 300 + world.rng() * 60;
@@ -1099,7 +1102,7 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
     type,
     x,
     y,
-    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? adrBossHp(anchor, type) : mobGrowth(world)),
+    hp: def.hp * (def.lvHp ? anchor.level : 1) * curseOf(anchor) * (type === 'monday' ? 1 : STAGES[world.stage].hpMul) * (def.boss ? (yolo ? ADR_NUMBERS.yolo.bossHp : 1) : mobGrowth(world)),
     spd: world.waveCurse,
     frozen: 0,
     kbTaken: def.kb,
@@ -1112,6 +1115,7 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
     hit: false,
   };
   e.maxHp = e.hp;
+  if (yolo) e.yolo = true;
   const brain = brainFor(world, type);
   if (brain) e.brain = brain;
   world.enemies.push(e);

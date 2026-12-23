@@ -5,7 +5,7 @@
  * 0.1 CPU 서버를 위해: 적은 틱마다 공간 격자에 넣고, 투사체·영역·오라는 주변 칸의 적만 본다.
  */
 import { DND_HEAL_PER_BURN, DND_HEAL_PER_SECOND, DT, ENEMY_VIEW_RADIUS, FREEZE_BEAM_WIDTH, GEM_PULL_SPEED, GRASS_CELL, GRASS_GROWTH, GRASS_STAGES, GRASS_STAGE_SECONDS, HACKATHON_BONUS_MAX, HACKATHON_BONUS_RATE, HACKATHON_WIDTH, HEAL_DROP_CHANCE, HEAL_DROP_COOLDOWN, MAX_CHESTS, MAX_FLASHES, MAX_GEMS, MAX_HEALS, MAX_SHOTS, MAX_ZONES, PLAYER_BASE_SPEED, SPRINT_BONUS_PER_LEVEL } from './constants';
-import { adrKill, adrMods } from './adr';
+import { adrKill, adrMods, paceCooldowns } from './adr';
 import { ENEMIES, ENEMY_IDS, UPGRADES, WEAPON_IDS, weaponStats, type ChestOdds, type ShotKind, type WeaponDef, type WeaponId, type WeaponStats, type ZoneKind } from './content';
 import { capOutage, outageFell } from './finale';
 import { noteDealt, noteKill, type DealtId } from './report';
@@ -276,18 +276,19 @@ function erase(world: World, e: Enemy, by: Player, src: DealtId): void {
   e.hp = 0;
   by.kills++;
   noteKill(world, by);
-  if (e.chest) dropChest(world, e);
+  dropChest(world, e);
 }
 
-function dropChest(world: World, e: Enemy): void {
-  if (e.chest) putChest(world, e.x, e.y, e.chest);
+/** 보스가 있던 자리에 그 보스의 상자를 놓는다 (상자가 없는 적이면 아무 일도 없다) */
+export function dropChest(world: World, e: Enemy): void {
+  if (e.chest) putChest(world, e.x, e.y, e.chest, e.yolo);
 }
 
-/** 보물상자를 놓는다 (보스가 떨어뜨린 것, 티켓의 보상). 맵에 MAX_CHESTS 개까지: 넘으면 가장 오래된 것이 사라진다 */
-export function putChest(world: World, x: number, y: number, chest: ChestOdds, ticket = false): void {
+/** 보물상자를 놓는다 (보스가 떨어뜨린 것, 티켓의 보상). 맵에 MAX_CHESTS 개까지: 넘으면 가장 오래된 것이 사라진다. yolo: 한 단계 좋은 상자 */
+export function putChest(world: World, x: number, y: number, chest: ChestOdds, yolo = false): void {
   const chests = world.items.filter((it) => it.kind === 'chest');
   if (chests.length >= MAX_CHESTS) world.items.splice(world.items.indexOf(chests[0]!), 1);
-  world.items.push({ id: world.nextId++, kind: 'chest', x, y, ttl: Infinity, chest, ...(ticket ? { ticket: true } : {}) });
+  world.items.push({ id: world.nextId++, kind: 'chest', x, y, ttl: Infinity, chest, ...(yolo ? { yolo: true } : {}) });
 }
 
 /** 바닥 영역 하나를 놓는다. 가득 찼으면(MAX_ZONES, 보이기만 하는 것은 MAX_FLASHES) 놓지 않고 null */
@@ -677,6 +678,7 @@ const rehitOf = (w: WeaponId): number => (UPGRADES[w] as WeaponDef).rehit ?? 0.5
  * 쿨다운이 틱 중간에 끝났으면 넘친 몫을 다음 쿨다운으로 넘겨, 평균 간격이 쿨다운과 같다 (spill)
  */
 export function runWeapons(world: World, grid: Grid, p: Player, dt: number): void {
+  paceCooldowns(p);
   const moving = Math.hypot(p.dx, p.dy) >= RUNNING;
   const stopped = !moving && p.moveTime > 0;
   p.moveTime = moving ? p.moveTime + dt : 0;
