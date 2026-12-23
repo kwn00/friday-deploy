@@ -1,6 +1,6 @@
-import { ENEMIES, ENEMY_IDS, STAGE_TIME, type EnemyId, type Snapshot, type StageId } from '@friday-deploy/shared';
+import { ENEMIES, ENEMY_IDS, FIELD_ITEM_KINDS, STAGE_TIME, type EnemyId, type Snapshot, type StageId } from '@friday-deploy/shared';
 import { bannerOn, type Banner } from './banner';
-import { BOSS_TAG, HpTrail, PHASE_NAME, bossAhead, bossFell, isBigBoss, isBoss, phaseOf, tookText } from './boss-text';
+import { BOSS_TAG, HpTrail, PHASE_NAME, barBoss, bossAhead, bossFell, isBigBoss, isBoss, phaseOf, tookText } from './boss-text';
 import type { SfxId } from './sounds';
 import type { ToastFn } from './toasts';
 
@@ -29,6 +29,9 @@ const SHOW_LATE = 220;
 /** 막대가 떠 있는 동안 알림을 올리는 높이 (px): 보통 보스, 전면 장애 */
 const LIFT = '20px';
 const LIFT_OUTAGE = '26px';
+/** '롤백 성공' 띠가 떠 있는 시간 (ms): 결전을 이긴 순간은 길게 */
+const WON_MS = 2600;
+const CAUSE_NO = FIELD_ITEM_KINDS.indexOf('cause');
 
 interface Seen {
   type: EnemyId;
@@ -45,7 +48,10 @@ export class BossCard {
   private card: { type: EnemyId; left: number } | null = null;
   private edgeUntil = 0;
   private last = 0;
+  /** 보고 있는 전면 장애의 id 와 단계. 막대에 무엇이 보이든 이것으로만 센다 */
+  private outage = -1;
   private phase = 0;
+  private wonUntil = 0;
   /** 막대에 보이는 보스의 id 와 남은 체력(%) */
   private barId = -1;
   private pct = 0;
@@ -56,6 +62,11 @@ export class BossCard {
 
   constructor(private readonly host: BossCardHost) {
     this.banner = bannerOn(host.banner);
+  }
+
+  /** 결전을 이긴 순간의 띠가 떠 있는지 (곧 뜰 때부터). 그동안 여는 상자는 창으로 덮지 않는다 (main.ts) */
+  celebrating(now: number): boolean {
+    return now < this.wonUntil;
   }
 
   /** 스냅샷을 받을 때마다 */
@@ -82,6 +93,7 @@ export class BossCard {
       else this.host.toast(`${ENEMIES[type].name} · ${BOSS_TAG[type]}`, 'item', { minor: true });
     }
     if (was) for (const e of was.e) if (this.bosses.has(e[0]) && !here.has(e[0])) this.left(e, was, s, now);
+    if (was) this.cause(was, s);
     this.track(s, now);
   }
 
@@ -94,30 +106,42 @@ export class BossCard {
     this.queue = this.queue.filter((t) => t !== boss.type);
     if (wiped) return;
     const took = tookText(s.time - boss.since);
-    this.banner.show(boss.type === 'outage' ? `✅ 롤백 성공 · ${took}` : `✅ 해결됨 · ${took}`, now, { sub: ENEMIES[boss.type].name, at: now + SHOW_LATE, ms: boss.type === 'outage' ? 2600 : undefined });
+    const won = boss.type === 'outage';
+    if (won) this.wonUntil = now + SHOW_LATE + WON_MS;
+    this.banner.show(won ? `✅ 롤백 성공 · ${took}` : `✅ 해결됨 · ${took}`, now, { sub: ENEMIES[boss.type].name, at: now + SHOW_LATE, ms: won ? WON_MS : undefined });
   }
 
-  /** 막대에 보일 보스: 큰 보스 가운데 가장 많이 깎인 쪽 */
+  /** 원인이 사라졌고 새로 놓이지도 않았는데 결전이 이어지면 누군가 주운 것이다 (너무 멀어진 것은 같은 틱에 다시 놓인다) */
+  private cause(was: Snapshot, s: Snapshot): void {
+    if (was.i.some((it) => it[1] === CAUSE_NO) && !s.i.some((it) => it[1] === CAUSE_NO) && s.time < STAGE_TIME && s.b.some(([id]) => this.bosses.get(id)?.type === 'outage'))
+      this.host.toast('🔍 원인을 찾았어요! 보스가 크게 다쳤어요', 'item', { pinned: true, key: 'cause' });
+  }
+
+  /** 막대에 보일 보스(boss-text.ts 의 barBoss)와 전면 장애의 단계 */
   private track(s: Snapshot, now: number): void {
-    let id = -1;
-    let pct = 101;
-    for (const [bid, p] of s.b) {
-      const b = this.bosses.get(bid);
-      if (!b || !isBigBoss(b.type) || !(p < pct || (p === pct && bid === this.barId))) continue;
-      id = bid;
-      pct = p;
-    }
+    const all = s.b.flatMap(([id, pct]) => {
+      const type = this.bosses.get(id)?.type;
+      return type ? [{ id, type, pct }] : [];
+    });
+    const bar = barBoss(all, this.barId);
+    const id = bar?.id ?? -1;
     if (id !== this.barId) {
       this.barId = id;
       this.trail.reset();
       this.dress(id);
-      this.phase = id >= 0 ? phaseOf(pct) : 0;
     }
-    if (id < 0) return;
-    this.pct = pct;
-    this.trail.push(now, pct);
-    if (this.bosses.get(id)!.type !== 'outage') return;
-    const phase = phaseOf(pct);
+    if (bar) {
+      this.pct = bar.pct;
+      this.trail.push(now, bar.pct);
+    }
+    const outage = all.find((b) => b.type === 'outage');
+    if (!outage) return;
+    const phase = phaseOf(outage.pct);
+    // 처음 보는 것(막 나타났거나, 도중에 다시 붙었다)이면 지금 단계에서 시작한다
+    if (outage.id !== this.outage) {
+      this.outage = outage.id;
+      this.phase = phase;
+    }
     if (phase > this.phase) {
       this.banner.show(`🚨 ${phase + 1}단계 · ${PHASE_NAME[phase]}`, now, { ms: 1500, at: now + SHOW_LATE, alarm: true });
       this.host.play('outagePhase');
@@ -157,6 +181,8 @@ export class BossCard {
   frame(now: number, covered: boolean): void {
     const dt = Math.min(200, now - this.last);
     this.last = now;
+    // 이름표와 띠는 한 번에 하나: 좁은 화면에서 위아래로 쌓으면 띠가 내 캐릭터를 덮는다
+    if (this.card && !covered) this.banner.hold(now);
     this.banner.frame(now);
     if (this.edgeUntil > 0 && now >= this.edgeUntil) {
       this.edgeUntil = 0;
@@ -177,7 +203,7 @@ export class BossCard {
       this.card = null;
       this.host.card.classList.add('hidden');
     }
-    const next = this.queue.shift();
+    const next = this.banner.busy ? undefined : this.queue.shift();
     if (!next) return;
     // 뒤에 기다리는 이름표가 있으면 조금 짧게
     this.card = { type: next, left: this.queue.length > 0 ? CARD_MS * 0.7 : CARD_MS };
@@ -205,6 +231,8 @@ export class BossCard {
     this.card = null;
     this.edgeUntil = 0;
     this.phase = 0;
+    this.outage = -1;
+    this.wonUntil = 0;
     this.barId = -1;
     this.trail.reset();
     this.dress(-1);

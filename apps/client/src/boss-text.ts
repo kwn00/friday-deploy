@@ -55,6 +55,25 @@ export function bossFell(row: Snapshot['e'][number], was: Snapshot, now: Snapsho
   return Math.max(far(was), far(now)) < FELL_RANGE;
 }
 
+/** 막대의 후보 하나: 살아 있는 보스의 id, 종류, 남은 체력(%) */
+export interface BarBoss {
+  id: number;
+  type: EnemyId;
+  pct: number;
+}
+/**
+ * 막대에 보일 보스. 전면 장애가 있으면 언제나 그것이다 (앞의 보스가 남아 있어도 결전의 막대를 가리지 않는다).
+ * 없으면 큰 보스 가운데 가장 많이 깎인 쪽, 같으면 지금 보이던 것(shown)
+ */
+export function barBoss(all: readonly BarBoss[], shown: number): BarBoss | null {
+  let best: BarBoss | null = null;
+  for (const b of all) {
+    if (b.type === 'outage') return b;
+    if (isBigBoss(b.type) && (!best || b.pct < best.pct || (b.pct === best.pct && b.id === shown))) best = b;
+  }
+  return best;
+}
+
 /** 걸린 시간: '43초', '1분 07초' */
 export function tookText(seconds: number): string {
   const s = Math.max(1, Math.round(seconds));
