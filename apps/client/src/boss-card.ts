@@ -18,6 +18,8 @@ export interface BossCardHost {
   bar: HTMLElement;
   banner: HTMLElement;
   toast: ToastFn;
+  /** 이 열쇠의 알림을 치운다 (toasts.ts) */
+  drop: (key: string) => void;
   play: (id: SfxId) => void;
 }
 
@@ -108,12 +110,17 @@ export class BossCard {
     const took = tookText(s.time - boss.since);
     const won = boss.type === 'outage';
     if (won) this.wonUntil = now + SHOW_LATE + WON_MS;
-    this.banner.show(won ? `✅ 롤백 성공 · ${took}` : `✅ 해결됨 · ${took}`, now, { sub: ENEMIES[boss.type].name, at: now + SHOW_LATE, ms: won ? WON_MS : undefined });
+    this.banner.show(won ? `✅ 롤백 성공 · ${took}` : `✅ 해결됨 · ${took}`, now, { sub: ENEMIES[boss.type].name, at: now + SHOW_LATE, ms: won ? WON_MS : undefined, big: won });
   }
 
-  /** 원인이 사라졌고 새로 놓이지도 않았는데 결전이 이어지면 누군가 주운 것이다 (너무 멀어진 것은 같은 틱에 다시 놓인다) */
+  /**
+   * 원인이 사라졌고 새로 놓이지도 않았는데 결전이 이어지면 누군가 주운 것이다 (너무 멀어진 것은 같은 틱에 다시 놓인다).
+   * 결전이 끝나서 사라진 것이면 '원인이 보여요!' 는 지난 말이다: 함께 치운다
+   */
   private cause(was: Snapshot, s: Snapshot): void {
-    if (was.i.some((it) => it[1] === CAUSE_NO) && !s.i.some((it) => it[1] === CAUSE_NO) && s.time < STAGE_TIME && s.b.some(([id]) => this.bosses.get(id)?.type === 'outage'))
+    if (!was.i.some((it) => it[1] === CAUSE_NO) || s.i.some((it) => it[1] === CAUSE_NO)) return;
+    if (s.time >= STAGE_TIME || !s.b.some(([id]) => this.bosses.get(id)?.type === 'outage')) this.host.drop('cause');
+    else
       this.host.toast('🔍 원인을 찾았어요! 보스가 크게 다쳤어요', 'item', { pinned: true, key: 'cause' });
   }
 
