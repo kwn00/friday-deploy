@@ -2208,7 +2208,7 @@ const pendingInvite = invited ?? normalizeRoomCode(tab.get(INVITE_STORE));
 if (pendingInvite) {
   el.code.value = pendingInvite;
   paintInvited({ solo: el.solo, join: el.join }, pendingInvite);
-  setStatus(`초대받은 방 ${pendingInvite} — 닉네임은 비워 둬도 돼요.`, true);
+  setStatus(`초대받은 방 ${pendingInvite} · 닉네임은 비워도 돼요`, true);
 }
 
 // 새로고침했거나 휴대폰 브라우저가 탭을 다시 불러온 경우: 하던 자리가 남아 있으면 이어서 한다.
