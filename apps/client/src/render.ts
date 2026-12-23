@@ -35,13 +35,14 @@ import { FLOOR_PROPS, FLOOR_TILE, TILE_VARIANTS, floorTilePixels } from './floor
 import { DEV_FRAMES } from './art';
 import { cameraPx, computeView, toScreen } from './view';
 import { evolvedLook } from './evolved-look';
-import { EDGE_RANK, hiddenAt, pickEdgeTargets, placeEdge, type Box, type EdgeTarget } from './edge';
+import { EDGE_RANK, edgeWanted, hiddenAt, pickEdgeTargets, placeEdge, tagAbove, type Box, type EdgeTarget } from './edge';
 import { FramePace } from './frame-pace';
 import { HazardView, RED } from './hazard-draw';
 import type { Mark, WorldLayer, WorldView } from './layers';
 import { CHAIN_PARTICLES, DEPLOY_FLASH, chainDelay } from './scene-time';
 import { DEFAULT_LOOK, type LookSettings } from './settings';
 import { phaseOf } from './boss-text';
+import { isLow } from './music-mood';
 
 interface Particle {
   x: number;
@@ -54,11 +55,11 @@ interface Particle {
   size: number;
 }
 
-/** 피격 이펙트 길이(ms): 앞부분은 흰색으로 번쩍이고, 전체 동안 살짝 밀려났다 돌아온다 */
 /** 걷는 그림 한 장을 보여 주는 시간 (4장이라 한 걸음 주기는 0.48초) */
 const WALK_FRAME_MS = 120;
 /** 적 그림 한 장면이 보이는 시간 (ms) */
 const ENEMY_FRAME_MS = 260;
+/** 피격 이펙트 길이(ms): 앞부분은 흰색으로 번쩍이고, 전체 동안 살짝 밀려났다 돌아온다 */
 const HIT_MS = 150;
 const HIT_FLASH_MS = 70;
 /** 밀려나는 거리 (논리 픽셀). 화면 표현일 뿐이고 서버의 적 위치는 바뀌지 않는다 */
@@ -81,8 +82,13 @@ const CRUMBLE_MS = 750;
 const CRUMBLE_CELLS = 4;
 /** 쓰러진 보스에게서 튀어나온 상자가 땅에 닿기까지 (ms) */
 const CHEST_HOP_MS = 520;
-/** 보스의 하얀 번쩍임은 이 간격(ms)에 한 번: 연달아 맞으면 하얀 덩어리로만 보여 시전하는 장면을 가린다 */
-const BOSS_FLASH_GAP = 300;
+/**
+ * 보스의 번쩍임: 짧게(ms), 이 간격(ms)에 한 번, 원래 그림 위에 옅은 흰빛으로. 후반에는 무기가 쉬지 않고 맞는다:
+ * 졸개처럼 번쩍이면 화면에서 가장 큰 그림이 하얀 덩어리로만 보여 얼굴과 시전하는 장면을 가린다
+ */
+const BOSS_FLASH_MS = 60;
+const BOSS_FLASH_GAP = 450;
+const BOSS_FLASH_ALPHA = 0.55;
 /** 예고 공격이 떠 있는 동안 내 무기 영역과 피해 숫자를 이만큼 옅게 (바뀌는 데 걸리는 시간, 초) */
 const ZONE_DIM = 0.35;
 const NUM_DIM = 0.5;
@@ -100,6 +106,22 @@ const NUM_CROWD = 12;
 const NUM_CROWD_MS = 260;
 /** 숫자가 떠오르는 높이 (논리 픽셀) */
 const NUM_RISE = 14;
+/** 내가 깎인 양이 머리 위에 떠 있는 시간(ms)과 떠오르는 높이 (논리 픽셀) */
+const HURT_MS = 700;
+const HURT_RISE = 6;
+/** 내 머리 위 막대의 색: 남은 체력(%)이 이보다 많으면 */
+const HP_COLOR = [
+  [50, '#a6e3a1'],
+  [30, '#f9e2af'],
+  [0, '#f38ba8'],
+] as const;
+/** 위태로울 때 화면 가장자리에서 번지는 분홍빛: 폭(논리 픽셀), 가장 진한 곳, 한 번 숨 쉬는 시간(ms) */
+const LOW_EDGE = 20;
+const LOW_ALPHA = 0.65;
+const LOW_BREATH = 1200;
+/** 혼자 하는 판의 이름표가 사라지기 시작하는 때(판의 시간, 초)와 흐려지는 시간(초) */
+const NAME_UNTIL = 4;
+const NAME_FADE = 0.5;
 /** 화면 흔들림: 내가 맞았을 때, 보스를 쓰러뜨렸을 때 (논리 픽셀, ms) */
 const SHAKE_HURT: [number, number] = [2, 180];
 const SHAKE_BOSS: [number, number] = [4, 420];
@@ -195,11 +217,16 @@ const EDGE_ARROW = 6;
 const EDGE_MIN = 26;
 /** 새로 놓인 아이템의 표시가 눈에 띄게 퍼지는 시간 (ms. 미니맵과 같다) */
 const EDGE_NEW_MS = 4000;
+/** 결전의 원인은 표시의 상자가 이만큼(논리 픽셀) 더 크다 (반쪽마다) */
+const CAUSE_EXTRA = 4;
+const CAUSE_LABEL = '원인';
 
 interface EdgeItem extends EdgeTarget {
   /** 필드 아이템의 종류, 또는 다른 층이 더한 표시 (layers.ts 의 Mark) */
   what: FieldItemKind | Mark;
   fading: boolean;
+  /** 상자 위에 적는 이름 */
+  label?: string;
 }
 
 /** 경험치 색 단계(0 파랑, 1 초록, 2 금빛)의 반짝임 색 */
@@ -233,6 +260,7 @@ interface NameLabel {
   /** 가운데 x, 글자 아래쪽 y (기기 픽셀) */
   px: number;
   bottom: number;
+  alpha: number;
 }
 
 /**
@@ -393,8 +421,16 @@ export class Renderer {
   /** 내 무기 효과의 진하기 (1 이면 그대로) */
   private dim = 1;
   private pace = new FramePace();
-  /** 이긴 순간: 모두 뛰고 종이 가루가 내린다 (finale-scene.ts) */
+  /** 이긴 순간: 모두 뛰고 종이 가루가 내린다 (finale-scene.ts). over: 판이 끝난 장면이라 화면 끝 화살표도 없다 */
   private party = false;
+  private over = false;
+  /** 내가 방금 깎인 양과 그 시각 */
+  private hurt: { val: number; at: number } | null = null;
+  /** 체력이 위태로운지(음악과 같은 기준), 그 빛이 켜진 정도 (0~1) */
+  private low = false;
+  private lowK = 0;
+  /** 혼자 하는 판에서 내 이름표의 진하기 */
+  private nameK = 1;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -525,6 +561,11 @@ export class Renderer {
     this.dim = 1;
     this.pace.reset();
     this.party = false;
+    this.over = false;
+    this.hurt = null;
+    this.low = false;
+    this.lowK = 0;
+    this.nameK = 1;
     this.cues.reset();
     for (const l of this.layers) l.reset?.();
   }
@@ -589,7 +630,9 @@ export class Renderer {
     const name = this.names.get(label.id);
     if (!name) return;
     const ns = this.nameSprite(name, label.color);
+    this.ctx.globalAlpha = label.alpha;
     this.ctx.drawImage(ns, label.px - (ns.width >> 1), label.bottom - ns.height);
+    this.ctx.globalAlpha = 1;
   }
 
   private burst(x: number, y: number, n: number, speed: number, colors: [string, string], size = 2, life = 0.35): void {
@@ -647,8 +690,9 @@ export class Renderer {
     this.whiteMs = ms;
   }
 
-  /** 이긴 순간의 잔치를 켜고 끈다: 모두 제자리에서 뛰고, 새해 테마의 종이 가루가 내리고, 떠 있던 예고 공격은 걷힌다 (동작 줄이기에서는 걷히기만 한다) */
-  celebrate(on: boolean): void {
+  /** 이긴 순간의 잔치를 켜고 끈다: 모두 제자리에서 뛰고, 새해 테마의 종이 가루가 내리고, 떠 있던 예고 공격은 걷힌다 (동작 줄이기에서는 걷히기만 한다). over: 판이 끝난 장면이다 */
+  celebrate(on: boolean, over = false): void {
+    this.over = on && over;
     if (this.party === on) return;
     this.party = on;
     this.flakes = [];
@@ -658,7 +702,7 @@ export class Renderer {
 
   /**
    * 장면에서 사라진(사라질) 버그들을 (cx, cy) 에서 가까운 것부터 차례로 터뜨린다. 파편은 모두 더해 CHAIN_PARTICLES 개까지.
-   * 동작 줄이기에서는 한꺼번에 조용히 흐려진다 (drawHitFx 의 고리만)
+   * 동작 줄이기에서는 한꺼번에 조용히 사라진다 (drawHitFx 의 고리만)
    */
   purge(rows: Snapshot['e'], cx: number, cy: number, now: number): void {
     const near = rows
@@ -738,6 +782,9 @@ export class Renderer {
     const mePrev = this.indexOf(prev).p.get(next.me.id);
     const meNext = this.indexOf(next).p.get(next.me.id);
     if (meNext?.[12] && mePrev && !mePrev[12]) this.shake(SHAKE_HURT, now);
+    // 얼마나 깎였는지를 머리 위에: 눈은 왼쪽 위의 막대가 아니라 캐릭터에 있다 (방패가 막은 것은 깎이지 않았으므로 뜨지 않는다)
+    const cut = prev.me.alive && next.me.alive && meNext?.[12] ? prev.me.hp - next.me.hp : 0;
+    if (cut > 0 && this.look.numbers === 'all') this.hurt = { val: cut + (this.hurt && now - this.hurt.at < NUM_MERGE_MS ? this.hurt.val : 0), at: now };
     // 경험치가 플레이어에게 빨려 들어가 사라진 자리에 작은 반짝임 (시야 밖으로 나간 것은 제외: 닿을 만큼 가까웠던 것만)
     if (!this.calm) {
       const gems = this.indexOf(next).g;
@@ -891,6 +938,8 @@ export class Renderer {
       }
       const bob = this.calm ? 0 : Math.sin(now / 260 + it[0]) * 2;
       const pulse = this.calm ? 0.35 : 0.3 + 0.2 * Math.sin(now / 180 + it[0]);
+      // 원인은 모든 것 위에 따로 그린다 (drawCause). 쓰러져 있으면 다른 아이템처럼
+      if (kind === 'cause' && curr.me.alive) continue;
       // 보물상자: 금빛이 번지고 빛줄기가 솟는다 (보스가 남긴 것. 사라지지 않으니 찾아가서 닿으면 열린다)
       if (kind === 'chest') this.drawChestGlow(sx(it[2]), sy(it[3]), S, now, it[0]);
       ctx.fillStyle = `rgba(${ITEM_FX[kind].glow},${pulse})`;
@@ -908,8 +957,8 @@ export class Renderer {
       blit(this.spr.heal, h[1], h[2] + bob);
     }
 
-    /** 적 한 마리를 그릴 자리와 그림 (보간, 흔들림, 피격 번쩍임과 밀려남) */
-    const enemySpot = (e: Snapshot['e'][number], id: EnemyId): [number, number, Sprite, number] => {
+    /** 적 한 마리를 그릴 자리와 그림 (보간, 흔들림, 피격 번쩍임과 밀려남), 맞은 뒤 지난 시간, 그 위에 흰빛을 겹칠지 (보스) */
+    const enemySpot = (e: Snapshot['e'][number], id: EnemyId): [number, number, Sprite, number, boolean] => {
       const p = was.e.get(e[0]);
       // 얼어 있으면 흔들리지도 않는다
       const frozen = e[5] === 1;
@@ -929,14 +978,19 @@ export class Renderer {
       }
       const hitAt = this.hits.get(e[0]);
       let age = HIT_MS;
+      let glint = false;
       if (hitAt !== undefined) {
         age = now - hitAt;
         if (age >= HIT_MS) {
           this.hits.delete(e[0]);
         } else {
-          // 예고 공격이 떠 있는 동안 졸개는 번쩍이지 않는다: 떼로 번쩍이면 화면이 하얘져 붉은 자리가 묻힌다. 보스는 0.3초에 한 번
+          // 예고 공격이 떠 있는 동안 졸개는 번쩍이지 않는다: 떼로 번쩍이면 화면이 하얘져 붉은 자리가 묻힌다. 보스는 0.45초에 한 번 옅게
           // (공격을 준비하는 동안에는 시전하는 장면이 보이게 번쩍이지 않는다)
-          if (age < HIT_FLASH_MS && this.look.flash && cast === null && (IS_BOSS[e[1]] ? this.bossFlash(e[0], hitAt, now) : !danger)) sprite = this.spr.enemyHit[id];
+          if (IS_BOSS[e[1]]) {
+            glint = age < BOSS_FLASH_MS && this.look.flash && cast === null && this.bossFlash(e[0], hitAt, now);
+            // 흰 그림은 첫 장면의 것이다: 겹치는 동안에는 그 장면으로
+            if (glint) sprite = frozen ? sprite : this.spr.enemy[id];
+          } else if (age < HIT_FLASH_MS && this.look.flash && cast === null && !danger) sprite = this.spr.enemyHit[id];
           if (!this.calm) {
             // 가장 가까운 플레이어의 반대쪽으로 튕겼다가 돌아온다 (공격은 모두 플레이어에게서 나온다)
             let ax = cx;
@@ -957,7 +1011,7 @@ export class Renderer {
           }
         }
       }
-      return [ex, ey, sprite, age];
+      return [ex, ey, sprite, age, glint];
     };
     /**
      * 적의 몸: 맞은 직후에는 발밑을 그대로 둔 채 납작하게 눌렸다가 펴진다 (동작 줄이기 설정에서는 번쩍임만).
@@ -975,13 +1029,13 @@ export class Renderer {
       ctx.drawImage(sprite, sx(ex) - (w >> 1), bottom - h, w, h);
     };
     // 보스는 졸개 위에 그린다 (가려지지 않게). 그 밑에는 그림자와 보라 고리, 월요일 아침은 붉게 일렁이는 빛을 먼저 깐다
-    const bosses: [EnemyId, number, number, Sprite, number, number][] = [];
+    const bosses: [EnemyId, number, number, Sprite, number, number, boolean][] = [];
     for (const e of curr.e) {
       const id = ENEMY_IDS[e[1]];
       if (!id || !IS_BOSS[e[1]]) continue;
       if (this.doomed.has(e[0])) continue;
-      const [ex, ey, sprite, age] = enemySpot(e, id);
-      bosses.push([id, ex, ey, sprite, e[0], age]);
+      const [ex, ey, sprite, age, glint] = enemySpot(e, id);
+      bosses.push([id, ex, ey, sprite, e[0], age, glint]);
       this.drawBossGround(id, sx(ex), sy(ey), sprite.height, ex, ey, now);
     }
     // 졸개: 그림자를 모두 먼저 깔고 몸을 그린다 (몰려 있을 때 옆 적의 그림자가 몸을 덮지 않게)
@@ -1013,8 +1067,13 @@ export class Renderer {
     // 보스 머리 위 체력바: 서버가 보낸 남은 비율 (두 스냅샷 사이를 이어서 부드럽게 줄어든다)
     const hpNow = new Map(curr.b);
     const hpWas = new Map(prev.b);
-    for (const [, ex, ey, sprite, bid, age] of bosses) {
+    for (const [id, ex, ey, sprite, bid, age, glint] of bosses) {
       drawBody(sprite, ex, ey, age, 0.4);
+      if (glint) {
+        ctx.globalAlpha = BOSS_FLASH_ALPHA;
+        drawBody(this.spr.enemyHit[id], ex, ey, age, 0.4);
+        ctx.globalAlpha = 1;
+      }
       const pct = hpNow.get(bid);
       if (this.hazards.casting(bid) !== null) this.drawAlarm(sx(ex), sy(ey) - (sprite.height >> 1) - 8 * S, now);
       if (pct !== undefined) this.drawBossHp(sx(ex), sy(ey) - (sprite.height >> 1), sprite.width, mix(hpWas.get(bid), pct) / 100);
@@ -1026,10 +1085,14 @@ export class Renderer {
     // 다른 것들과 같은 프레임률로 매끄럽게 돈다. (판정은 서버가 같은 식으로 한다)
     const duckTime = sample.tick * DT;
 
+    // 혼자 하는 판에서 내 이름은 새 소식이 아니다: 시작할 때 잠깐 보이고, 캐릭터 위를 비워 준다 (머리 위 막대는 남는다)
+    const alone = this.names.size === 1 && this.names.has(curr.me.id) && curr.time >= NAME_UNTIL;
+    this.nameK = Math.max(0, Math.min(1, this.nameK + (alone ? -dt : dt) / NAME_FADE));
+
     // 닉네임은 캐릭터를 다 그린 뒤에 그린다 (가까이 붙어 있을 때 옆 사람 캐릭터에 이름이 가려지지 않게)
     const labels: NameLabel[] = [];
     /** 내 캐릭터의 그림과 자리: 붉은 테두리가 여럿 겹쳐도 내가 어디 있는지 보이게 그 위에 한 번 더 그린다 */
-    let me: { body: Sprite; x: number; y: number; alpha: number } | null = null;
+    let me: { body: Sprite; x: number; y: number; alpha: number; top: number } | null = null;
     for (const p of curr.p) {
       const q = was.p.get(p[0]);
       const [x, y] = spot(p, q);
@@ -1037,7 +1100,7 @@ export class Renderer {
       const py = sy(y);
       if (!p[4]) {
         blit(this.spr.grave, x, y);
-        labels.push({ id: p[0], color: NAME_COLOR.down, px, bottom: py - 5 * S });
+        labels.push({ id: p[0], color: NAME_COLOR.down, px, bottom: py - 5 * S, alpha: 1 });
         continue;
       }
       // 내 캐릭터는 걷는 그림과 바라보는 쪽도 입력을 바로 따라간다
@@ -1056,7 +1119,8 @@ export class Renderer {
       // 이긴 순간에는 모두 제자리에서 뛴다 (사람마다 박자를 어긋나게)
       const jump = this.party && !this.calm ? Math.abs(Math.sin(now / 170 + p[0])) * 7 : 0;
       blit(body, x, y - jump);
-      if (p[0] === curr.me.id) me = { body, x, y: y - jump, alpha: ctx.globalAlpha };
+      const self = p[0] === curr.me.id;
+      if (self) me = { body, x, y: y - jump, alpha: ctx.globalAlpha, top: sy(y) - (body.height >> 1) - 4 * S };
       ctx.globalAlpha = 1;
       // 2단계 인증: 남은 방패 수만큼 색이 바뀌는 고리 (1 파랑, 2 초록, 3 노랑). 보안 키는 조각난 고리 (남은 방패만큼 켜진다)
       const look = evolvedLook(p, p[0] === curr.me.id ? curr.me.up : null);
@@ -1068,11 +1132,14 @@ export class Renderer {
       // 그림 꼭대기에서 4픽셀 위 (테마의 모자처럼 그림이 위로 솟으면 그만큼 올라간다. 기본 그림은 12픽셀 위)
       const bx = px - 7 * S;
       const by = sy(y) - (body.height >> 1) - 4 * S;
+      // 내 것은 조금 굵고, 남은 만큼에 따라 초록 → 노랑 → 분홍으로 바뀐다 (눈이 늘 여기에 있다)
+      const tall = self ? 3 * S : 2 * S;
       ctx.fillStyle = '#11111b';
-      ctx.fillRect(bx, by, 14 * S, 2 * S);
-      ctx.fillStyle = p[0] === curr.me.id ? '#a6e3a1' : '#89b4fa';
-      ctx.fillRect(bx, by, Math.round((14 * S * p[5]) / 100), 2 * S);
-      labels.push({ id: p[0], color: p[0] === curr.me.id ? NAME_COLOR.me : NAME_COLOR.mate, px, bottom: by });
+      ctx.fillRect(bx, by, 14 * S, tall);
+      ctx.fillStyle = self ? (HP_COLOR.find(([over]) => p[5] > over)?.[1] ?? '#f38ba8') : '#89b4fa';
+      ctx.fillRect(bx, by, Math.round((14 * S * p[5]) / 100), tall);
+      const alpha = self ? this.nameK : 1;
+      if (alpha > 0) labels.push({ id: p[0], color: self ? NAME_COLOR.me : NAME_COLOR.mate, px, bottom: by, alpha });
       // 러버덕은 잠깐씩 돌고 쉰다 (쉬는 동안 p[6] = 0). 반경·각속도는 서버가 판정에 쓰는 값 그대로 온다
       for (let i = 0; i < p[6]; i++) {
         const [ox, oy] = duckOffset(duckTime, i, p[6], p[8], p[9] / 10);
@@ -1168,14 +1235,17 @@ export class Renderer {
       }
     }
 
+    // 위태로운 빛은 예고 공격의 테두리(top) 아래에: 화면 끝의 붉은 자리를 가리지 않는다
+    this.drawLow(curr, now, dt);
     this.drawNums(sx, sy, now);
     for (const l of this.layers) l.top?.(view);
-    if (danger && me) {
-      const { body, x, y, alpha } = me as { body: Sprite; x: number; y: number; alpha: number };
-      ctx.globalAlpha = alpha;
-      blit(body, x, y);
+    const self = me as { body: Sprite; x: number; y: number; alpha: number; top: number } | null;
+    if (danger && self) {
+      ctx.globalAlpha = self.alpha;
+      blit(self.body, self.x, self.y);
       ctx.globalAlpha = 1;
     }
+    if (self) this.drawHurt(sx(self.x), self.top, now);
 
     this.drawWeather(cx, cy, dt);
     const white = (this.whiteUntil - now) / this.whiteMs;
@@ -1185,11 +1255,12 @@ export class Renderer {
       ctx.fillRect(0, 0, pxW, pxH);
       ctx.globalAlpha = 1;
     }
-    this.drawEdgeItems(curr, sx, sy, now);
+    // 끝난 판에서는 주우러 갈 수 없다: 이긴 장면만 남긴다
+    if (!this.over) this.drawEdgeItems(curr, sx, sy, now);
     this.drawStick();
   }
 
-  /** 이 보스가 지금 하얗게 번쩍여도 되는지: 번쩍이기 시작한 것은 끝까지, 새로 맞은 것은 0.3초에 한 번 */
+  /** 이 보스가 지금 하얗게 번쩍여도 되는지: 번쩍이기 시작한 것은 끝까지, 새로 맞은 것은 BOSS_FLASH_GAP 에 한 번 */
   private bossFlash(id: number, hitAt: number, now: number): boolean {
     const last = this.flashed.get(id);
     if (last !== undefined && last !== hitAt && now - last < BOSS_FLASH_GAP) return false;
@@ -1287,7 +1358,8 @@ export class Renderer {
       const X = sx(p.x);
       const Y = sy(p.y);
       // 흰 실루엣: 처음 잠깐 부풀며 번쩍이고 사라진다 (오래 남기면 회색 얼룩처럼 보인다)
-      if (k < 0.3) {
+      // 번쩍임을 끄면 그리지 않는다 (떼로 사라질 때 수백 개가 한꺼번에 뜬다. 고리는 남는다)
+      if (k < 0.3 && this.look.flash) {
         const grow = this.calm ? 1 : 1 + 0.4 * (k / 0.3);
         const w = Math.round(p.ghost.width * grow);
         const h = Math.round(p.ghost.height * grow);
@@ -1344,12 +1416,102 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
+  /** 내가 방금 깎인 양: 머리 위 막대(와 이름) 바로 위에 분홍 숫자로. 예고 공격이 떠 있어도 옅어지지 않는다 (X, top: 막대의 가운데 위, 기기 픽셀) */
+  private drawHurt(X: number, top: number, now: number): void {
+    const h = this.hurt;
+    if (!h) return;
+    const k = (now - h.at) / HURT_MS;
+    if (k >= 1) {
+      this.hurt = null;
+      return;
+    }
+    const { ctx } = this;
+    const S = this.scale;
+    const glyphs = this.spr.hurtDigits;
+    const adv = (DIGIT_ADVANCE * glyphs[0]!.width) / 5;
+    const text = [10, ...String(h.val)].map(Number);
+    const left = X - ((adv * (text.length - 1) + glyphs[0]!.width) >> 1);
+    const name = this.nameK > 0 && this.shown ? this.names.get(this.shown.me.id) : undefined;
+    const rise = this.calm ? 0 : Math.round(HURT_RISE * (1 - (1 - k) * (1 - k)) * S);
+    const y = top - (name ? this.nameSprite(name, NAME_COLOR.me).height : 0) - S - rise - glyphs[0]!.height;
+    ctx.globalAlpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+    text.forEach((d, i) => ctx.drawImage(glyphs[d]!, left + i * adv, y));
+    ctx.globalAlpha = 1;
+  }
+
+  /**
+   * 체력이 위태로우면(음악이 답답해지는 것과 같은 기준: 30% 이하에 켜고 40% 를 넘으면 끈다) 화면 가장자리에서 분홍빛이 천천히 숨 쉰다.
+   * 보스가 오기 전의 가장자리(fx.css 의 fx__edge: 진한 빨강 테두리가 두 번 번쩍)와 달리 테두리 없이 부드럽고, 계속 있다.
+   * 번쩍임을 껐거나 동작 줄이기면 숨 쉬지 않고 그대로 켜져 있다
+   */
+  private drawLow(curr: Snapshot, now: number, dt: number): void {
+    const { me } = curr;
+    this.low = me.alive && !this.party && me.maxHp > 0 && isLow(this.low, me.hp / me.maxHp);
+    this.lowK = Math.max(0, Math.min(1, this.lowK + (this.low ? dt : -dt) / 0.3));
+    if (this.lowK === 0) return;
+    const { ctx, pxW, pxH } = this;
+    const w = LOW_EDGE * this.scale;
+    const still = this.calm || !this.look.flash;
+    ctx.globalAlpha = this.lowK * (still ? 0.75 : 0.7 + 0.3 * Math.sin((now / LOW_BREATH) * Math.PI * 2));
+    const side = (x0: number, y0: number, x1: number, y1: number, x: number, y: number, W: number, H: number): void => {
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, `rgba(243,139,168,${LOW_ALPHA})`);
+      g.addColorStop(0.4, `rgba(243,139,168,${LOW_ALPHA * 0.35})`);
+      g.addColorStop(1, 'rgba(243,139,168,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, W, H);
+    };
+    side(0, 0, 0, w, 0, 0, pxW, w);
+    side(0, pxH, 0, pxH - w, 0, pxH - w, pxW, w);
+    side(0, 0, w, 0, 0, 0, w, pxH);
+    side(pxW, 0, pxW - w, 0, pxW - w, 0, w, pxH);
+    ctx.globalAlpha = 1;
+  }
+
+  /** 화면 안에 놓인 원인: 보스와 버그 떼에 덮이지 않게 모든 것 위에 크게 그리고, 이름과 아래를 가리키는 화살표를 붙인다 (X, Y: 원인의 가운데, 기기 픽셀) */
+  private drawCause(X: number, Y: number, now: number): void {
+    const { ctx } = this;
+    const S = this.scale;
+    const color = EDGE_COLOR.cause;
+    const sp = this.spr.causeBig;
+    if (!this.calm) {
+      const k = (now % 1000) / 1000;
+      ctx.globalAlpha = 1 - k;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = S;
+      this.circle(X, Y, (8 + 14 * k) * S);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = color;
+    this.circle(X, Y, 11 * S);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.drawImage(sp, X - (sp.width >> 1), Y - (sp.height >> 1));
+    const tip = Y - (sp.height >> 1) - 2 * S - (this.calm ? 0 : Math.round((0.5 + 0.5 * Math.sin(now / 160)) * 3) * S);
+    for (const [grow, fill] of [
+      [S, '#11111b'],
+      [0, color],
+    ] as const) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(X, tip + grow);
+      ctx.lineTo(X - 4 * S - grow, tip - 5 * S - grow);
+      ctx.lineTo(X + 4 * S + grow, tip - 5 * S - grow);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const ns = this.nameSprite(CAUSE_LABEL, color);
+    ctx.drawImage(ns, X - (ns.width >> 1), tip - 6 * S - ns.height);
+  }
+
   /**
    * 화면 밖(또는 HUD 에 가려진) 필드 아이템과 보물상자를 화면 가장자리에 표시한다: 아이템 그림을 담은 상자와 그쪽을 가리키는 화살표.
    * 화면 가운데에서 아이템 쪽으로 가다가 화면 끝이나 HUD 에 닿기 직전에 놓는다 (edge.ts). 보물상자는 가까운 3개까지.
    * 새로 놓인 것은 4초 동안 테두리가 퍼지고, 곧 사라질 것은 깜빡인다 (동작 줄이기 설정에서는 고정된 테두리, 흐리게).
    * 서버가 이미 보내 준 것(필드 아이템은 거리와 상관없이, 보물상자는 미니맵 범위의 두 배 안)만 쓴다.
    * 다른 층이 더한 표시(티켓, 쓰러진 동료: layers.ts 의 marks)도 같은 상자와 화살표로 그린다.
+   * 결전의 원인이 놓여 있는 동안에는 그것이 할 일이다: 상자·자석 등은 표시하지 않고(edgeWanted), 원인은 크게, 이름을 붙여, 사라질 때까지 테두리가 퍼진다.
    */
   private drawEdgeItems(curr: Snapshot, sx: (x: number) => number, sy: (y: number) => number, now: number): void {
     const { ctx, pxW, pxH } = this;
@@ -1365,29 +1527,40 @@ export class Renderer {
 
     const present = new Set<number>();
     const hidden: EdgeItem[] = [];
+    const { me } = curr;
+    const causeOut = me.alive && curr.i.some((it) => FIELD_ITEM_KINDS[it[1]] === 'cause');
+    const wanted = edgeWanted(causeOut, me.maxHp > 0 ? me.hp / me.maxHp : 1);
+    // 이름의 높이(위아래 여백까지): 같은 글자 크기라 아무 이름으로나 잰다
+    const tag = this.nameSprite(CAUSE_LABEL, EDGE_COLOR.cause).height + 2 * S;
     const add = (id: number, wx: number, wy: number, what: EdgeItem['what'], rank: number, fading: boolean): void => {
       present.add(id);
       if (!this.edgeSeen.has(id)) this.edgeSeen.set(id, now);
       const x = sx(wx);
       const y = sy(wy);
-      if (hiddenAt(x, y, pxW, pxH, hud)) hidden.push({ id, x, y, what, rank, fading });
+      const cause = what === 'cause';
+      const label = typeof what === 'string' ? (cause ? CAUSE_LABEL : undefined) : what.label;
+      if (hiddenAt(x, y, pxW, pxH, hud)) hidden.push({ id, x, y, what, rank, fading, label, extra: cause ? CAUSE_EXTRA * S : 0, tag: label ? tag : 0 });
+      else if (cause && causeOut) this.drawCause(x, y, now);
     };
     for (const it of curr.i) {
       const kind = FIELD_ITEM_KINDS[it[1]];
-      if (kind) add(it[0], it[2], it[3], kind, kind === 'chest' ? EDGE_RANK.chest : kind === 'cause' ? EDGE_RANK.cause : EDGE_RANK.item, it[4] === 1);
+      if (kind && wanted(kind)) add(it[0], it[2], it[3], kind, kind === 'chest' ? EDGE_RANK.chest : kind === 'cause' ? EDGE_RANK.cause : EDGE_RANK.item, it[4] === 1);
     }
     for (const l of this.layers) for (const m of l.marks?.(curr) ?? []) add(m.id, m.x, m.y, m, m.rank, m.blink === true);
     for (const id of this.edgeSeen.keys()) if (!present.has(id)) this.edgeSeen.delete(id);
     if (hidden.length === 0) return;
 
-    const half = EDGE_HALF * S;
+    const base = EDGE_HALF * S;
     const arrow = EDGE_ARROW * S;
     // 화면 끝·HUD 에서 띄울 거리: 화살표 끝(어두운 테두리 포함)과, 아이템 쪽으로 들썩이는 거리(2칸)까지 들어가게
-    const r = half + arrow + 3 * S;
+    const r = base + arrow + 3 * S;
     const min = EDGE_MIN * S;
     const targets = pickEdgeTargets(hidden, (t) => t.what === 'chest', cx, cy);
     // 몰려 있으면 방향을 조금씩 돌려 겹치지 않게 놓는다 (상자 바깥 테두리끼리 한 칸 띄운다)
-    const spots = placeEdge(targets, cx, cy, bounds, hud, r, min, half * 2 + 3 * S);
+    const gap = base * 2 + 3 * S;
+    const spots = placeEdge(targets, cx, cy, bounds, hud, r, min, gap);
+    /** 이름은 상자를 모두 그린 뒤에 (옆의 상자에 덮이지 않게) */
+    const tags: [Sprite, number, number][] = [];
 
     for (let i = 0; i < targets.length; i++) {
       const t = targets[i]!;
@@ -1395,6 +1568,7 @@ export class Renderer {
       if (t.fading && !this.calm && Math.floor(now / 250) % 2 === 0) continue;
       // 화살표는 표시 자리에서 아이템 쪽을 가리킨다 (겹치지 않게 비켜 놓았어도 아이템을 가리키도록)
       const [ox, oy] = spots[i]!;
+      const half = base + (t.extra ?? 0);
       const len = Math.hypot(t.x - ox, t.y - oy) || 1;
       const ux = (t.x - ox) / len;
       const uy = (t.y - oy) / len;
@@ -1402,7 +1576,6 @@ export class Renderer {
       const nudge = this.calm ? 0 : (0.5 + 0.5 * Math.sin(now / 180)) * 2 * S;
       const x = Math.round(ox + ux * nudge);
       const y = Math.round(oy + uy * nudge);
-      const mark = typeof t.what === 'string' ? null : t.what;
       const color = typeof t.what === 'string' ? EDGE_COLOR[t.what] : t.what.color;
       if (t.fading && this.calm) ctx.globalAlpha = 0.5;
 
@@ -1430,19 +1603,18 @@ export class Renderer {
       ctx.fillStyle = 'rgba(17,17,27,0.88)';
       ctx.fillRect(x - half + S, y - half + S, half * 2 - 2 * S, half * 2 - 2 * S);
       if (typeof t.what === 'string') {
-        const sp = this.spr.items[t.what];
+        const sp = t.what === 'cause' ? this.spr.causeBig : this.spr.items[t.what];
         ctx.drawImage(sp, x - (sp.width >> 1), y - (sp.height >> 1));
       } else t.what.icon(ctx, x, y, S);
-      if (mark?.label) {
-        const ns = this.nameSprite(mark.label, NAME_COLOR.mate);
-        // 화면 밖으로 잘리지 않게: 옆으로는 밀어 넣고, 위가 모자라면 상자 아래에 적는다
-        const top = y - half - 2 * S - ns.height;
-        ctx.drawImage(ns, Math.max(0, Math.min(pxW - ns.width, x - (ns.width >> 1))), top >= 0 ? top : y + half + 2 * S);
+      if (t.label) {
+        const ns = this.nameSprite(t.label, t.what === 'cause' ? color : NAME_COLOR.mate);
+        // 화면 밖으로 잘리지 않게: 옆으로는 밀어 넣고, 위가 모자라거나 화살표가 위로 나가면 상자 아래에 적는다
+        tags.push([ns, Math.max(0, Math.min(pxW - ns.width, x - (ns.width >> 1))), tagAbove([ox, oy], t, gap) ? y - half - 2 * S - ns.height : y + half + 2 * S]);
       }
 
       // 새로 놓인 것: 테두리가 퍼져 나간다
       const age = now - (this.edgeSeen.get(t.id) ?? now);
-      if (age < EDGE_NEW_MS) {
+      if (age < EDGE_NEW_MS || t.what === 'cause') {
         const grow = this.calm ? 3 * S : Math.round(S + ((age % 1000) / 1000) * 6 * S);
         ctx.strokeStyle = color;
         ctx.lineWidth = S;
@@ -1450,6 +1622,7 @@ export class Renderer {
       }
       ctx.globalAlpha = 1;
     }
+    for (const [ns, x, y] of tags) ctx.drawImage(ns, x, y);
   }
 
   /**
