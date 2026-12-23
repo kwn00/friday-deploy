@@ -6,14 +6,14 @@ import { STAGE_TIME } from './content';
 import { standUp, type Player, type World } from './sim';
 
 /** 묘비에서 이 거리(px) 안에 서 있으면 찬다 */
-export const RAISE_RADIUS = 60;
+export const RAISE_RADIUS = 75;
 /** 한 사람이 1초에 1, 한 사람 늘 때마다 이만큼 더 */
 export const RAISE_EXTRA = 0.5;
 /** 곁에 아무도 없으면 1초에 이만큼씩 준다 */
 export const RAISE_DECAY = 0.5;
 /** 필요한 시간(초): 처음 RAISE_BASE, 이번 판에서 팀이 살린 만큼 1초씩 늘어 RAISE_MAX 까지 */
 export const RAISE_BASE = 3;
-export const RAISE_MAX = 8;
+export const RAISE_MAX = 6;
 /** 스냅샷에 싣는 게이지의 최대 (3비트) */
 export const RAISE_STEPS = 7;
 

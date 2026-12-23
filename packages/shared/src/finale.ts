@@ -7,7 +7,7 @@
  */
 import { putChest } from './combat';
 import { TICK_RATE } from './constants';
-import { ENEMIES, STAGE_TIME } from './content';
+import { ENEMIES, STAGES, STAGE_TIME } from './content';
 import { dropHazards } from './hazards';
 import { pullGems, spawnEnemy, type Enemy, type Player, type World } from './sim';
 import { curseOf } from './stats';
@@ -71,14 +71,14 @@ export function tickFinale(world: World, alive: readonly Player[], dt: number): 
 /**
  * 전면 장애가 나타난다. 체력은 500 × 레벨 × 저주이고, 함께 하면 한 사람이 늘 때마다 그 사람 몫의 60%가 더해진다 (레벨이 같으면 0.4 + 0.6 × 사람 수 배).
  * 가장 센 사람을 기준으로 저마다의 몫을 더한다: 막 들어온 1레벨 때문에 약해지지도, 그 사람까지 센 것으로 치지도 않는다.
- * 지하실의 체력 배율과 결정(YOLO)의 배율은 곱하지 않는다: 어느 판에서나 같은 결전이다
+ * 스테이지의 체력 배율(지하실 1.2)은 다른 적처럼 곱하고, 결정(YOLO)의 배율은 곱하지 않는다
  */
 function appear(world: World, alive: readonly Player[]): void {
   const p = alive[Math.floor(world.rng() * alive.length)]!;
   const a = world.rng() * Math.PI * 2;
   const e = spawnEnemy(world, 'outage', p, p.x + Math.cos(a) * FINALE.dist, p.y + Math.sin(a) * FINALE.dist);
   const each = alive.map((p) => p.level * curseOf(p));
-  e.hp = e.maxHp = ENEMIES.outage.hp * ((1 - FINALE.coop) * Math.max(...each) + FINALE.coop * each.reduce((a, b) => a + b, 0));
+  e.hp = e.maxHp = ENEMIES.outage.hp * STAGES[world.stage].hpMul * ((1 - FINALE.coop) * Math.max(...each) + FINALE.coop * each.reduce((a, b) => a + b, 0));
   e.phase = 0;
   e.chest = [1, 3, 10, 100];
   world.finale = { ...newFinale(), at: world.time, cause: FINALE.cause.first };

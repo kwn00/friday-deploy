@@ -114,11 +114,11 @@ function atMinute(stage: StageId, m: number, seed = 21): World {
   return w;
 }
 
-test('졸개는 5분부터 1분마다 질겨진다 (사무실 17%, 지하실 8%). 보스는 그대로다', () => {
-  assert.deepEqual(STAGE_IDS.map((id) => STAGES[id].growth), [0.17, 0.08]);
+test('졸개는 7분부터 1분마다 질겨진다 (사무실 34%, 지하실 18%). 보스는 그대로다', () => {
+  assert.deepEqual(STAGE_IDS.map((id) => STAGES[id].growth), [0.34, 0.18]);
   for (const id of STAGE_IDS) {
-    for (const m of [1, 5, 6, 13, 27]) {
-      const mult = 1 + STAGES[id].growth * Math.max(0, m - 5);
+    for (const m of [1, 7, 8, 13, 27]) {
+      const mult = 1 + STAGES[id].growth * Math.max(0, m - 7);
       const mobs = atMinute(id, m).enemies.filter((e) => !ENEMIES[e.type].boss);
       assert.ok(mobs.length > 0);
       for (const e of mobs) assert.ok(Math.abs(e.hp - ENEMIES[e.type].hp * STAGES[id].hpMul * mult) < 1e-6 && e.hp === e.maxHp, `${id} ${m}분 ${e.type} ${e.hp}`);
@@ -126,14 +126,14 @@ test('졸개는 5분부터 1분마다 질겨진다 (사무실 17%, 지하실 8%)
   }
 });
 
-test('후반 보스: 14분부터 체력 1.6배(모놀리스·메인프레임은 1.3배). 16~26분에는 짝수 분마다 보스가 더 온다 (보통의 0.96배, 가장 작은 상자)', () => {
+test('후반 보스: 16분부터 체력 2.2배(모놀리스·메인프레임은 1.7배). 16~26분에는 짝수 분마다 보스가 더 온다 (보통의 0.96배, 가장 작은 상자)', () => {
   const extra = { 16: 'legacy_code', 18: 'spaghetti', 20: 'monolith', 22: 'god_class', 24: 'y2k', 26: 'mainframe' } as Partial<Record<number, EnemyId>>;
   for (const id of STAGE_IDS) {
     for (let m = 1; m < 28; m++) {
       const table = STAGES[id].waves[m]!.boss;
       const want: [EnemyId, number, ChestOdds][] = [];
       const hp = (t: EnemyId, mult: number): number => ENEMIES[t].hp * STAGES[id].hpMul * mult;
-      if (table) want.push([table.type, hp(table.type, m < 14 ? 1 : table.type === 'monolith' || table.type === 'mainframe' ? 1.3 : 1.6), table.chest]);
+      if (table) want.push([table.type, hp(table.type, m < 16 ? 1 : table.type === 'monolith' || table.type === 'mainframe' ? 1.7 : 2.2), table.chest]);
       const more = extra[m];
       if (more) want.push([more, hp(more, 0.96), [1, 0, 0, 0]]);
       const got = atMinute(id, m).enemies.filter((e) => ENEMIES[e.type].boss);

@@ -372,7 +372,7 @@ test('동시에 80개까지. 한 벌인 공격은 다 놓을 자리가 없으면
   }
 });
 
-test('피해: 8분을 넘긴 1분마다 10%씩 세진다. 장애 알림은 6 + 0.6 × 분이고 더 곱하지 않는다', () => {
+test('피해: 8분을 넘긴 1분마다 10%씩 세진다. 장애 알림은 2 + 0.9 × 분이고 더 곱하지 않는다', () => {
   for (const [minute, scale] of [[1, 1], [8, 1], [18, 2], [28, 3]] as const) {
     const { w, p } = quiet(9, minute);
     assert.ok(Math.abs(hazardScale(w) - scale) < 1e-9);
@@ -384,7 +384,7 @@ test('피해: 8분을 넘긴 1분마다 10%씩 세진다. 장애 알림은 6 + 0
   w.threat.alert = 0;
   tick(w, [], true);
   assert.equal(w.hazards.length, 3);
-  for (const h of w.hazards) assert.deepEqual([h.r, h.warn, h.by, h.from, Math.round(h.power * 100) / 100], [44, 24, -1, null, 19.2]);
+  for (const h of w.hazards) assert.deepEqual([h.r, h.warn, h.by, h.from, Math.round(h.power * 100) / 100], [44, 24, -1, null, 21.8]);
 });
 
 test('장애 알림: 12~28분에만, 갈수록 자주. 가는 쪽 앞에 하나, 옆에 나머지. 결전 중과 고르는 사람에게는 오지 않는다', () => {
@@ -405,7 +405,8 @@ test('장애 알림: 12~28분에만, 갈수록 자주. 가는 쪽 앞에 하나,
   };
   assert.deepEqual(bursts(11, 59), { times: 0, each: 0 });
   assert.deepEqual(bursts(12, 21), { times: 4, each: 1 });
-  assert.equal(bursts(15, 20).each, 2);
+  assert.equal(bursts(15, 20).each, 1);
+  assert.equal(bursts(17, 20).each, 2);
   assert.equal(bursts(21, 20).each, 3);
   assert.equal(bursts(26, 20).times, 6, '26분: 첫 알림 뒤로 2.6초마다');
   assert.equal(bursts(28, 20).times, 0, '28분부터는 전면 장애가 맡는다');

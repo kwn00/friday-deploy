@@ -55,7 +55,7 @@ const by = (p: Player, grave: Player, d = 20): void => {
 };
 const close = (a: number, b: number, why?: string): void => assert.ok(Math.abs(a - b) < 1e-6, `${why ?? ''} ${a} != ${b}`);
 
-test('살리기: 묘비 60px 안에 서 있으면 1초에 1, 한 명 늘 때마다 0.5 더. 아무도 없으면 1초에 0.5 씩 준다', () => {
+test('살리기: 묘비 75px 안에 서 있으면 1초에 1, 한 명 늘 때마다 0.5 더. 아무도 없으면 1초에 0.5 씩 준다', () => {
   const { w, ps } = quiet(4);
   const [a, b, c, d] = ps as [Player, Player, Player, Player];
   fell(a);
@@ -63,7 +63,7 @@ test('살리기: 묘비 60px 안에 서 있으면 1초에 1, 한 명 늘 때마�
   assert.equal(a.lift, 0, '아무도 없으면 0 아래로 내려가지 않는다');
   by(b, a, RAISE_RADIUS + 1);
   tick(w, 20);
-  assert.equal(a.lift, 0, '61px 은 멀다');
+  assert.equal(a.lift, 0, '76px 은 멀다');
   by(b, a, RAISE_RADIUS);
   tick(w, 20);
   close(a.lift, 1, '한 명');
@@ -109,7 +109,7 @@ test('다 차면 그 자리에서 일어난다: 체력 절반, 잠깐 무적, �
   assert.ok(a.x > 1);
 });
 
-test('필요한 시간은 팀이 살린 만큼 늘어 8초까지. 나갔다 들어와도 되돌아가지 않는다', () => {
+test('필요한 시간은 팀이 살린 만큼 늘어 6초까지. 나갔다 들어와도 되돌아가지 않는다', () => {
   const { w, ps } = quiet(2);
   const [a, b] = ps as [Player, Player];
   const took: number[] = [];
@@ -123,7 +123,7 @@ test('필요한 시간은 팀이 살린 만큼 늘어 8초까지. 나갔다 들�
     }
     took.push(n * DT);
   }
-  assert.deepEqual(took.map((s) => Math.round(s * 100) / 100), [3, 4, 5, 6, 7, RAISE_MAX, RAISE_MAX]);
+  assert.deepEqual(took.map((s) => Math.round(s * 100) / 100), [3, 4, 5, RAISE_MAX, RAISE_MAX, RAISE_MAX, RAISE_MAX]);
   removePlayer(w, b.id);
   const back = addPlayer(w, 'b');
   back.xpNext = 1e9;

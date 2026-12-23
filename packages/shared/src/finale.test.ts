@@ -65,7 +65,7 @@ function run(w: World, seconds: number, each?: () => void): void {
   }
 }
 
-test('전면 장애는 28:00 에 두 스테이지 모두에서 그 분의 보스 대신 온다. 체력은 500 × 레벨이고 지하실 배율은 곱하지 않는다', () => {
+test('전면 장애는 28:00 에 두 스테이지 모두에서 그 분의 보스 대신 온다. 체력은 500 × 레벨이고 지하실은 다른 적처럼 1.2배다', () => {
   for (const stage of STAGE_IDS) {
     const { w } = eve(1);
     w.stage = stage;
@@ -75,7 +75,8 @@ test('전면 장애는 28:00 에 두 스테이지 모두에서 그 분의 보스
     assert.equal(w.time, FINALE_TIME);
     const bosses = w.enemies.filter((e) => ENEMIES[e.type].boss);
     assert.deepEqual(bosses.map((e) => e.type), ['outage'], stage);
-    assert.deepEqual([bosses[0]!.hp, bosses[0]!.maxHp, bosses[0]!.phase, w.finale.at], [500 * 50, 500 * 50, 0, FINALE_TIME]);
+    const hp = 500 * 50 * (stage === 'basement' ? 1.2 : 1);
+    assert.deepEqual([bosses[0]!.hp, bosses[0]!.maxHp, bosses[0]!.phase, w.finale.at], [hp, hp, 0, FINALE_TIME]);
     assert.deepEqual(bosses[0]!.chest, [1, 3, 10, 100]);
     // 29분에도 웨이브 표의 보스는 오지 않는다
     assert.ok(STAGES[stage].waves[29]!.boss);

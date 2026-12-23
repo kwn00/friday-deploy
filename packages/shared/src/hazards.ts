@@ -178,14 +178,14 @@ export const ATTACK_WINDOW = { dx: 90, dy: 150 };
 /** 보스가 둘이면 하나가 시작하고 이만큼(틱, 0.8초) 지나야 다른 하나가 시작한다: 두 예고가 한꺼번에 뜨지 않게 */
 export const BOSS_STAGGER = 16;
 /** 장애 알림: from ~ until 분. every 초마다, 1분마다 faster 씩 짧아져 floor 배까지. 피해는 base + perMinute × 분. 사람마다 1개, two 분부터 2개, three 분부터 3개 */
-export const ALERT = { from: 12, until: 28, every: 5, faster: 0.035, floor: 0.35, r: 44, base: 6, perMinute: 0.6, two: 14, three: 20, perTick: 6 };
+export const ALERT = { from: 12, until: 28, every: 5, faster: 0.035, floor: 0.35, r: 44, base: 2, perMinute: 0.9, two: 16, three: 20, perTick: 6 };
 /** 스택 트레이스와 OOM 을 내는 때: from 분부터 every 초마다 확인해 최대 min(most, 1 + 분/per) 마리 */
 export const THREATS = {
   stack_trace: { from: 3, every: 5, most: 6, per: 3 },
   oom: { from: 4, every: 8, most: 5, per: 4 },
 };
 /** goto 의 돌진: 한 사람 둘레에 most 개까지, 한 마리는 every ~ every + jitter 틱에 한 번 */
-export const GOTO_DASH = { most: 2, every: 120, jitter: 60 };
+export const GOTO_DASH = { most: 1, every: 200, jitter: 60 };
 
 /** 지금의 공격 배율 (HAZARD_GROWTH) */
 export const hazardScale = (world: World): number => 1 + HAZARD_GROWTH.perMinute * Math.max(0, world.time / 60 - HAZARD_GROWTH.from);
@@ -377,7 +377,7 @@ const ATTACKS: Partial<Record<EnemyId, Attack>> = {
       const d = i === 0 ? 0 : 36 + world.rng() * 70;
       cast(world, e, { kind: 'pool', x: target.x + Math.cos(a) * d, y: target.y + Math.sin(a) * d, r: 24, warn: warnFor(24), live: 100, power: 8 });
     }
-    pace(world, brain, 20, 120);
+    pace(world, brain, 20, 200);
     return true;
   },
   /** 꼬인 호출: 내 자리에서 엇갈리는 줄 셋, 곧이어 틀어서 셋 → 줄과 줄 사이의 부채꼴로 */
@@ -391,14 +391,14 @@ const ATTACKS: Partial<Record<EnemyId, Attack>> = {
         cast(world, e, { kind: 'lane', x: x - Math.cos(a) * 130, y: y - Math.sin(a) * 130, r: 9, a: hazardByte(a), len: 260, warn: warnFor(20), delay: k * 18, live: 4, power: 14 });
       }
     }
-    pace(world, brain, 36, 100);
+    pace(world, brain, 36, 120);
     return true;
   },
   /** 천공 카드: 세로줄 다섯, 반 칸 옮겨 다섯. 다음 차례는 가로줄 → 줄 사이에 섰다가 한 칸 옮긴다 */
   mainframe(world, e, brain, target, dist) {
     if (dist > 230 || !hasRoom(world, 10)) return false;
     stripes(world, e, target, { side: 2, reach: 180, delay: 16, power: 15, across: brain.n++ % 2 === 1 });
-    pace(world, brain, 40, 100);
+    pace(world, brain, 40, 200);
     return true;
   },
   /** 99에서 00으로: 시계바늘 광선. 12분 뒤에는 두 줄 → 같이 돌거나 끝 밖으로 */

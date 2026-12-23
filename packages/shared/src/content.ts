@@ -108,7 +108,7 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
   deprecated: { name: '@Deprecated', hp: 140, power: 12, speed: 95 * V, kb: 0.3, kbMax: 3, resFreeze: 0, xp: 2.5, r: 8 },
   cobol: { name: 'COBOL', hp: 450, power: 20, speed: 75 * V, kb: 0, kbMax: 3, resFreeze: 0, xp: 3, r: 11 },
   todo_swarm: { name: 'TODO 떼', hp: 1, power: 1, speed: 700 * V, kb: 1, kbMax: 3, resFreeze: 0, xp: 1, r: 4, fixed: true },
-  mainframe: { name: '메인프레임', hp: 400, lvHp: true, power: 12, speed: 120 * V, kb: 0, kbMax: 1, resFreeze: 1, xp: 30, r: 15, boss: true },
+  mainframe: { name: '메인프레임', hp: 270, lvHp: true, power: 12, speed: 120 * V, kb: 0, kbMax: 1, resFreeze: 1, xp: 30, r: 15, boss: true },
   y2k: { name: 'Y2K 버그', hp: 180, lvHp: true, power: 10, speed: 170 * V, kb: 0, kbMax: 1, resFreeze: 1.1, xp: 50, r: 12, boss: true },
   // 1.2.0. 예고하고 때리는 적 (뱀서에는 없는 우리 규칙이라 속도도 px/s 로 바로 적는다). 무엇을 하는지는 hazards.ts 의 think
   /** 멀찍이 멈춰서 느린 탄을 하나씩 쏜다 */
@@ -156,35 +156,36 @@ const ring = (chance: number, count = 24, life = 30, at = 1): WaveEvent => ({ ki
 
 /**
  * 0분부터 29분까지의 웨이브. 28분부터는 표의 보스 대신 전면 장애가 온다 (finale.ts). 못 이기고 30분이 되면 화면의 적이 모두 사라지고 '월요일 아침'이 온다.
- * 11~15분은 1.2.0 에 조금 성기게 했다: 졸개가 5분부터 질겨지고(StageDef.growth) 보스가 예고하고 때리면서 이 몇 분이 새 벽이 되었다
+ * 1.2.0 에 봇으로 다시 맞췄다. 3~9분은 처음 온 사람이 버틸 만큼 성기게 했고(머지 지옥은 9분에서 뺐다), 11~15분과 19·23분은 졸개가 7분부터 질겨지고
+ * (StageDef.growth) 보스가 예고하고 때리면서 새 벽이 된 자리라 수를 줄였다 (15분은 포위도: 에워싸인 채 레거시 코드의 웅덩이를 만났다)
  */
 export const STAGE: readonly Wave[] = [
   { types: ['bug'], min: 12, interval: 1.0 },
   { types: ['bug', 'bug_red'], min: 25, interval: 1.0, boss: { type: 'boss_bug', chest: [1, 0, 0, 30] } },
   { types: ['bug_red', 'null_ptr'], min: 40, interval: 0.5, events: [swarm(1, 2, 6)] },
-  { types: ['off_by_one'], min: 40, interval: 0.25 },
-  { types: ['off_by_one', 'typo'], min: 35, interval: 1.0, boss: { type: 'boss_bug', chest: [1, 0, 5, 40] }, events: [swarm(0.15)] },
+  { types: ['off_by_one'], min: 30, interval: 0.3 },
+  { types: ['off_by_one', 'null_ptr', 'typo'], min: 28, interval: 1.2, boss: { type: 'boss_bug', chest: [1, 0, 5, 40] }, events: [swarm(0.15)] },
   { types: ['typo', 'merge_conflict'], min: 20, interval: 1.0, events: [ring(1, 24)] },
-  { types: ['merge_conflict', 'null_ptr'], min: 40, interval: 0.5, boss: { type: 'god_class', chest: [1, 1, 5, 100] } },
-  { types: ['bug_red', 'merge_conflict', 'off_by_one'], min: 90, interval: 0.5, events: [swarm(0.7, 3, 8)] },
+  { types: ['merge_conflict', 'null_ptr'], min: 26, interval: 0.7, boss: { type: 'god_class', chest: [1, 1, 5, 100] } },
+  { types: ['bug_red', 'merge_conflict', 'off_by_one'], min: 70, interval: 0.5, events: [swarm(0.7, 3, 8)] },
   { types: ['merge_hell'], min: 25, interval: 1.0, boss: { type: 'boss_bug', chest: [2, 3, 10, 50] } },
-  { types: ['merge_hell', 'typo'], min: 60, interval: 0.5, boss: { type: 'monolith', chest: [1, 3, 10, 50] }, events: [swarm(0.6, 2, 12)] },
+  { types: ['merge_conflict', 'null_ptr', 'typo'], min: 36, interval: 1.0, boss: { type: 'monolith', chest: [1, 3, 10, 50] }, events: [swarm(0.6, 2, 12)] },
   { types: ['mem_leak'], min: 15, interval: 1.0, events: [ring(1, 32, 60)] },
   { types: ['off_by_one'], min: 180, interval: 0.15, boss: { type: 'boss_bug', chest: [1, 1, 5, 50] } },
-  { types: ['mem_leak', 'typo', 'merge_conflict'], min: 40, interval: 0.25, events: [swarm(0.2)] },
-  { types: ['mem_leak', 'typo'], min: 130, interval: 0.5, boss: { type: 'boss_bug', chest: [1, 3, 10, 100] }, events: [swarm(0.7, 10, 2)] },
-  { types: ['merge_hell', 'mem_leak'], min: 30, interval: 0.2 },
-  { types: ['mem_leak', 'merge_hell', 'merge_conflict'], min: 110, interval: 0.15, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] }, events: [ring(0.8, 32, 60)] },
-  { types: ['tech_debt'], min: 25, interval: 1.0 },
-  { types: ['tech_debt', 'merge_hell'], min: 70, interval: 0.5, boss: { type: 'boss_bug', chest: [1, 3, 10, 100] } },
+  { types: ['mem_leak', 'typo', 'merge_conflict'], min: 40, interval: 0.35, events: [swarm(0.2)] },
+  { types: ['mem_leak', 'typo', 'merge_conflict'], min: 90, interval: 0.7, boss: { type: 'boss_bug', chest: [1, 3, 10, 100] }, events: [swarm(0.7, 10, 2)] },
+  { types: ['merge_hell', 'mem_leak'], min: 30, interval: 0.3 },
+  { types: ['mem_leak', 'merge_hell', 'merge_conflict'], min: 75, interval: 0.3, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] }, events: [ring(0.5, 24, 30)] },
+  { types: ['tech_debt'], min: 30, interval: 0.8 },
+  { types: ['tech_debt', 'merge_hell'], min: 72, interval: 0.5, boss: { type: 'boss_bug', chest: [1, 3, 10, 100] } },
   { types: ['tech_debt', 'merge_conflict'], min: 110, interval: 0.5, events: [swarm(0.5, 5, 4)] },
-  { types: ['tech_debt', 'mem_leak', 'merge_hell'], min: 120, interval: 0.2, boss: { type: 'spaghetti', chest: [1, 3, 10, 100] } },
+  { types: ['tech_debt', 'mem_leak', 'merge_hell'], min: 100, interval: 0.35, boss: { type: 'spaghetti', chest: [1, 3, 10, 100] } },
   { types: ['flaky_test'], min: 280, interval: 0.1, events: [swarm(0.7, 10, 2)] },
   { types: ['flaky_test', 'tech_debt'], min: 220, interval: 0.1, boss: { type: 'boss_bug', chest: [1, 3, 10, 100] } },
   { types: ['tech_debt', 'merge_hell'], min: 300, interval: 0.1 },
-  { types: ['tech_debt', 'mem_leak'], min: 200, interval: 0.1, boss: { type: 'monolith', chest: [1, 3, 10, 100] }, events: [ring(1, 40)] },
+  { types: ['tech_debt', 'mem_leak'], min: 150, interval: 0.15, boss: { type: 'monolith', chest: [1, 3, 10, 100] }, events: [ring(1, 40)] },
   { types: ['flaky_test', 'merge_hell'], min: 300, interval: 0.1 },
-  { types: ['tech_debt'], min: 120, interval: 0.1, boss: { type: 'god_class', chest: [1, 3, 10, 100] }, events: [swarm(0.7, 10, 2)] },
+  { types: ['tech_debt'], min: 150, interval: 0.1, boss: { type: 'god_class', chest: [1, 3, 10, 100] }, events: [swarm(0.7, 10, 2)] },
   { types: ['tech_debt', 'flaky_test'], min: 160, interval: 0.1, boss: { type: 'boss_bug', chest: [1, 3, 10, 100] } },
   { types: ['tech_debt', 'merge_hell', 'merge_conflict'], min: 300, interval: 0.1, events: [swarm(1, 15, 3)] },
   { types: ['mem_leak', 'tech_debt'], min: 300, interval: 0.1, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] } },
@@ -195,7 +196,8 @@ export const STAGE: readonly Wave[] = [
  * 레거시 지하실(0.8.0)의 웨이브. 1스테이지보다 적이 많고 빨리 세진다 (체력도 STAGES 의 hpMul 만큼 더).
  * 2~4분은 1.0.1 에 낮췄다. 플레이어와 같은 속도라 떼어 놓을 수 없는 '주석 처리된 코드'가 2분부터 스무 마리 넘게 깔려서,
  * 사람처럼 0.2초 늦게 움직이는 봇은 2분을 맞은 판의 열에 여덟이 그 1분에 쓰러졌고, 그것만 빼면 3분의 '매직 넘버'(1초에 4마리)가 다음 벽이었다.
- * 이제 빠른 적은 4분에 셋 중 하나로 처음 나오고, 3분은 죽은 코드가 반이다. 벽이 다시 생기지 않는지는 stage.test.ts 가 본다
+ * 이제 빠른 적은 4분에 셋 중 하나로 처음 나오고, 3분은 죽은 코드가 반이다. 벽이 다시 생기지 않는지는 stage.test.ts 가 본다.
+ * 1.2.0 에는 11~15분과 19·23분의 수를 줄이고(벽), 13분의 goto 를 죽은 코드로, 17·26분의 레거시 코드를 왕버그로 바꿨다 (예고 공격이 너무 많이 겹쳤다)
  */
 const BASEMENT: readonly Wave[] = [
   { types: ['dead_code'], min: 15, interval: 1.0 },
@@ -209,22 +211,22 @@ const BASEMENT: readonly Wave[] = [
   { types: ['deprecated'], min: 35, interval: 1.0, boss: { type: 'legacy_code', chest: [2, 3, 10, 50] } },
   { types: ['deprecated', 'commented_out'], min: 60, interval: 0.5, boss: { type: 'mainframe', chest: [1, 3, 10, 50] }, events: [swarm(0.6, 2, 12)] },
   { types: ['cobol'], min: 15, interval: 1.0, events: [ring(1, 32, 60)] },
-  { types: ['magic_number'], min: 180, interval: 0.15, boss: { type: 'boss_bug', chest: [1, 1, 5, 50] } },
-  { types: ['cobol', 'commented_out', 'deprecated'], min: 50, interval: 0.5, events: [swarm(0.2)] },
-  { types: ['cobol', 'goto'], min: 130, interval: 0.5, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] }, events: [swarm(0.7, 10, 2)] },
-  { types: ['deprecated', 'cobol'], min: 40, interval: 0.2 },
-  { types: ['cobol', 'deprecated', 'magic_number'], min: 120, interval: 0.2, boss: { type: 'spaghetti', chest: [1, 3, 10, 100] }, events: [ring(0.8, 32, 60)] },
-  { types: ['tech_debt', 'cobol'], min: 30, interval: 1.0 },
-  { types: ['cobol', 'deprecated'], min: 80, interval: 0.5, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] } },
+  { types: ['magic_number'], min: 180, interval: 0.2, boss: { type: 'boss_bug', chest: [1, 1, 5, 50] } },
+  { types: ['cobol', 'commented_out', 'deprecated'], min: 45, interval: 0.6, events: [swarm(0.2)] },
+  { types: ['cobol', 'dead_code'], min: 110, interval: 0.8, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] }, events: [swarm(0.7, 10, 2)] },
+  { types: ['deprecated', 'cobol'], min: 36, interval: 0.3 },
+  { types: ['cobol', 'deprecated', 'magic_number'], min: 112, interval: 0.28, boss: { type: 'spaghetti', chest: [1, 3, 10, 100] }, events: [ring(0.8, 32, 60)] },
+  { types: ['tech_debt', 'cobol'], min: 38, interval: 0.9 },
+  { types: ['cobol', 'deprecated'], min: 88, interval: 0.42, boss: { type: 'boss_bug', chest: [1, 3, 10, 100] } },
   { types: ['cobol', 'magic_number'], min: 120, interval: 0.5, events: [swarm(0.5, 5, 4)] },
-  { types: ['cobol', 'tech_debt', 'deprecated'], min: 130, interval: 0.2, boss: { type: 'y2k', chest: [1, 3, 10, 100] } },
+  { types: ['cobol', 'tech_debt', 'deprecated'], min: 100, interval: 0.45, boss: { type: 'y2k', chest: [1, 3, 10, 100] } },
   { types: ['flaky_test'], min: 290, interval: 0.1, events: [swarm(0.7, 10, 2)] },
   { types: ['flaky_test', 'cobol'], min: 230, interval: 0.1, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] } },
   { types: ['cobol', 'deprecated'], min: 300, interval: 0.1 },
-  { types: ['cobol', 'tech_debt'], min: 220, interval: 0.1, boss: { type: 'mainframe', chest: [1, 3, 10, 100] }, events: [ring(1, 40)] },
+  { types: ['cobol', 'tech_debt'], min: 150, interval: 0.25, boss: { type: 'mainframe', chest: [1, 3, 10, 100] }, events: [ring(1, 40)] },
   { types: ['flaky_test', 'deprecated'], min: 300, interval: 0.1 },
-  { types: ['cobol'], min: 140, interval: 0.1, boss: { type: 'god_class', chest: [1, 3, 10, 100] }, events: [swarm(0.7, 10, 2)] },
-  { types: ['cobol', 'flaky_test'], min: 180, interval: 0.1, boss: { type: 'legacy_code', chest: [1, 3, 10, 100] } },
+  { types: ['cobol'], min: 150, interval: 0.1, boss: { type: 'god_class', chest: [1, 3, 10, 100] }, events: [swarm(0.7, 10, 2)] },
+  { types: ['cobol', 'flaky_test'], min: 180, interval: 0.1, boss: { type: 'boss_bug', chest: [1, 3, 10, 100] } },
   { types: ['cobol', 'deprecated', 'magic_number'], min: 300, interval: 0.1, events: [swarm(1, 15, 3)] },
   { types: ['tech_debt', 'cobol'], min: 300, interval: 0.1, boss: { type: 'mainframe', chest: [1, 3, 10, 100] } },
   { types: ['cobol', 'tech_debt', 'deprecated'], min: 300, interval: 0.1, boss: { type: 'y2k', chest: [1, 3, 10, 100] }, events: [ring(1, 40)] },
@@ -242,7 +244,7 @@ export const DEFAULT_STAGE: StageId = 'office';
  * 후반의 웨이브 보스는 from 분부터 체력이 hp 배다 (이미 체력이 큰 모놀리스와 메인프레임은 big 배) (1.2.0. sim.ts 의 spawnEnemies).
  * 그 전에는 나오자마자 쓰러져서 무엇을 하는 보스인지 볼 틈이 없었다
  */
-export const LATE_BOSS = { from: 14, hp: 1.6, big: 1.3 };
+export const LATE_BOSS = { from: 16, hp: 2.2, big: 1.7 };
 
 /** 웨이브 표와 따로 더 오는 보스 (1.2.0): 그 분이 시작될 때 하나 더 */
 export interface ExtraBoss {
@@ -276,15 +278,15 @@ export interface StageDef {
   hpMul: number;
   /** 버그 떼 이벤트(swarm)에 나오는 적 */
   swarm: EnemyId;
-  /** 졸개의 체력이 5분부터 1분마다 늘어나는 몫 (1.2.0. sim.ts 의 spawnEnemy). 0 이면 늘지 않는다 */
+  /** 졸개의 체력이 7분부터 1분마다 늘어나는 몫 (1.2.0. sim.ts 의 spawnEnemy). 0 이면 늘지 않는다 */
   growth: number;
   /** 웨이브 표의 보스와 따로 더 오는 보스 (1.2.0) */
   extraBosses: readonly ExtraBoss[];
 }
 
 export const STAGES: Record<StageId, StageDef> = {
-  office: { name: '금요일 사무실', blurb: '익숙한 사무실. 처음이라면 여기서', icon: '🏢', waves: STAGE, hpMul: 1, swarm: 'bug_swarm', growth: 0.17, extraBosses: EXTRA_BOSSES },
-  basement: { name: '레거시 지하실', blurb: '더 많고 더 질긴 옛날 버그들', icon: '🕯️', waves: BASEMENT, hpMul: 1.2, swarm: 'todo_swarm', growth: 0.08, extraBosses: EXTRA_BOSSES },
+  office: { name: '금요일 사무실', blurb: '익숙한 사무실. 처음이라면 여기서', icon: '🏢', waves: STAGE, hpMul: 1, swarm: 'bug_swarm', growth: 0.34, extraBosses: EXTRA_BOSSES },
+  basement: { name: '레거시 지하실', blurb: '더 많고 더 질긴 옛날 버그들', icon: '🕯️', waves: BASEMENT, hpMul: 1.2, swarm: 'todo_swarm', growth: 0.18, extraBosses: EXTRA_BOSSES },
 };
 
 export const isStageId = (v: unknown): v is StageId => typeof v === 'string' && (STAGE_IDS as readonly string[]).includes(v);

@@ -1083,7 +1083,7 @@ const RECALL_DIST = 520;
 /**
  * 적 하나를 낸다. 위치는 보이는 난수로: 살아 있는 사람 중 하나의 둘레 300~360px (화면 바로 밖).
  * 체력은 그 사람의 저주(바로 적용)와, HP x Level 인 적이면 그 사람의 레벨을 곱한다. 속도는 이번 분의 저주.
- * 졸개는 5분부터 1분마다 질겨진다 (mobGrowth). 보스는 나온 뒤에 부르는 쪽이 고친다 (후반 보스, 전면 장애).
+ * 졸개는 7분부터 1분마다 질겨진다 (mobGrowth). 보스는 나온 뒤에 부르는 쪽이 고친다 (후반 보스, 전면 장애).
  * hazards.ts 와 finale.ts 도 이것으로 적을 낸다
  */
 export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: number, y?: number): Enemy {
@@ -1119,8 +1119,8 @@ export function spawnEnemy(world: World, type: EnemyId, anchor: Player, x?: numb
 }
 
 /** 졸개의 체력이 늘어나기 시작하는 분 */
-const GROWTH_FROM = 5;
-/** 지금 나오는 졸개의 체력 배율: 5분부터 1분마다 StageDef.growth 씩 (조금씩 이어서 는다). 적의 수를 늘리지 않고 후반을 어렵게 한다 (서버 CPU) */
+const GROWTH_FROM = 7;
+/** 지금 나오는 졸개의 체력 배율: 7분부터 1분마다 StageDef.growth 씩 (조금씩 이어서 는다). 적의 수를 늘리지 않고 후반을 어렵게 한다 (서버 CPU) */
 export const mobGrowth = (world: World): number => 1 + STAGES[world.stage].growth * Math.max(0, world.time / 60 - GROWTH_FROM);
 
 /** 웨이브의 보스를 낸다 (한 사람 곁에). hpMul: 보통 체력에 곱하는 값 */
