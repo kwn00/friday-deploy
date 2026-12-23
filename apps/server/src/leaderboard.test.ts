@@ -366,6 +366,33 @@ test('캐릭터(0.9.0): 사람별 캐릭터가 이름과 함께 정렬되어 남
   assert.ok(!('charsBy' in lb.top('solo').find((e) => e.names[0] === 'before')!), 'JSON 에도 키가 없다');
 });
 
+test('결정과 🚨(1.2.0): 사람별 결정이 이름과 함께 정렬되어 남고, 이긴 판에만 sev1 이 붙는다. 순위는 바꾸지 않는다', async () => {
+  const store = new MemoryStore();
+  const lb = new Leaderboard(store);
+  lb.record(run({ board: 'coop', names: ['host', 'mate'], killsBy: [3, 9], adrsBy: [['yolo', 'gc'], []], time: 200 }));
+  const [entry] = lb.top('coop');
+  assert.deepEqual([entry!.names, entry!.adrsBy], [['mate', 'host'], [[], ['yolo', 'gc']]]);
+  assert.deepEqual((await store.load('coop', lb.season, 5))[0]!.adrsBy, [[], ['yolo', 'gc']], '저장소에 넘기는 기록에도');
+  assert.ok(!('sev1' in entry!));
+  // 모르는 것·겹친 것은 그것만 빼고, 사람 수와 다르거나 배열이 아니면 결정만 남기지 않는다 (기록은 남는다)
+  lb.record(run({ names: ['mixed'], adrsBy: [['gc', 'nope', 'gc', 3, 'tdd']] as never, time: 190 }));
+  assert.deepEqual(lb.top('solo')[0]!.adrsBy, [['gc', 'tdd']]);
+  for (const [i, adrsBy] of ([[['gc'], ['tdd']], 'gc', {}] as unknown as RunReport['adrsBy'][]).entries()) {
+    assert.notEqual(lb.record(run({ names: [`bad${i}`], adrsBy, time: 180 - i })), null);
+    assert.equal(lb.top('solo').find((e) => e.names[0] === `bad${i}`)!.adrsBy, undefined);
+  }
+  // 이긴 판과 못 이긴 판이 같은 30분이면 처치 수로만 가른다
+  lb.record(run({ names: ['won'], sev1: true, time: STAGE_TIME, kills: 100 }));
+  lb.record(run({ names: ['monday'], time: STAGE_TIME + 9, kills: 101 }));
+  lb.record(run({ names: ['liar'], sev1: 'yes' as never, time: 170 }));
+  assert.deepEqual(lb.top('solo').slice(0, 2).map((e) => [e.names[0], e.sev1]), [['monday', undefined], ['won', true]]);
+  assert.ok(!('sev1' in lb.top('solo').find((e) => e.names[0] === 'liar')!));
+  // 1.2.0 전의 기록: 없는 대로
+  lb.record(run({ names: ['before'], time: 100 }));
+  const before = lb.top('solo').find((e) => e.names[0] === 'before')!;
+  assert.ok(!('adrsBy' in before) && !('sev1' in before), 'JSON 에도 키가 없다');
+});
+
 test('시즌: 지난 시즌 순위표는 저장소에서 읽고, 같은 시즌을 동시에 여러 번 물어도 한 번만 읽는다', async () => {
   const inner = new MemoryStore();
   const old: RunRecord[] = [300, 500, 400].map((time, i) => ({ id: `s3-${i}`, board: 'solo', season: 3, names: [`p${i}`], time, kills: 1, level: 1, pausedSeconds: 0, endedAt: 1000 + i }));

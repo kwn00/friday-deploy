@@ -356,6 +356,7 @@ test('rm -rf node_modules: 화면을 지워도 경험치와 아이템은 언제�
 /** 함께 하는 방: a 가 rm -rf 를 쓰고, b 는 멀리서 계속 움직인다 (고르지 않으므로 월드는 멈추지 않는다) */
 function coopRmRf(seed: number): { w: World; a: Player; b: Player } {
   const w = createWorld(seed);
+  w.tick = 1; // 첫 선물(1.2.0)은 첫 틱에만 놓인다: 땅에는 이 테스트가 놓은 경험치만 있게
   w.itemCd = 1e9;
   w.magnetCd = 1e9;
   const a = addPlayer(w, 'a');
@@ -753,17 +754,17 @@ test('git reset --hard: 치명타는 25% × 2배이고, 확률에 운(배포 기
   assert.equal(1e9 - e.hp, 5);
 });
 
-test('grep -r: 정규표현식 갈래·그림 그대로 가장 가까운 버그 쪽으로 넷을 나란히, 0.4초마다 쏜다. 하나가 넷까지 꿰뚫는다 (관통 3)', () => {
+test('grep -r: 정규표현식 갈래·그림 그대로 가장 가까운 버그 쪽으로 다섯을 나란히, 0.4초마다 쏜다. 하나가 여섯까지 꿰뚫는다 (관통 5)', () => {
   const { w, p } = quietWorld(332);
   p.up = { grep_r: 1, cdn: 1 };
   const st = weaponOf('grep_r');
-  // 바라보는 쪽(오른쪽)과 반대인 왼쪽에 버그 다섯을 한 줄로: 그래도 가장 가까운 버그 쪽으로 쏜다
-  // 몸이 큰 기술 부채로 30px 간격: 바깥 줄(9px 비켜남)도 한 틱(21px)에 건너뛰지 않고, 한 틱에 둘을 함께 맞히지 않는다
-  const row = Array.from({ length: 5 }, (_, k) => enemy(9620 + k, p.x - 30 - k * 30, p.y, 'tech_debt'));
+  // 바라보는 쪽(오른쪽)과 반대인 왼쪽에 버그 일곱을 한 줄로: 그래도 가장 가까운 버그 쪽으로 쏜다
+  // 몸이 큰 기술 부채로 30px 간격: 바깥 줄(12px 비켜남)도 한 틱(21px)에 건너뛰지 않고, 한 틱에 둘을 함께 맞히지 않는다
+  const row = Array.from({ length: 7 }, (_, k) => enemy(9620 + k, p.x - 30 - k * 30, p.y, 'tech_debt'));
   const at = row.map((e): [number, number] => [e.x, e.y]);
   tickAt(w, p, row, at);
   const shots = w.shots.filter((s) => s.w === 'grep_r');
-  assert.equal(shots.length, st.amount, '넷을 한꺼번에');
+  assert.equal(shots.length, 5, '다섯을 한꺼번에');
   for (const s of shots) {
     assert.equal(s.kind, 'regex', '정규표현식의 그림을 그대로 쓴다');
     assert.ok(s.vx < 0 && Math.abs(s.vy) < 1e-9, '왼쪽(가장 가까운 버그 쪽)으로');
@@ -772,8 +773,8 @@ test('grep -r: 정규표현식 갈래·그림 그대로 가장 가까운 버그 
   }
   // 나란히: 쏘는 쪽에 수직으로 6px 간격
   const ys = shots.map((s) => s.y - p.y).sort((a, b) => a - b);
-  assert.deepEqual(ys.map((y) => Math.round(y)), [-9, -3, 3, 9]);
-  // 4초 동안 0.4초마다 (첫 틱 포함 10번), 다섯째 버그는 앞의 넷에 막혀 맞지 않는다 (관통 3 = 넷까지)
+  assert.deepEqual(ys.map((y) => Math.round(y)), [-12, -6, 0, 6, 12]);
+  // 4초 동안 0.4초마다 (첫 틱 포함 10번), 일곱째 버그는 앞의 여섯에 막혀 맞지 않는다 (관통 5 = 여섯까지)
   let volleys = 1;
   for (let i = 1; i < 20 * 4; i++) {
     const before = new Set(w.shots.map((s) => s.id));
@@ -781,8 +782,8 @@ test('grep -r: 정규표현식 갈래·그림 그대로 가장 가까운 버그 
     if (w.shots.some((s) => s.w === 'grep_r' && !before.has(s.id))) volleys++;
   }
   assert.equal(volleys, 10, `${volleys}번 쐈다`);
-  for (const e of row.slice(0, 4)) assert.ok(e.hp < 1e9, `${e.id} 는 맞는다`);
-  assert.equal(row[4]!.hp, 1e9, '다섯째는 맞지 않는다');
+  for (const e of row.slice(0, 6)) assert.ok(e.hp < 1e9, `${e.id} 는 맞는다`);
+  assert.equal(row[6]!.hp, 1e9, '일곱째는 맞지 않는다');
   // 버그가 없으면 바라보는 쪽으로 (정규표현식과 같다)
   const q = quietWorld(333);
   q.p.up = { grep_r: 1 };
@@ -790,28 +791,28 @@ test('grep -r: 정규표현식 갈래·그림 그대로 가장 가까운 버그 
   assert.ok(q.w.shots.length === st.amount && q.w.shots.every((s) => s.vx > 0), '바라보는 쪽(오른쪽)으로');
 });
 
-test('AGI: AI 에이전트 갈래·그림 그대로 크고 느린 답 셋을 부채꼴로 쏜다. 하나가 다섯까지 꿰뚫는다 (관통 4)', () => {
+test('AGI: AI 에이전트 갈래·그림 그대로 크고 느린 답 넷을 부채꼴로 쏜다. 하나가 일곱까지 꿰뚫는다 (관통 6)', () => {
   const { w, p } = quietWorld(334);
   p.up = { agi: 1, side_project: 1 };
   const st = weaponOf('agi');
-  const row = Array.from({ length: 7 }, (_, k) => enemy(9640 + k, p.x + 30 + k * 20, p.y));
+  const row = Array.from({ length: 9 }, (_, k) => enemy(9640 + k, p.x + 30 + k * 20, p.y));
   const at = row.map((e): [number, number] => [e.x, e.y]);
   tickAt(w, p, row, at);
   const shots = w.shots.filter((s) => s.w === 'agi');
-  assert.equal(shots.length, st.amount, '셋');
+  assert.equal(shots.length, 4, '넷');
   for (const s of shots) {
     assert.equal(s.kind, 'ai', 'AI 에이전트의 그림을 그대로 쓴다 (새 투사체 종류가 없다)');
-    assert.deepEqual([s.r, s.pierce], [8, 4], '판정 반경 8, 관통 4');
+    assert.deepEqual([s.r, s.pierce], [10, 6], '판정 반경 10, 관통 6');
     assert.ok(Math.abs(Math.hypot(s.vx, s.vy) - st.speed) < 1e-6, '느리다 (160px/s)');
   }
   const snap = decodeSnapshot(encodeSnapshot(buildSnapshot(w, p.id)!));
   assert.equal(snap.s.filter((r) => SHOT_KINDS[r[1]!] === 'ai').length, st.amount, '화면에는 AI 에이전트의 그림으로');
-  // 쿨다운(2초)보다 짧게: 첫 셋만 날아간다. 피해는 짝인 사이드 프로젝트의 피해량(+5%)까지
-  for (let i = 0; i < 20 * 1.9; i++) tickAt(w, p, row, at);
+  // 쿨다운(1.6초)보다 짧게: 첫 넷만 날아간다. 피해는 짝인 사이드 프로젝트의 피해량(+5%)까지
+  for (let i = 0; i < 20 * 1.5; i++) tickAt(w, p, row, at);
   const dmg = effectiveStats(p, 'agi').dmg;
   assert.ok(Math.abs(dmg - st.dmg * 1.05) < 1e-9);
-  for (const e of row.slice(0, 5)) assert.ok(Math.abs(1e9 - e.hp - dmg * st.amount) < 1e-6, `${e.id}: 셋에 모두 맞는다 (${1e9 - e.hp})`);
-  for (const e of row.slice(5)) assert.equal(e.hp, 1e9, `${e.id}: 앞의 다섯에 막힌다`);
+  for (const e of row.slice(0, 7)) assert.ok(Math.abs(1e9 - e.hp - dmg * st.amount) < 1e-6, `${e.id}: 넷에 모두 맞는다 (${1e9 - e.hp})`);
+  for (const e of row.slice(7)) assert.equal(e.hp, 1e9, `${e.id}: 앞의 일곱에 막힌다`);
   // AI 에이전트 최대 단계보다 한 발이 세고(150 > 90), 느리다
   const ai8 = weaponStats('ai_agent', UPGRADES.ai_agent.max);
   assert.ok(st.dmg > ai8.dmg && st.speed < ai8.speed && st.pierce > ai8.pierce);
@@ -1123,6 +1124,7 @@ test('잔디 심기: 걸은 자리의 칸마다 하나씩 심고, 자랄수록 �
 test('잔디 심기: 한 자리를 맴돌아도 겹쳐 심지 않고, 한 사람 45칸·넷이면 30칸까지라 방의 영역 상한에 다른 무기의 자리가 남는다', () => {
   for (const [people, most] of [[1, 45], [2, 45], [4, 30]] as const) {
     const w = createWorld(405);
+    w.tick = 1; // 첫 선물(1.2.0)을 주워 레벨업으로 멈추지 않게
     w.itemCd = w.magnetCd = 1e9;
     const ps = Array.from({ length: people }, (_, i) => addPlayer(w, `p${i}`));
     for (const [i, p] of ps.entries()) {

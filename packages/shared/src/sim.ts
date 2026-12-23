@@ -3,6 +3,7 @@
  * (shared 에 둔 이유: 추후 클라이언트 예측/리플레이 검증에 동일 코드를 재사용하기 위함)
  */
 import {
+  CHEST_OPENING_SECONDS,
   FIELD_ITEM_FADE,
   FIELD_ITEM_INTERVAL,
   FIELD_ITEM_JITTER,
@@ -44,6 +45,7 @@ import {
 import {
   ENEMIES,
   ENEMY_IDS,
+  EVOLUTIONS,
   FIELD_ITEMS,
   FIELD_ITEM_KINDS,
   LATE_BOSS,
@@ -79,7 +81,7 @@ import { adrBossHp, adrChestTier, adrGem, adrHurt, askAdr, canRerollAdr, newAdrS
 import { CAUSE_REACH, FINALE, FINALE_TIME, causeReady, endWon, finaleWave, newFinale, takeCause, tickFinale, type FinaleState } from './finale';
 import { HAZARD_KINDS, brainFor, dropHazards, hitInvuln, interrupt, newThreatClock, pickInvuln, runHazards, spawnThreats, think, tickAlerts, type Brain, type Hazard, type ThreatClock } from './hazards';
 import { raiseGauge, tickRaise } from './raise';
-import { newLog, noteEvo, noteHurt, strike, type Blow, type RunLog } from './report';
+import { newLog, noteEvo, noteHurt, strike, type Blow, type DealtId, type RunLog } from './report';
 import { newTicketClock, tickTicket, type Ticket, type TicketClock } from './ticket';
 import { Grid, auraRadius, duckState, hatchWatch, insertKey, petPosition, runWeapons, shieldWeapon, updateShots, updateZones } from './combat';
 import { curseOf, effectiveStats, extraOfferChanceOf, growthOf, healAmountOf, hitDamage, luckOf, lv, maxHpOf, moveSpeedOf, pickupOf, recoveryOf } from './stats';
@@ -315,6 +317,8 @@ export interface Zone {
    */
   hit?: Set<number>;
   band?: number;
+  /** 회고에 적을 이름이 w 와 다를 때 (가비지 컬렉션의 물결. report.ts) */
+  src?: DealtId;
 }
 
 export interface Gem {
@@ -858,9 +862,10 @@ export function pullGems(world: World, p: Player, mine?: (g: Gem) => boolean): n
  * (예전에는 1개가 되어, 운이 그 확률을 올리는 바람에 운이 좋을수록 덜 받았다).
  * 확률에는 운을 곱한다. 들어 있는 것은 가진 무기·패시브 중 아직 최대가 아닌 것을 하나씩 무작위로 (같은 것이 또 나올 수 있다).
  * 다만 진화할 수 있는 것이 있으면 그 몫은 진화가 먼저 차지한다 (EVOLUTIONS 순서, 한 상자에서 여러 번도 된다).
+ * 진화할 것이 없으면 재료부터 올린다 (1.2.0. materialsOf): 진화의 조건은 그대로 두고 상자가 진화 쪽으로 데려가게.
  * 올릴 것이 하나도 없으면(강화를 모두 마쳤다) 체력을 가득 채운다 (레벨업과 같은 규칙. 0.3.5 전에는 한 몫에 피자 하나만큼).
  * 모두 비밀 난수로 정한다 (진화와 체력 채우기는 난수를 쓰지 않는다).
- * 2갈래: 진화할 것이 없으면 재료부터 올리기, 혼자 하는 판(world.solo)에서 p.opening 을 CHEST_OPENING_SECONDS 로 (창을 보여 주는 동안 멈춘다)
+ * 혼자 하는 판은 상자 창을 보여 주는 동안 멈춘다 (p.opening. 화면이 다 봤다고 알리거나 시간이 지나면 이어진다: closeChest)
  */
 function openChest(world: World, p: Player, odds: ChestOdds, fromTicket: boolean): void {
   const [base, p5, p3, p1] = odds;
@@ -892,14 +897,23 @@ function openChest(world: World, p: Player, odds: ChestOdds, fromTicket: boolean
       p.hp = Math.max(p.hp, max);
       continue;
     }
-    const up = owned[Math.floor(world.secret() * owned.length)]!;
+    const materials = materialsOf(p, owned);
+    const pool = materials.length > 0 ? materials : owned;
+    const up = pool[Math.floor(world.secret() * pool.length)]!;
     tallyUp(p.tally.chest, up);
     levelUp(p, up);
     items.push(up);
     levels.push(lv(p, up));
   }
   p.iframe = Math.max(p.iframe, INVULN_SECONDS);
+  if (world.solo) p.opening = CHEST_OPENING_SECONDS;
   world.events.push({ type: 'chest', pid: p.id, items, levels, heal: Math.round(healed) });
+}
+
+/** owned(올릴 수 있는 것) 가운데 진화의 재료 무기: 그 진화에 함께 쓰이는 다른 재료와 짝 패시브를 이미 모두 가지고 있어, 단계만 채우면 진화한다 */
+function materialsOf(p: Player, owned: readonly UpgradeId[]): UpgradeId[] {
+  const near = EVOLUTIONS.filter((e) => e.from.every((f) => lv(p, f) > 0) && (e.with === null || lv(p, e.with) > 0));
+  return owned.filter((u) => near.some((e) => (e.from as readonly UpgradeId[]).includes(u)));
 }
 
 /**
@@ -1251,8 +1265,24 @@ export function step(world: World, dt: number): void {
   }
 }
 
-/** 2갈래: 첫 선물. 판이 움직이기 시작한 첫 틱에 한 번, 시작 자리 옆에 작은 경험치를 놓는다 (사람마다. 난수를 쓰지 않는다) */
-function startGift(_world: World, _alive: readonly Player[]): void {}
+/** 첫 선물: 경험치 1짜리 6개를 56px 부터 14px 마다, 좌우로 10px 씩 엇갈려 놓는다 (첫 레벨업에 5 가 든다) */
+const GIFT = { gems: 6, from: 56, step: 14, zigzag: 10 };
+
+/**
+ * 첫 선물 (1.2.0): 판이 움직이기 시작한 첫 틱에 한 번, 시작 자리 옆에 작은 경험치를 한 줄로 놓는다. 주우러 가면 바로 첫 레벨업을 본다.
+ * 사람마다 한 줄: 첫 사람은 오른쪽, 함께 하면 왼쪽·아래·위로 저마다 다른 쪽이라 서로의 것을 줍지 않는다. 난수를 쓰지 않는다
+ */
+function startGift(world: World, alive: readonly Player[]): void {
+  const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+  alive.forEach((p, k) => {
+    const [ux, uy] = sides[k % sides.length]!;
+    for (let i = 0; i < GIFT.gems; i++) {
+      const along = GIFT.from + i * GIFT.step;
+      const off = i % 2 === 0 ? -GIFT.zigzag : GIFT.zigzag;
+      world.gems.push({ id: world.nextId++, x: p.x + ux * along - uy * off, y: p.y + uy * along + ux * off, v: 1 });
+    }
+  });
+}
 
 /**
  * 한 틱의 차례 (1.2.0 에 고정했다: 갈래들이 이 사이에 끼어든다).
@@ -1472,6 +1502,10 @@ function advance(world: World, dt: number): void {
         target.alive = false;
         target.dx = 0;
         target.dy = 0;
+        // 동료가 살려도 걸은 시간(스프린트, 해커톤, 애자일)은 처음부터다. 안 맞은 시간은 위의 adrHurt 가 이미 지웠다
+        target.moveTime = 0;
+        target.adrState.walk = 0;
+        target.adrState.still = 0;
       }
     }
   }

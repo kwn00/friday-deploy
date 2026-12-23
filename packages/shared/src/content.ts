@@ -597,7 +597,7 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     { dmg: 15, cd: 6.0, amount: 1, area: 10, speed: 0, dur: 1.5, pierce: 0 },
     [{ amount: 1 }, { dmg: 5 }, { dur: 0.25 }, { dmg: 5 }, { dur: 0.25 }, { dmg: 5 }, { dur: 0.25 }],
     { rarity: 50, kb: 1, rehit: 1.0 }),
-  code_freeze: W('코드 프리즈', '🧊', '시곗바늘처럼 돌아가며 광선을 쏜다. 맞은 버그는 조금 다치고 잠깐 얼어붙는다.',
+  code_freeze: W('코드 프리즈', '🧊', '시곗바늘처럼 돌아가며 광선을 쏜다. 맞은 버그는 잠깐 얼어붙고, 언 동안 다른 무기에 더 크게 다친다.',
     { dmg: 5, cd: 1.5, amount: 1, area: 110, speed: 0, dur: 2.0, pierce: 999 },
     [{ dur: 1 }, { cd: -0.5 }, { dur: 1 }, { dur: 1 }, { cd: -0.5 }, { dur: 1 }],
     { rarity: 70, kb: 0, ignores: ['amount', 'speed', 'area'], labels: { dur: '얼리는 시간' } }),
@@ -627,8 +627,9 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
   friday_deploy: W('금요일 배포', '🌋', '내 발밑과 버그들 자리에 불이 붙는다. 오늘 퇴근은 없다.',
     { dmg: 40, cd: 3.5, amount: 5, area: 48, speed: 0, dur: 3.5, pierce: 0 }, [],
     { rarity: 0, kb: 0, rehit: 0.5, ignores: ['speed'] }),
+  // 1.2.0: 쿨 45 → 32 (여느 진화보다 드물게 일해서 얻어도 달라진 것을 느끼기 어려웠다)
   rm_rf: W('rm -rf node_modules', '♻️', '화면을 지우고 새로 받는다. 경험치는 모두 남아 내 쪽으로 끌려온다.',
-    { dmg: 0, cd: 45, amount: 1, area: 0, speed: 0, dur: 1.0, pierce: 0, chance: 1 }, [],
+    { dmg: 0, cd: 32, amount: 1, area: 0, speed: 0, dur: 1.0, pierce: 0, chance: 1 }, [],
     { rarity: 0, kb: 0, ignores: ['might', 'amount', 'area', 'speed', 'dur'] }),
   // 24시간 모니터링 (0.4.0): 카나리아와 부엉이가 센 감시 새 한 마리가 됐다. 내 둘레(궤도 56)를 시계 방향으로 쉬지 않고 돌며
   // 쿨다운마다 자기 자리에 큰 폭탄 하나(반경 72)를 떨군다. 궤도가 폭발 반경보다 작아 몸에 붙은 버그도 늘 맞는다.
@@ -649,15 +650,17 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
   git_reset: W('git reset --hard', '⏪', '전부 되돌린다. 롤백 여럿이 부채꼴로 날아가 다 꿰뚫고, 운이 좋으면 두 배로 벤다.',
     { dmg: 45, cd: 2.0, amount: 4, area: 14, speed: 450, dur: 1.8, pierce: 999 }, [],
     { rarity: 0, kb: 1, rehit: 0.5, crit: { chance: 0.25, mult: 2 }, ignores: ['dur'] }),
-  // grep -r (정규표현식 + CDN): 정규표현식처럼 가장 가까운 버그 쪽으로(없으면 바라보는 쪽으로) 나란히 쏘되, 더 자주·더 많이·더 멀리
+  // grep -r (정규표현식 + CDN): 정규표현식처럼 가장 가까운 버그 쪽으로(없으면 바라보는 쪽으로) 나란히 쏘되, 더 자주·더 많이·더 멀리.
+  // 1.2.0: 피해 18 → 32, 줄 4 → 5, 크기 5 → 6, 관통 3 → 5 (진화 가운데 가장 약했다: 재료를 잃고 얻는 것이 거의 없었다)
   grep_r: W('grep -r', '🔎', '찾을 때까지 멈추지 않는다. 가장 가까운 버그 쪽으로 쉴 새 없이 쏟아낸다.',
-    { dmg: 18, cd: 0.4, amount: 4, area: 5, speed: 380, dur: 0.65, pierce: 3 }, [],
+    { dmg: 32, cd: 0.4, amount: 5, area: 6, speed: 380, dur: 0.65, pierce: 5 }, [],
     { rarity: 0, kb: 0.5, ignores: ['dur'] }),
-  // AGI (AI 에이전트 + 사이드 프로젝트): AI 에이전트처럼 아무 버그 하나에게 부채꼴로 쏘되, 크고 느린 답이 넷까지 더 꿰뚫는다.
-  // 판정 반경 8 은 AI 에이전트의 그림('ai')에 맞춘 크기다. 관통 무한은 너무 세서(22분에 금요일 배포 가까이) 4 로 했다.
+  // AGI (AI 에이전트 + 사이드 프로젝트): AI 에이전트처럼 아무 버그 하나에게 부채꼴로 쏘되, 크고 느린 답이 여섯까지 더 꿰뚫는다.
+  // 관통 무한은 너무 세서(22분에 금요일 배포 가까이) 수를 정해 둔다.
+  // 1.2.0: 쿨 2.0 → 1.6, 수 3 → 4, 크기 8 → 10, 관통 4 → 6 (진화 가운데 약한 편이었다)
   // 재료가 한두 버그만 맞혀서 후반에는 재료보다 훨씬 세다 (22분 3배쯤. 그래도 디버거의 2배쯤으로 진화 무기 가운데 약한 편)
   agi: W('AGI', '🧠', '스스로 생각하기 시작했다. 크고 느린 답이 버그를 여럿 꿰뚫는다.',
-    { dmg: 150, cd: 2.0, amount: 3, area: 8, speed: 160, dur: 2.0, pierce: 4 }, [],
+    { dmg: 150, cd: 1.6, amount: 4, area: 10, speed: 160, dur: 2.0, pierce: 6 }, [],
     { rarity: 0, kb: 1, ignores: ['dur'] }),
   // 0.6.0 에 더한 진화 일곱: 진화가 없던 무기 가운데 동작이 단순한 것들. 0.4.0 처럼 재료 무기의 동작 갈래와 그림을 그대로 쓴다.
   // 짝은 아직 어느 진화에도 쓰이지 않던 패시브다 (스냅샷만 남는다). 세기는 재료 최대 단계의 2.5~3배쯤
@@ -682,12 +685,15 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
   doomscroll: W('둠스크롤링', '📱', '멈출 수가 없다. 더 길고 넓은 띠가 쉬지 않고 쓸어내린다.',
     { dmg: 30, cd: 3.0, amount: 1, area: 66, speed: 0, dur: 2.5, pierce: 0 }, [],
     { rarity: 0, kb: 1, rehit: 0.5, ignores: ['amount', 'speed'] }),
-  // 절대 영도 (코드 프리즈 + 아이스 아메리카노): 광선 셋이 120도씩 벌어져 함께 돈다. 더 멀리 닿는다
-  absolute_zero: W('절대 영도', '❄️', '아이스 아메리카노를 쏟았다. 광선 셋이 함께 돌며 닿는 버그를 얼린다.',
-    { dmg: 10, cd: 0.5, amount: 1, area: 130, speed: 0, dur: 6, pierce: 999 }, [],
+  // 절대 영도 (코드 프리즈 + 아이스 아메리카노): 광선 셋이 120도씩 벌어져 함께 돈다. 더 멀리 닿는다.
+  // 1.2.0: 피해 10 → 30, 길이 130 → 150, 얼리는 시간 6 → 3초, 언 버그가 다른 무기에 1.6배로 다친다 (combat.ts 의 SHATTER. 코드 프리즈는 1.3배).
+  // 얼리기만 하고 잡지를 못해서, 둘레에 언 버그가 쌓이는데 경험치는 줄었다
+  absolute_zero: W('절대 영도', '❄️', '아이스 아메리카노를 쏟았다. 광선 셋이 버그를 꽁꽁 얼리고, 언 버그는 다른 무기에 훨씬 크게 다친다.',
+    { dmg: 30, cd: 0.5, amount: 1, area: 150, speed: 0, dur: 3, pierce: 999 }, [],
     { rarity: 0, kb: 0, ignores: ['amount', 'speed', 'area'], labels: { dur: '얼리는 시간' } }),
-  // 포크 폭탄 (멀티스레드 + git fork): 스레드마다 무작위 버그를 따로 골라 쏜다 (멀티스레드는 한 버그에게 모두)
-  fork_bomb: W('포크 폭탄', '💣', '스레드가 끝없이 갈라진다. 여러 버그에게 한꺼번에 쏟아낸다.',
+  // 포크 폭탄 (멀티스레드 + git fork): 스레드마다 무작위 버그를 따로 골라 쏜다 (멀티스레드는 한 버그에게 모두).
+  // 1.2.0: 스레드가 버그를 잡으면 둘로 갈라진다 (두 세대까지. combat.ts 의 fork)
+  fork_bomb: W('포크 폭탄', '💣', '여러 버그에게 한꺼번에 쏟아낸다. 버그를 잡은 스레드는 둘로 갈라진다.',
     { dmg: 45, cd: 1.0, amount: 6, area: 26, speed: 380, dur: 0.6, pierce: 3 }, [],
     { rarity: 0, kb: 1 }),
   // 1.1.0 에 더한 진화 다섯: 상태를 따로 들고 있어 미뤄 두었던 무기들. 이제 모든 무기에 진화나 합치기가 있다.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ENEMY_IDS, EVOLUTIONS, PASSIVE_IDS, UPGRADE_IDS, WEAPON_IDS } from '@friday-deploy/shared';
-import { codexProgress, codexSections, emptyCodex, mergeCodex, parseCodex, recipeText, recordEnemies, recordUpgrades, serializeCodex } from './codex';
+import { ADRS, ADR_IDS, ENEMIES, ENEMY_IDS, EVOLUTIONS, PASSIVE_IDS, UPGRADE_IDS, WEAPON_IDS } from '@friday-deploy/shared';
+import { codexProgress, codexSections, emptyCodex, mergeCodex, parseCodex, recipeText, recordAdrs, recordEnemies, recordUpgrades, serializeCodex } from './codex';
 
 test('도감: 가진 무기·진화·패시브를 적고, 새로 적은 것이 있을 때만 true', () => {
   const c = emptyCodex();
@@ -25,18 +25,34 @@ test('도감: 저장한 것을 그대로 다시 읽는다. 망가졌거나 모�
   const c = emptyCodex();
   recordUpgrades(c, { agi: 1, ctrl_x: 2, snapshot: 1 });
   recordEnemies(c, [[1, 2, 0, 0, 0, 0]]);
+  recordAdrs(c, ['yolo', 'micro']);
   const raw = serializeCodex(c);
-  assert.equal(raw, JSON.stringify({ v: 1, u: ['ctrl_x', 'agi', 'snapshot'], e: [ENEMY_IDS[2]] }), '정의 순서로');
+  assert.equal(raw, JSON.stringify({ v: 1, u: ['ctrl_x', 'agi', 'snapshot'], e: [ENEMY_IDS[2]], a: ['micro', 'yolo'] }), '정의 순서로');
   const back = parseCodex(raw);
   assert.deepEqual([...back.u], ['ctrl_x', 'agi', 'snapshot']);
   assert.deepEqual([...back.e], [ENEMY_IDS[2]]);
+  assert.deepEqual([...back.a], ['micro', 'yolo']);
   for (const bad of [null, '', '{', 'null', '3', '[]', '{"v":2,"u":["agi"]}', '{"u":["agi"]}']) {
     const x = parseCodex(bad);
-    assert.equal(x.u.size + x.e.size, 0, String(bad));
+    assert.equal(x.u.size + x.e.size + x.a.size, 0, String(bad));
   }
   const mixed = parseCodex(JSON.stringify({ v: 1, u: ['agi', 'nope', 3, null, '__proto__'], e: 'bug' }));
   assert.deepEqual([...mixed.u], ['agi']);
   assert.equal(mixed.e.size, 0);
+  // 1.2.0 전에 저장한 도감에는 결정 칸이 없다: 나머지는 그대로 읽힌다
+  const old = parseCodex('{"v":1,"u":["agi"],"e":["bug"]}');
+  assert.deepEqual([[...old.u], [...old.e], [...old.a]], [['agi'], ['bug'], []]);
+  assert.deepEqual([...parseCodex('{"v":1,"u":[],"e":[],"a":["gc","nope",3,"__proto__","coffee"]}').a], ['gc']);
+});
+
+test('도감: 고른 결정을 적고, 다른 탭의 것과 합친다', () => {
+  const c = emptyCodex();
+  assert.equal(recordAdrs(c, []), false);
+  assert.equal(recordAdrs(c, ['gc', 'tdd']), true);
+  assert.equal(recordAdrs(c, ['gc', 'tdd']), false, '이미 적은 것');
+  assert.equal(recordAdrs(c, ['nope'] as never), false);
+  assert.equal(mergeCodex(c, parseCodex('{"v":1,"u":[],"e":[],"a":["yolo"]}')), true);
+  assert.deepEqual([...c.a].sort(), ['gc', 'tdd', 'yolo']);
 });
 
 test('도감: 다른 탭이 저장한 것과 합치면 어느 쪽도 잃지 않는다. 망가졌거나 모르는 형식은 아무것도 바꾸지 않는다', () => {
@@ -57,12 +73,12 @@ test('도감: 다른 탭이 저장한 것과 합치면 어느 쪽도 잃지 않�
   }
 });
 
-test('도감 화면: 무기·진화·패시브·버그 묶음, 모두 합치면 아이템과 버그의 수. 찾지 못한 것은 ??? (진화는 재료만)', () => {
+test('도감 화면: 무기·진화·패시브·결정·버그 묶음, 모두 합치면 아이템과 결정과 버그의 수. 찾지 못한 것은 ??? (진화는 재료만)', () => {
   const c = emptyCodex();
   const secs = codexSections(c);
-  assert.deepEqual(secs.map((s) => s.title), ['무기', '진화', '패시브', '버그']);
-  assert.deepEqual(secs.map((s) => s.total), [WEAPON_IDS.length - EVOLUTIONS.length, EVOLUTIONS.length, PASSIVE_IDS.length, ENEMY_IDS.length]);
-  assert.deepEqual(codexProgress(c), { found: 0, total: UPGRADE_IDS.length + ENEMY_IDS.length });
+  assert.deepEqual(secs.map((s) => s.title), ['무기', '진화', '패시브', '결정 (ADR)', '버그']);
+  assert.deepEqual(secs.map((s) => s.total), [WEAPON_IDS.length - EVOLUTIONS.length, EVOLUTIONS.length, PASSIVE_IDS.length, ADR_IDS.length, ENEMY_IDS.length]);
+  assert.deepEqual(codexProgress(c), { found: 0, total: UPGRADE_IDS.length + ADR_IDS.length + ENEMY_IDS.length });
   for (const s of secs) for (const x of s.entries) {
     assert.equal(x.found, false);
     assert.equal(x.name, '???');
@@ -78,10 +94,19 @@ test('도감 화면: 무기·진화·패시브·버그 묶음, 모두 합치면 
   const cut = after[0]!.entries.find((x) => x.id === 'ctrl_x')!;
   assert.deepEqual([cut.found, cut.icon, cut.name], [true, '✂️', 'Ctrl+X']);
   assert.match(after[1]!.entries.find((x) => x.id === 'copy_paste')!.text, /재료: ✂️ Ctrl\+X 최대 단계 \+ 📋 Stack Overflow/);
-  assert.deepEqual(after.map((s) => s.found), [1, 1, 0, 1]);
+  assert.deepEqual(after.map((s) => s.found), [1, 1, 0, 0, 1]);
   assert.deepEqual(codexProgress(c).found, 3);
-  const bug = after[3]!.entries.find((x) => x.id === 'bug')!;
-  assert.deepEqual([bug.icon, bug.name], ['🐛', '버그']);
+  const bug = after[4]!.entries.find((x) => x.id === 'bug')!;
+  assert.deepEqual([bug.icon, bug.name, bug.text], ['🐛', '버그', '']);
+  recordAdrs(c, ['yolo']);
+  recordEnemies(c, ENEMY_IDS.map((_, i) => [i, i, 0, 0, 0, 0]));
+  const [, , , adrs, bugs] = codexSections(c);
+  const yolo = adrs!.entries.find((x) => x.id === 'yolo')!;
+  assert.deepEqual([adrs!.found, yolo.icon, yolo.name, yolo.text], [1, '🚨', 'YOLO 배포', `${ADRS.yolo.good} / ${ADRS.yolo.cost}`]);
+  // 보스는 보스라고, 걷기만 하지 않는 새 버그는 어떻게 하면 되는지도
+  for (const x of bugs!.entries) assert.equal(x.text.startsWith('보스'), ENEMIES[x.id as 'bug'].boss === true, x.id);
+  assert.match(bugs!.entries.find((x) => x.id === 'outage')!.text, /^보스\. .*원인/);
+  assert.ok(bugs!.entries.filter((x) => ['stack_trace', 'oom'].includes(x.id)).every((x) => x.text.length > 10));
 });
 
 test('도감: 진화마다 재료 문구가 있다', () => {

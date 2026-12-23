@@ -19,11 +19,12 @@ import {
   PASSIVE_IDS,
   PASSIVE_SLOTS,
   PICK_ONCE,
+  RUBBER_DUCKS_MAX,
+  SHATTER,
   SPRINT_BONUS_PER_LEVEL,
   SUPPORT_PASSIVES,
   UPGRADES,
   WEAPON_IDS,
-  WEAPON_SLOTS,
   amountBonusOf,
   areaMultOf,
   armorOf,
@@ -45,6 +46,7 @@ import {
   recoveryOf,
   speedMultOf,
   upgradeText,
+  weaponSlotsOf,
   weaponStats,
   type AdrId,
   type CharacterId,
@@ -264,14 +266,16 @@ function duckEffects(up: Levels, char?: CharacterId): Effect[] {
 }
 
 /**
- * 무기의 지금 수치: 내 강화 전체(패시브 포함)와 캐릭터로 effectiveStats 를 그대로 쓴다 (러버덕의 쿨다운·지속만 예외: duckCycleOf).
+ * 무기의 지금 수치: 내 강화 전체(패시브 포함)와 캐릭터, 고른 결정으로 effectiveStats 를 그대로 쓴다 (러버덕의 쿨다운·지속만 예외: duckCycleOf).
  * 그 무기에 뜻이 있는 것만: 무기가 받지 않는 패시브의 능력치(ignores)는 빼고 (따로 이름을 붙인 것은 남긴다: 2단계 인증의 방패·무적),
  * 기본값이 0 이라 쓰지 않는 것도 뺀다. 범위·속도는 px 이 뜻이 없으니 그 무기 1단계·패시브 없음 대비로, 늘지 않았으면 뺀다.
+ * 결정 가운데 늘 붙는 것(피해·개수·관통·크기)만 들어간다: 걷거나 멈추거나 다쳐야 붙는 것(애자일, 서버리스, 크런치 모드 등)은 그때그때 달라 빼고,
+ * 메뉴 맨 위의 결정 설명이 알려 준다 (여기는 그 상태를 모르므로 adrMods 가 붙이지 않는다).
  * 순서는 레벨업 선택지 문구(upgradeText)와 같다.
  */
-function weaponEffects(id: WeaponId, up: Levels, overtimePay: number, char?: CharacterId): Effect[] {
+function weaponEffects(id: WeaponId, up: Levels, overtimePay: number, char?: CharacterId, adr?: readonly AdrId[]): Effect[] {
   const def = UPGRADES[id] as WeaponDef;
-  const me: HasUpgrades = { up, overtimePay, char };
+  const me: HasUpgrades = { up, overtimePay, char, adr };
   const s = effectiveStats(me, id);
   const first = weaponStats(id, 1);
   const ignores: readonly StatKind[] = def.ignores ?? [];
@@ -289,9 +293,11 @@ function weaponEffects(id: WeaponId, up: Levels, overtimePay: number, char?: Cha
   if (id === 'hackathon') out.push({ label: '걸으면 피해', value: `최대 +${HACKATHON_BONUS_MAX}` });
   // 잔디는 자랄수록 세진다 (combat.ts 의 grassMult)
   if (id === 'grass') out.push({ label: '다 자라면 피해', value: num(s.dmg * (1 + GRASS_GROWTH * (GRASS_STAGES - 1)), 1) });
+  // 언 버그는 다른 무기에 더 다친다 (combat.ts 의 shatterOf)
+  if (id === 'code_freeze' || id === 'absolute_zero') out.push({ label: '언 버그에게 다른 무기 피해', value: times(SHATTER[id]) });
   // 방해 금지 모드는 태운 만큼 체력이 찬다 (combat.ts 의 runWeapons)
   if (id === 'do_not_disturb') out.push({ label: '태우면 1초에 체력', value: `최대 +${num(DND_HEAL_PER_SECOND)}` });
-  if (shown('amount') && s.amount > 0) out.push({ label: name('amount', '개수'), value: num(s.amount) });
+  if (shown('amount') && s.amount > 0) out.push({ label: name('amount', '개수'), value: num(duck ? Math.min(RUBBER_DUCKS_MAX, s.amount) : s.amount) });
   if (shown('cd') && !duck) out.push({ label: name('cd', '쿨다운'), value: `${num(s.cd)}초` });
   for (const [k, fallback] of [
     ['area', '범위'],
@@ -315,7 +321,7 @@ function weaponEffects(id: WeaponId, up: Levels, overtimePay: number, char?: Cha
 
 const label = (id: UpgradeId): string => `${UPGRADES[id].icon} ${UPGRADES[id].name}`;
 
-function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>, revives: number, overtimePay: number, char?: CharacterId): LoadoutItem {
+function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>, revives: number, overtimePay: number, char?: CharacterId, adr?: readonly AdrId[]): LoadoutItem {
   const def = UPGRADES[id];
   const evo = evolutionOf(id);
   const evolved = evo !== undefined;
@@ -341,7 +347,7 @@ function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>,
     evolved,
     ready: ready.has(id),
     desc: def.desc,
-    now: def.kind === 'weapon' ? weaponEffects(id as WeaponId, up, overtimePay, char) : passiveEffects(id as PassiveId, level, revives),
+    now: def.kind === 'weapon' ? weaponEffects(id as WeaponId, up, overtimePay, char, adr) : passiveEffects(id as PassiveId, level, revives),
     next: evolved || maxed || once ? null : { tag: `다음 Lv.${level + 1}`, text: upgradeText(id, level + 1) },
     evo: lines,
   };
@@ -351,7 +357,7 @@ function itemOf(id: UpgradeId, level: number, up: Levels, ready: Set<UpgradeId>,
  * 메뉴에 보여 줄 가진 아이템. 순서는 게임 화면의 칩과 같다 (무기 먼저, 각각 UPGRADE_IDS 순).
  * up: 서버가 스냅샷에 실어 보낸 내 강화 단계 / revives: 되살아날 수 있는 횟수 (백업 + 스냅샷) / overtimePay: 야근 수당을 받은 횟수
  * char: 내 캐릭터 (서버가 사람 목록에 실어 준 것). 캐릭터의 특기가 무기의 피해·쿨다운을 바꾼다. 넘기지 않으면 특기가 없는 신입으로 본다
- * adr: 이번 판에 고른 결정 (1.2.0). 메뉴 맨 위에 보인다. 2갈래: 무기의 수치와 무기 칸 수에도 반영한다
+ * adr: 이번 판에 고른 결정 (1.2.0). 메뉴 맨 위에 보이고, 무기의 수치와 무기 칸 수에도 들어간다
  */
 export function loadoutOf(up: Levels, revives: number, overtimePay = 0, char?: CharacterId, adr: readonly AdrId[] = []): Loadout {
   const ready = readyMaterials(up);
@@ -359,13 +365,13 @@ export function loadoutOf(up: Levels, revives: number, overtimePay = 0, char?: C
   const pay = overtimePayOf({ up, overtimePay: Number.isInteger(overtimePay) ? overtimePay : 0 });
   const me: HasUpgrades = { up, overtimePay: pay };
   const items = (ids: readonly UpgradeId[]): LoadoutItem[] =>
-    ids.filter((id) => lv(me, id) > 0).map((id) => itemOf(id, lv(me, id), up, ready, n, pay, char));
+    ids.filter((id) => lv(me, id) > 0).map((id) => itemOf(id, lv(me, id), up, ready, n, pay, char, adr));
   const weapons = items(WEAPON_IDS);
   const passives = items(PASSIVE_IDS);
   return {
     adr: adr.map((id) => ({ id, icon: ADRS[id].icon, name: ADRS[id].name, good: ADRS[id].good, cost: ADRS[id].cost })),
     groups: [
-      { kind: 'weapon', title: `무기 ${weapons.length}/${WEAPON_SLOTS}`, items: weapons, empty: '아직 가진 무기가 없어요.' },
+      { kind: 'weapon', title: `무기 ${weapons.length}/${weaponSlotsOf({ adr })}`, items: weapons, empty: '아직 가진 무기가 없어요.' },
       { kind: 'passive', title: `패시브 ${passives.length}/${PASSIVE_SLOTS}`, items: passives, empty: '아직 가진 패시브가 없어요. 레벨업할 때 고를 수 있어요.' },
     ],
     revives: n > 0 ? `${FIELD_ITEMS.revive.icon} 되살아날 수 있는 횟수 ${n}번 (백업·스냅샷)` : null,

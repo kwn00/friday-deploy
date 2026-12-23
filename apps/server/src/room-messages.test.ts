@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import type { WebSocket } from 'ws';
 import { ADR_KEY, CHEST_OPENING_SECONDS, SnapshotDecoder, addHazard, maxHpOf, openAdr, type ServerMsg, type Snapshot, type TicketMsg } from '@friday-deploy/shared';
+import type { RunReport } from './leaderboard';
 import { RoomManager, type Conn, type Room } from './room';
+import { sign } from './security';
 
 mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
 
@@ -235,6 +237,57 @@ test('판 끝: 이긴 채로 끝난 판에만 won 이 붙는다', () => {
     room.world.events.push({ type: 'over' });
     mock.timers.tick(50);
     const [over] = peer.of('over');
-    assert.deepEqual([over!.won, over!.cleared, over!.result.time, 'report' in over!], [won || undefined, true, 1800, false]);
+    assert.deepEqual([over!.won, over!.cleared, over!.result.time], [won || undefined, true, 1800]);
   }
+});
+
+test('판 끝: 회고가 한 번 실린다. 서명에는 들어가지 않고, 순위표에는 결정과 이긴 것만 남는다. 관전만 한 사람에게는 없다', () => {
+  const runs: RunReport[] = [];
+  const room = new RoomManager((r) => (runs.push(r), 1)).create('coop')!;
+  const a = join(room, 'a');
+  const b = join(room, 'b');
+  room.onStart(a.conn);
+  play(room, [a.conn, b.conn], 3);
+  const late = join(room, 'late'); // 도중에 와서 관전만 한다
+  room.world.players.get(late.conn.pid)!.body = false;
+  room.world.players.get(late.conn.pid)!.alive = false;
+  const pa = room.world.players.get(a.conn.pid)!;
+  pa.adr.push('gc', 'yolo');
+  pa.log.dealt.console_log = 41.6;
+  pa.log.adr.push(['gc', 120], ['yolo', 300]);
+  Object.assign(room.world, { tick: 36_000, time: 1800, won: true, over: true });
+  room.world.events.push({ type: 'over' });
+  mock.timers.tick(50);
+  const over = a.peer.of('over')[0]!;
+  assert.deepEqual([over.report!.dealt, over.report!.adr.length, over.report!.pace.length], [[[0, 42]], 2, 30]);
+  assert.equal(over.sig, sign(JSON.stringify(over.result)), '서명은 결과에만');
+  assert.ok(!JSON.stringify(over.result).includes('dealt'));
+  assert.ok(b.peer.of('over')[0]!.report);
+  assert.ok(!('report' in late.peer.of('over')[0]!));
+  assert.deepEqual([runs[0]!.adrsBy, runs[0]!.sev1, 'report' in runs[0]!], [[['gc', 'yolo'], []], true, false]);
+});
+
+test('결정: 2분에 저절로 뜨고, 고르는 중에 새로고침해도 같은 창이고, 도중에 멈춰도 제한 시간이 흐르지 않는다', () => {
+  const room = new RoomManager().create('solo')!;
+  const { conn, peer } = join(room, 'a');
+  play(room, [conn], 5);
+  const w = room.world;
+  w.tick = 2398;
+  w.time = 119.9;
+  play(room, [conn], 3);
+  const p = w.players.get(conn.pid)!;
+  const [msg] = peer.of('adr');
+  assert.deepEqual([msg!.n, msg!.choices, msg!.rerollable], [1, p.adrOffers, true]);
+  room.onPause(conn, true);
+  play(room, [conn], 20 * 30);
+  assert.deepEqual([p.adr, p.adrOffers.length], [[], 3], '일시정지한 30초는 고르는 시간에 들어가지 않는다');
+  room.onPause(conn, false);
+  room.onReroll(conn, msg!.key);
+  mock.timers.tick(50);
+  const fresh = peer.of('adr').at(-1)!;
+  assert.deepEqual([fresh.key, fresh.rerolls], [msg!.key, msg!.rerolls - 1]);
+  assert.ok(fresh.choices.every((id) => !msg!.choices.includes(id)));
+  play(room, [conn], 20 * 21);
+  assert.deepEqual(p.adr, [fresh.choices[0]], '20초 뒤 첫 장');
+  assert.equal(peer.snaps.at(-1)!.me.adr[0], fresh.choices[0], '스냅샷에도 실린다');
 });

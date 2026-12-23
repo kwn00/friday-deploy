@@ -779,6 +779,9 @@ export class Room {
         startsBy: players.map((p) => p.start),
         // 사람별 캐릭터 (이름과 같은 순서)
         charsBy: players.map((p) => p.char),
+        // 사람별 결정(고른 순서)과, 전면 장애를 이긴 판인지. 보여 주기만 하고 순위에는 쓰지 않는다
+        adrsBy: players.map((p) => [...p.adr]),
+        ...(this.world.won ? { sev1: true as const } : {}),
         // 사람별 아이템 통계용 횟수 (선택지에 나온 것·고른 것·자동 선택·보물상자). 리더보드에는 남지 않는다
         tallies: players.map((p) => p.tally),
         time: Math.floor(this.world.time),

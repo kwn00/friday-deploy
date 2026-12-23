@@ -6,7 +6,7 @@ export * from './sim';
 export * from './codec';
 export * from './rng';
 export * from './releases';
-export { duckOffset } from './combat';
+export { RUBBER_DUCKS_MAX, SHATTER, duckOffset } from './combat';
 export * from './stats';
 export * from './theme';
 export * from './hazards';

@@ -292,6 +292,7 @@ function busy(seed: number): { w: World; pid: number } {
   const p = addPlayer(w, 'a');
   p.up = { console_log: 4, coffee: 2 };
   p.xpNext = 1e9;
+  p.joined = Infinity; // 결정(1.2.0)을 묻지 않는다: 창이 떠서 멈추지 않게
   w.itemCd = w.magnetCd = 1e9;
   w.tick = 14 * 1200;
   w.time = 14 * 60;
