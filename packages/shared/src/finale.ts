@@ -31,12 +31,13 @@ export const inFinale = (world: World): boolean => world.finale.at !== null && w
 export const FINALE_TIME = 28 * 60;
 /**
  * 결전의 수치 (봇으로 맞춘 값).
+ * - dist: 나타나는 거리(px). 다른 적(300 밖)보다 가깝다: 걸음이 느려서, 멀리서 나타나면 이름표가 뜨고도 한참 동안 보이지 않는다
  * - coop: 사람 하나가 늘 때마다 더해지는 체력의 몫 (그 사람의 레벨로 센다) / mobs: 싸우는 동안 졸개의 최소 수에 곱하는 값
  * - cap: 1초에 깎이는 최대 체력의 몫. 빌드의 화력 차이가 몇십 배라, 상한이 없으면 센 빌드에서는 단계를 보기도 전에 끝난다
  * - immune: 단계가 바뀔 때 다치지 않는 시간(초) / clear: 그때 졸개를 치우는 반경(px)
  * - cause: 원인 하나가 깎는 최대 체력의 몫. first 초 뒤 처음 놓이고, 주우면 every 초 뒤 다음. 사람에게서 dist(px)
  */
-export const FINALE = { coop: 0.6, mobs: 0.4, cap: 0.025, immune: 1.5, clear: 150, cause: { hit: 0.12, first: 6, every: 10, dist: 140, stun: 1 } };
+export const FINALE = { dist: 200, coop: 0.6, mobs: 0.4, cap: 0.025, immune: 1.5, clear: 150, cause: { hit: 0.12, first: 6, every: 10, dist: 140, stun: 1 } };
 /** 원인을 주울 수 있는 거리(px): 보물상자처럼 직접 닿아야 한다 */
 export const CAUSE_REACH = 16;
 /** 원인에서 모두가 이만큼(px) 멀어지면 사람 곁에 다시 놓는다 (전면 장애도 이만큼 멀어지면 다시 데려온다: sim.ts 의 RECALL_DIST) */
@@ -73,7 +74,9 @@ export function tickFinale(world: World, alive: readonly Player[], dt: number): 
  * 지하실의 체력 배율과 결정(YOLO)의 배율은 곱하지 않는다: 어느 판에서나 같은 결전이다
  */
 function appear(world: World, alive: readonly Player[]): void {
-  const e = spawnEnemy(world, 'outage', alive[Math.floor(world.rng() * alive.length)]!);
+  const p = alive[Math.floor(world.rng() * alive.length)]!;
+  const a = world.rng() * Math.PI * 2;
+  const e = spawnEnemy(world, 'outage', p, p.x + Math.cos(a) * FINALE.dist, p.y + Math.sin(a) * FINALE.dist);
   const each = alive.map((p) => p.level * curseOf(p));
   e.hp = e.maxHp = ENEMIES.outage.hp * ((1 - FINALE.coop) * Math.max(...each) + FINALE.coop * each.reduce((a, b) => a + b, 0));
   e.phase = 0;
