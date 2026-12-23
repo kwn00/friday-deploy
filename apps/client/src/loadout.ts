@@ -112,7 +112,9 @@ export interface LoadoutAdr {
   icon: string;
   name: string;
   good: string;
+  /** 좋은 점과 대가. downside 가 거짓이면 대가가 아니라 알아 둘 것이다 */
   cost: string;
+  downside: boolean;
 }
 
 export interface Loadout {
@@ -369,7 +371,7 @@ export function loadoutOf(up: Levels, revives: number, overtimePay = 0, char?: C
   const weapons = items(WEAPON_IDS);
   const passives = items(PASSIVE_IDS);
   return {
-    adr: adr.map((id) => ({ id, icon: ADRS[id].icon, name: ADRS[id].name, good: ADRS[id].good, cost: ADRS[id].cost })),
+    adr: adr.map((id) => ({ id, icon: ADRS[id].icon, name: ADRS[id].name, good: ADRS[id].good, cost: ADRS[id].cost, downside: ADRS[id].downside })),
     groups: [
       { kind: 'weapon', title: `무기 ${weapons.length}/${weaponSlotsOf({ adr })}`, items: weapons, empty: '아직 가진 무기가 없어요.' },
       { kind: 'passive', title: `패시브 ${passives.length}/${PASSIVE_SLOTS}`, items: passives, empty: '아직 가진 패시브가 없어요. 레벨업할 때 고를 수 있어요.' },

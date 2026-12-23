@@ -952,7 +952,7 @@ function renderPauseItems(): void {
       const li = node('li', 'item item--adr');
       const head = node('p', 'item__head');
       head.append(node('span', 'item__name', a.name));
-      li.append(node('span', 'item__icon', a.icon), head, node('p', 'item__desc', `👍 ${a.good}`), node('p', 'item__desc', `👎 ${a.cost}`));
+      li.append(node('span', 'item__icon', a.icon), head, node('p', 'item__desc', `👍 ${a.good}`), node('p', 'item__desc', `${a.downside ? '👎' : '📝'} ${a.cost}`));
       list.append(li);
     }
     group.append(list);

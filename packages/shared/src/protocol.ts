@@ -341,11 +341,12 @@ export interface AdrMsg {
 
 /**
  * 장애 티켓 (1.2.0). 방의 모두에게 간다. 화면을 위한 것이다: 판정은 서버가 사람의 자리로 한다.
- * state: new 새로 생겼다 / step 조금 찼다 (모르던 티켓이면 이어서 그린다: 이어받기, 도중 합류) / done 해냈다 / fail 시간이 다 됐거나 치웠다
+ * state: new 새로 생겼다 / step 조금 찼다 (모르던 티켓이면 이어서 그린다: 이어받기, 도중 합류) / done 해냈다 / fail 시간이 다 됐다 /
+ * off 결전이 시작돼서 치웠다 (못 한 것이 아니다: 화면은 알리지 않고 지우기만 한다)
  */
 export interface TicketMsg {
   t: 'ticket';
-  state: 'new' | 'step' | 'done' | 'fail';
+  state: 'new' | 'step' | 'done' | 'fail' | 'off';
   kind: TicketKind;
   /** 가야 할 자리들 [x, y] (정수)과 자리 하나의 반경(px) */
   points: [number, number][];

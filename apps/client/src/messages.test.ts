@@ -21,6 +21,7 @@ test('messages: 결정(ADR)의 카드는 아는 것만, 하나라도 어긋나�
 test('messages: 티켓의 자리와 진행은 정해진 범위의 정수만', () => {
   assert.deepEqual(parseTicket(ticket), ticket);
   assert.deepEqual(parseTicket({ ...ticket, state: 'done', kind: 'guard', points: [[1, 2]], r: 90, left: 0, got: 16 })?.got, 16);
+  assert.equal(parseTicket({ ...ticket, state: 'off' })?.state, 'off');
   const bad: Record<string, unknown>[] = [
     { t: 'x' }, { state: 'won' }, { state: 'toString' }, { kind: 'nope' }, { points: [] }, { points: [[1]] }, { points: [[1, 2, 3]] }, { points: [[1, '2']] }, { points: [[1, Infinity]] }, { points: [[1.5, 0]] },
     { points: Array(5).fill([0, 0]) }, { points: {} }, { r: 0 }, { r: 1e6 }, { left: -1 }, { left: 46 }, { got: 17 }, { got: null },

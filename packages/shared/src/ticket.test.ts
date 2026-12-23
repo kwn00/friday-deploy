@@ -233,7 +233,7 @@ test('결전이 시작되면 열려 있던 티켓을 치우고, 그동안에는 
   goTo(w, 27 * 60 + 20);
   open(w, 'guard');
   w.finale.at = w.time;
-  assert.deepEqual(tick(w).map((m) => m.state), ['fail']);
+  assert.deepEqual(tick(w).map((m) => m.state), ['off'], '놓친 것이 아니다: 화면이 조용히 지운다');
   assert.equal(w.ticket, null);
   w.tickets.next = w.time;
   for (let i = 0; i < 40; i++) assert.deepEqual(tick(w), []);

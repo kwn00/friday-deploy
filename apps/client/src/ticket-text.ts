@@ -1,12 +1,12 @@
 /** 티켓의 문구와, 지금 가야 할 자리를 고르는 일. 이 파일은 화면(DOM)을 쓰지 않는다 (단위 테스트에서 검사한다) */
-import { TICKETS, type TicketKind, type TicketMsg } from '@friday-deploy/shared';
+import { FIELD_ITEMS, TICKETS, type TicketKind, type TicketMsg } from '@friday-deploy/shared';
 import { EDGE_RANK } from './edge';
 import type { TicketArt } from './ticket-art';
 
-/** 티켓이 생겼다 / 해냈다 / 놓쳤다 */
-export const ticketNewText = (kind: TicketKind): string => `🎫 ${TICKETS[kind].name}: ${TICKETS[kind].goal}`;
+/** 티켓이 생겼다 (무엇을 하면 무엇을 받는지까지) / 해냈다 / 놓쳤다 */
+export const ticketNewText = (kind: TicketKind): string => `🎫 ${TICKETS[kind].name}: ${TICKETS[kind].goal} → ${FIELD_ITEMS.chest.icon} 상자`;
 export const TICKET_DONE = '✅ 티켓을 닫았어요';
-export const TICKET_FAIL = '↪️ 다음 담당자에게 넘어갔어요';
+export const TICKET_FAIL = '↪️ 티켓은 다음 담당자에게 넘어갔어요';
 
 /** 자리 하나를 들렀다 (서버 지키기는 고리가 보여 주므로 말하지 않는다) */
 export function ticketStepText(msg: Pick<TicketMsg, 'kind' | 'points' | 'got'>): string | null {
